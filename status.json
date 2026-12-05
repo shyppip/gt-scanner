@@ -1,0 +1,30 @@
+{
+ "ok": {
+  "sp500_list": 1,
+  "ndx_list": 1,
+  "yahoo": 557,
+  "treasury_nominal": 1,
+  "treasury_real": 1,
+  "macro_yahoo": 8,
+  "nasdaq_snapshot": 1
+ },
+ "fail": {
+  "daily": 2
+ },
+ "missing": [
+  "AES",
+  "TECH"
+ ],
+ "snapshot_vote": {
+  "2026-12-03": 103,
+  "2026-12-02": 7,
+  "2026-12-04": 2
+ },
+ "generated_at_kst": "2026-12-05 12:53",
+ "base_trading_date_et": "2026-12-04",
+ "tickers_requested": 559,
+ "tickers_ok": 557,
+ "snapshot_rows": 7333,
+ "snapshot_date": "2026-12-03",
+ "stale_tickers": []
+}

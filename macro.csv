@@ -1,0 +1,15 @@
+item,date,value,prev_date,prev_value,change,unit,source
+US2Y,2026-12-03,4.86,2026-12-02,4.86,0.0,% (change=bp),US Treasury Par Yield Curve
+US10Y,2026-12-03,5.08,2026-12-02,5.07,1.0,% (change=bp),US Treasury Par Yield Curve
+US30Y,2026-12-03,5.42,2026-12-02,5.42,0.0,% (change=bp),US Treasury Par Yield Curve
+US3M,2026-12-03,4.34,2026-12-02,4.33,1.0,% (change=bp),US Treasury Par Yield Curve
+US2s10s,2026-12-03,0.22,2026-12-02,0.21,,%p,US Treasury
+US10Y_REAL,2026-12-03,2.95,2026-12-02,2.91,4.0,% (change=bp),US Treasury Par Real Yield Curve
+DXY,2026-12-03,105.04,2026-12-02,104.84,0.19,level (change=%),Yahoo Finance DX-Y.NYB
+VIX,2026-12-04,21.67,2026-12-03,18.46,17.39,level (change=%),Yahoo Finance ^VIX
+MOVE,2026-12-04,90.4278,2026-12-03,92.72,-2.47,level (change=%),Yahoo Finance ^MOVE
+WTI,2026-12-03,84.36,2026-12-02,86.99,-3.02,level (change=%),Yahoo Finance CL=F
+BRENT,2026-12-03,92.94,2026-12-02,95.33,-2.51,level (change=%),Yahoo Finance BZ=F
+GOLD,2026-12-03,3770.8999,2026-12-02,3679.5,2.48,level (change=%),Yahoo Finance GC=F
+US10Y_YAHOO,2026-12-04,5.022,2026-12-03,5.076,-1.06,level (change=%),Yahoo Finance ^TNX
+US30Y_YAHOO,2026-12-04,5.378,2026-12-03,5.418,-0.74,level (change=%),Yahoo Finance ^TYX
