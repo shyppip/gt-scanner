@@ -1,0 +1,21 @@
+{
+ "ok": {
+  "sp500_list": 1,
+  "yahoo": 545,
+  "treasury_nominal": 1,
+  "treasury_real": 1,
+  "macro_yahoo": 8
+ },
+ "fail": {
+  "ndx_list": 1,
+  "nasdaq_snapshot": 1
+ },
+ "missing": [],
+ "generated_at_kst": "2026-12-19 09:43",
+ "base_trading_date_et": "2026-12-18",
+ "tickers_requested": 545,
+ "tickers_ok": 545,
+ "snapshot_rows": 0,
+ "snapshot_date": null,
+ "stale_tickers": []
+}
