@@ -1,0 +1,383 @@
+{
+  "source": "Alpha Vantage 일별 시세",
+  "checked_at_kst": "2026-12-18 17:55",
+  "tickers": [
+    {
+      "sym": "AVGO",
+      "name": "Broadcom",
+      "file": "data/AVGO.csv",
+      "type": "stock",
+      "seen": "12/18",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0.01,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "ORCL",
+      "name": "Oracle",
+      "file": "data/ORCL.csv",
+      "type": "stock",
+      "seen": "12/18",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "NET",
+      "name": "Cloudflare",
+      "file": "data/NET.csv",
+      "type": "stock",
+      "seen": "12/18",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "MU",
+      "name": "Micron Technology",
+      "file": "data/MU.csv",
+      "type": "stock",
+      "seen": "12/18",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "LEN",
+      "name": "Lennar",
+      "file": "data/LEN.csv",
+      "type": "stock",
+      "seen": "12/18",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "TSLA",
+      "name": "Tesla",
+      "file": "data/TSLA.csv",
+      "type": "stock",
+      "seen": "12/18",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "QQQ",
+      "name": "Invesco QQQ Trust",
+      "file": "data/QQQ.csv",
+      "type": "etf",
+      "seen": "12/18",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "RAM",
+      "name": "Roundhill T-REX 2X Long DRAM Daily Target ETF",
+      "file": "data/RAM.csv",
+      "type": "etf",
+      "seen": "12/18",
+      "by": "watch",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2026-06-24",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0.01,
+        "compared_days": 124,
+        "from": "2026-06-24",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "NVDA",
+      "name": "NVIDIA",
+      "file": "data/NVDA.csv",
+      "type": "stock",
+      "seen": "12/18",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "SOXL",
+      "name": "Direxion Daily Semiconductor Bull 3X Shares",
+      "file": "data/SOXL.csv",
+      "type": "etf",
+      "seen": "12/18",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-07-28",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-18 21:40"
+        },
+        {
+          "from": "2026-07-29",
+          "to": "2026-12-17",
+          "source": "Alpha Vantage TIME_SERIES_DAILY",
+          "adjustment": "raw",
+          "collected_at_kst": "2026-12-18 12:55"
+        }
+      ],
+      "splits": [],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    },
+    {
+      "sym": "CRWD",
+      "name": "CrowdStrike",
+      "file": "data/CRWD.csv",
+      "type": "stock",
+      "seen": "12/19",
+      "by": "watch",
+      "basis": "split-adjusted, dividends not adjusted",
+      "segments": [
+        {
+          "from": "2025-05-01",
+          "to": "2026-12-17",
+          "source": "Alpaca SIP 일봉(Stock Relay)",
+          "adjustment": "split",
+          "collected_at_kst": "2026-12-19 01:05"
+        }
+      ],
+      "splits": [
+        {
+          "date": "2026-07-02",
+          "ratio": 4,
+          "found_kst": "2026-12-19 02:56"
+        }
+      ],
+      "last_check": {
+        "at_kst": "2026-12-19 02:56",
+        "compared_with": "Alpaca SIP 분할 조정 일봉",
+        "max_close_diff": 0,
+        "compared_days": 411,
+        "from": "2025-05-01",
+        "to": "2026-12-17",
+        "split_check": "raw÷split 확인"
+      }
+    }
+  ],
+  "history_note": "2026-12-18 21:40 KST: 2025-05-01 ~ 2026-07-28 구간(종목당 약 311거래일, RAM 은 상장 뒤 24거래일)을 Alpaca SIP 일봉(분할 조정)으로 채웠다. 겹치는 날 종가가 Alpha Vantage 값과 같고(차이 0.005 이하) 거래량 비율 중앙값 0.99~1.00 인 것을 확인했다. 그 뒤 날짜는 Alpha Vantage 일별 시세. CRWD(2026-12-19 01:05 KST, 관심종목 요청): 자동 업그레이드가 사용 한도로 멈춰 대화의 Claude 가 Alpaca SIP 일봉(분할 조정) 2025-05-01~2026-12-17 로 만들었다.",
+  "basis_note": "2026-12-19 개발 작업: 각 종목의 basis·segments·splits·last_check 는 고정 규칙 4절의 기록. segments 의 출처·받은 시각은 updates.md·history_note 에 적힌 기록을 옮긴 것(Alpha Vantage 구간은 미조정 원값이지만, 그 구간에 분할이 없음을 raw÷split 비율로 확인해 분할 조정 값과 같다). last_check 는 저장본 전체 기간 종가를 Alpaca 분할 조정 일봉과 대조한 결과이며 점검 작업이 일봉 갱신 때 pricebasis.js 로 다시 채운다."
+}

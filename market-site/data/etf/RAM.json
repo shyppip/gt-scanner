@@ -1,0 +1,76 @@
+{
+ "sym": "RAM",
+ "name": "Roundhill T-REX 2X Long DRAM Daily Target ETF",
+ "kind": "leveraged",
+ "leverage": 2,
+ "target": "Roundhill 메모리 ETF(DRAM)",
+ "target_note": "DRAM ETF 하루 수익률의 2배를 목표로 하며, 스왑(파생 계약) 하나와 현금으로 운용한다(출처의 펀드 설명). 하루보다 긴 기간의 수익률은 2배와 다를 수 있다.",
+ "provider": "Roundhill Investments",
+ "inception": "2026-06-24",
+ "exchange": "CBOE",
+ "aum": 304800000.0,
+ "nav": 5.7,
+ "nav_note": "NAV 기준일은 출처에 날짜 없이 실림(하루 이상 앞설 수 있음)",
+ "expense_ratio": 1.5,
+ "holdings_count": 2,
+ "top": [
+  {
+   "rank": 1,
+   "name": "DRAM SWAP",
+   "mv": 610000000.0,
+   "w": 200.13
+  },
+  {
+   "rank": 2,
+   "name": "Cash & Other",
+   "mv": -305200000.0,
+   "w": -100.13
+  }
+ ],
+ "top10_weight_src": 100.0,
+ "sectors": [
+  {
+   "name": "Technology",
+   "w": 100.0
+  }
+ ],
+ "countries": [
+  {
+   "name": "United States",
+   "w": 59.0
+  },
+  {
+   "name": "South Korea",
+   "w": 30.99
+  },
+  {
+   "name": "Singapore",
+   "w": 4.01
+  },
+  {
+   "name": "Taiwan",
+   "w": 2.81
+  },
+  {
+   "name": "Japan",
+   "w": 2.3
+  },
+  {
+   "name": "China",
+   "w": 0.89
+  }
+ ],
+ "dividends": [],
+ "source": "Bigdata.com ETF 요약(원자료 FMP)",
+ "fetched_utc": "2026-12-18 19:12",
+ "collected_at_kst": "2026-12-19 04:12",
+ "asof_note": "구성 비중의 기준일은 출처에 따로 적혀 있지 않음(받은 시각만 표시)",
+ "checks": [
+  {
+   "what": "전체",
+   "other": "Twelve Data 는 유료 요금제 전용, Alpha Vantage 는 하루 한도 초과",
+   "result": "다른 출처와 대조하지 못함"
+  }
+ ],
+ "checks_at_kst": "2026-12-19 04:15"
+}

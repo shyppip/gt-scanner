@@ -1,0 +1,98 @@
+{
+  "title": "미국 증시 테마 모멘텀 브리핑",
+  "date_kst": "2026-12-18",
+  "source_file": "US_Theme_Daily_Summary_20261218.csv",
+  "source_note": "Google Drive 의 내 브리핑 요약 파일을 그대로 옮긴 것. 브리핑에 없는 내용은 보태지 않음.",
+  "fetched_at_kst": "2026-12-18 09:50",
+  "themes": [
+    {
+      "rank": 1,
+      "name": "반도체 급반등(중국 수출 기대·마이크론 실적)",
+      "group": "반도체·AI인프라",
+      "score": "7.8",
+      "rating": "관찰",
+      "detail": "과열: 과열 근접(SMH 5일 +13.3%, AVGO RSI 67.2) / ETF SMH"
+    },
+    {
+      "rank": 2,
+      "name": "주택 약세 지속(착공·허가 최저·고금리, 하락)",
+      "group": "금리민감·주택·소형주",
+      "score": "7.7",
+      "rating": "관찰(하락)",
+      "detail": "과열: 과매도(LEN RSI 26.3) / ETF ITB"
+    },
+    {
+      "rank": 3,
+      "name": "AI 클라우드·소프트웨어(ORCL·NET)",
+      "group": "소프트웨어·IT서비스",
+      "score": "7.3",
+      "rating": "관찰",
+      "detail": "과열: 과열 없음(ORCL 5일 +24% 개별 과열 근접) / ETF IGV"
+    },
+    {
+      "rank": 4,
+      "name": "호르무즈 유조선 공격·유가 상승",
+      "group": "에너지·정유",
+      "score": "5.0",
+      "rating": "제외",
+      "detail": "과열: 과매도(XLE RSI 28.8, 12/16) / ETF XLE"
+    }
+  ],
+  "stocks": [
+    {
+      "rank": 1,
+      "name": "Lennar",
+      "ticker": "LEN",
+      "theme": "주택 약세 지속(착공·허가 최저·고금리, 하락)",
+      "role": "피해 가능주(유지)",
+      "baseline_price": 66.09,
+      "baseline_time": "regular_close 2026-12-17 16:00 ET (Bullstory)",
+      "catalyst": "실적 쇼크 다음날 -5.49%, 착공·허가 119만 건(2020년 이후 최저)",
+      "next_event": "12/23 PCE·신규주택판매"
+    },
+    {
+      "rank": 2,
+      "name": "Broadcom",
+      "ticker": "AVGO",
+      "theme": "반도체 급반등(중국 수출 기대·마이크론 실적)",
+      "role": "대장주(유지)",
+      "baseline_price": 389.05,
+      "baseline_time": "regular_close 2026-12-17 16:00 ET (TCC·Bullstory)",
+      "catalyst": "반도체 이틀 급반등(SOX +8.65%), AI 매출 가이던스 260억 달러",
+      "next_event": "12/18 옵션 만기 · 12/21 나스닥100 변경"
+    },
+    {
+      "rank": 3,
+      "name": "Cloudflare",
+      "ticker": "NET",
+      "theme": "AI 클라우드·소프트웨어(ORCL·NET)",
+      "role": "대장주(유지)",
+      "baseline_price": 366.05,
+      "baseline_time": "close 2026-12-17 (GuruFocus 16:39 ET 게시값)",
+      "catalyst": "7년 86억 달러 이상 AI 계약, 목표가 상향 이어짐",
+      "next_event": "12/21 나스닥100 변경 · 12/23 PCE"
+    },
+    {
+      "rank": 4,
+      "name": "NVIDIA",
+      "ticker": "NVDA",
+      "theme": "반도체 급반등(중국 수출 기대·마이크론 실적)",
+      "role": "대장주(신규)",
+      "baseline_price": 137.77,
+      "baseline_time": "regular_close 2026-12-17 16:00 ET (Bullstory·Motley Fool)",
+      "catalyst": "+11.75% 반등, 중국 수출 확대 기대(미확인)",
+      "next_event": "12/18 옵션 만기 · 수출 정책 후속"
+    },
+    {
+      "rank": 5,
+      "name": "Oracle",
+      "ticker": "ORCL",
+      "theme": "AI 클라우드·소프트웨어(ORCL·NET)",
+      "role": "대장주(유지)",
+      "baseline_price": 120.01,
+      "baseline_time": "close 2026-12-17 (GuruFocus 16:15 ET 게시값)",
+      "catalyst": "FQ2 실적 후 3일 연속 상승(+21.7%)",
+      "next_event": "12/23 PCE"
+    }
+  ]
+}

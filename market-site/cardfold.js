@@ -1,0 +1,94 @@
+// cardfold.js — 차트 탭·비교 탭 "기록" 칸 접기 (2026-12-22 개발 작업, 로드맵 J).
+// 두 탭은 기록 칸이 늘어 휴대폰(390px)에서 화면 16~18장 길이였다. 칸마다 제목과 핵심 한 줄만 남기고 접었다 펼 수 있게 한다.
+// 내용·계산은 지우거나 바꾸지 않는다(CSS 로 감추기만 함). 이 파일을 빼면 예전처럼 모두 펼친 화면으로 돌아간다. 커넥터는 부르지 않는다.
+// 처음 모습: 폭 820px 미만(휴대폰)은 접힘, 그보다 넓으면 펼침. 사용자가 누른 칸은 이 기기에 기억("ui-card-fold").
+// 바로가기 줄·"비교 탭에서 관심종목 전체와 보기"로 찾아간 칸은 저절로 펼친다(기억하지는 않음 — 다시 열면 원래대로).
+// 새 칸을 더하면 CF_CHART·CF_CMP 에 넣는다. cmpjump.js 다음(맨 끝)에 불러온다. cfParse·cfOpen·cfCount 는 node 로 테스트할 수 있다.
+// CF_CHART = [바로가기 이름(ui.js JUMPS), 칸 id]
+const CF_CHART = [["평단", "chartAvc"], ["낙폭", "chartDd"], ["나스닥", "chartUd"], ["평소", "chartMv"], ["실적", "chartEm"], ["원화", "chartKrw"], ["적립", "chartDca"], ["연속", "chartStk"], ["요일", "chartWkd"], ["갭", "chartGap"], ["평균선", "chartMav"], ["거래량", "chartVsp"], ["신고가", "chartHil"], ["보유", "chartHold"]];
+// CF_CMP = [칸 id, 접었을 때 보일 요약 id("" 이면 요약 없음)]
+const CF_CMP = [["cmpRelBox", ""], ["cmpDdBox", "cmpDdSum"], ["cmpMonBox", "cmpMonSum"], ["cmpUdBox", "cmpUdSum"], ["cmpEmBox", "cmpEmSum"], ["cmpKrwBox", "cmpKrwSum"], ["cmpDcaBox", "cmpDcaSum"], ["cmpStkBox", "cmpStkSum"], ["cmpWkdBox", "cmpWkdSum"], ["cmpGapBox", "cmpGapSum"], ["cmpMavBox", "cmpMavSum"], ["cmpVspBox", "cmpVspSum"], ["cmpHilBox", "cmpHilSum"], ["cmpHoldBox", "cmpHoldSum"], ["cmpMixBox", "cmpMixSum"]];
+const CF_WIDE = 820;
+// 저장된 글자 → {id: 1(펼침)|0(접힘)}. 못 읽거나 모르는 id 는 버린다
+function cfParse(text) {
+  const out = {}; let j = null; try { j = JSON.parse(text); } catch (e) { return out; }
+  if (!j || typeof j !== "object") return out;
+  CF_CHART.map(x => x[1]).concat(CF_CMP.map(x => x[0])).forEach(id => { if (j[id] === 0 || j[id] === 1) out[id] = j[id]; });
+  return out;
+}
+// 펼칠지: 이번에 찾아간 칸(visit) > 사용자가 고른 것(saved) > 폭에 따른 처음 모습
+function cfOpen(id, visit, saved, width) { return visit[id] ? true : saved[id] === 1 ? true : saved[id] === 0 ? false : width >= CF_WIDE; }
+// 지금 보이는 칸 [{open}] → 안내 글자
+function cfCount(list) { const n = list.length, o = list.filter(x => x.open).length; return "기록 칸 " + n + "개 · " + (o === n ? "모두 펼침" : o ? o + "개 펼침" : "모두 접힘"); }
+if (typeof module !== "undefined") module.exports = { CF_CHART, CF_CMP, cfParse, cfOpen, cfCount };
+
+if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
+  const KEY = "ui-card-fold", visit = {}; let saved = {};
+  try { saved = cfParse(localStorage.getItem(KEY)); } catch (e) { /* 저장소를 못 쓰면 처음 모습으로 */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* 기억만 못 함 */ } };
+  const $id = id => document.getElementById(id), sumOf = {}; CF_CMP.forEach(([id, s]) => { sumOf[id] = s; });
+  const ids = { chart: CF_CHART.map(x => x[1]), compare: CF_CMP.map(x => x[0]) }, all = ids.chart.concat(ids.compare);
+  const isOpen = id => cfOpen(id, visit, saved, window.innerWidth);
+  const st = document.createElement("style");
+  st.textContent = ".cfshut>*:not(.cfhead):not(.cfkeep){display:none!important}"
+    + ".cfhead{align-self:stretch;display:flex!important;align-items:center;justify-content:space-between;gap:10px;min-height:40px;cursor:pointer;-webkit-tap-highlight-color:transparent}"
+    + ".cfhead::after{content:\"접기\";flex:0 0 auto;font-size:12px;font-weight:400;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 11px}.cfshut>.cfhead::after{content:\"펼치기\"}"
+    + ".cfhead:focus-visible{outline:2px solid var(--ma20);outline-offset:2px;border-radius:6px}.cdd.cfshut{gap:2px;padding:8px 14px 10px}.cdd>.cfhead{margin:-4px 0}"
+    + "section.cfshut:not(.cdd){background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 14px 10px;gap:2px!important}section.cfshut:not(.cdd)>.cfhead{margin:0!important}"
+    + ".cfbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;color:var(--soft)}.cfbar span{flex:1 1 130px}.cfbar .wbtn{min-height:40px;padding:6px 13px}.cfbar .wbtn:disabled{opacity:.45}#cmpRelBox.cfshut>.cfbar{border-bottom:1px solid var(--line);padding-bottom:8px}.cfonly{display:none;margin:0;font-size:12px;color:var(--muted)}.cfshut>.cfonly{display:block}";
+  document.head.appendChild(st);
+
+  // 요약 문단이 없는 첫 비교 칸(#cmpRelBox)에는 무엇이 들었는지 한 줄을 접었을 때만 보인다
+  function relNote(box) {
+    let p = $id("cfRelNote"); if (p && p.parentNode === box) return p;
+    p = document.createElement("p"); p.id = "cfRelNote"; p.className = "cfonly"; p.textContent = "종목마다 베타 · QQQ 와의 상관계수 · 섹터 대비 5·21거래일 등락, 고른 종목끼리 함께 움직인 정도";
+    headOf(box).after(p); return p;
+  }
+  // 접었을 때 남길 한 줄: 차트 칸은 굵은 요약(…big), 없으면 첫 문단. 비교 칸은 정해 둔 요약 문단
+  function keepOf(box, id) {
+    if (id in sumOf) return sumOf[id] ? $id(sumOf[id]) : relNote(box);
+    const P = [...box.children].filter(x => x.tagName === "P"); return P.find(x => /(^| )\w+big( |$)/.test(x.className)) || P[0] || null;
+  }
+  function headOf(box) { return [...box.children].find(x => x.tagName === "B" || x.tagName === "H2") || null; }
+  function dress(id) {
+    const box = $id(id); if (!box || !box.firstElementChild) return;
+    const h = headOf(box); if (!h) { box.classList.remove("cfshut"); return; }   // 제목이 없으면(예상 밖 모양) 접지 않는다
+    if (!h.classList.contains("cfhead")) { h.classList.add("cfhead"); h.dataset.cf = id; h.setAttribute("role", "button"); h.tabIndex = 0; }
+    const k = keepOf(box, id), o = isOpen(id);
+    [...box.children].forEach(x => { const want = x === k || x.classList.contains("cfbar"); if (x.classList.contains("cfkeep") !== want) x.classList.toggle("cfkeep", want); });
+    if (h.getAttribute("aria-expanded") !== String(o)) h.setAttribute("aria-expanded", String(o));
+    if (box.classList.contains("cfshut") === o) box.classList.toggle("cfshut", !o);
+  }
+  // 모두 펼치기·접기 줄: 차트 탭은 첫 기록 칸 앞, 비교 탭은 첫 칸(#cmpRelBox) 안 맨 위 — compare.js 가 칸 순서를 바로 앞 형제로 맞추므로 사이에 끼우면 순서가 뒤바뀐다
+  function bar(tab) {
+    let b = $id("cfBar-" + tab); const first = $id(ids[tab][0]); if (!first) return;
+    if (!b) {
+      b = document.createElement("div"); b.id = "cfBar-" + tab; b.className = "cfbar"; b.setAttribute("role", "group"); b.setAttribute("aria-label", "기록 칸 모두 펼치기·접기");
+      b.appendChild(document.createElement("span"));
+      [["모두 펼치기", 1], ["모두 접기", 0]].forEach(([t, v]) => { const x = document.createElement("button"); x.type = "button"; x.className = "wbtn"; x.textContent = t; x.dataset.cfall = String(v);
+        x.addEventListener("click", () => { ids[tab].forEach(id => { saved[id] = v; delete visit[id]; }); save(); paint(); told(); }); b.appendChild(x); });
+    }
+    if (tab === "chart") { if (b.nextElementSibling !== first) first.before(b); }
+    else if (first.firstElementChild !== b) first.prepend(b);
+    const L = ids[tab].map($id).filter(x => x && !x.hidden && x.firstElementChild).map(x => ({ open: !x.classList.contains("cfshut") })), o = L.filter(x => x.open).length, t = cfCount(L);
+    if (b.hidden !== !L.length) b.hidden = !L.length;
+    if (b.firstChild.textContent !== t) b.firstChild.textContent = t;
+    [...b.querySelectorAll("button")].forEach(x => { const off = x.dataset.cfall === "1" ? o === L.length : !o; if (x.disabled !== off) x.disabled = off; });
+  }
+  function paint() { all.forEach(id => { try { dress(id); } catch (e) { /* 이 칸은 펼친 채로 */ } }); ["chart", "compare"].forEach(t => { try { bar(t); } catch (e) { /* 줄만 못 그림 */ } }); }
+  // 펼친 뒤 ui.js 가 "자세히" 버튼이 필요한지 다시 재고, 바로가기 줄이 지금 칸을 다시 고르게 알린다
+  const told = () => requestAnimationFrame(() => { try { window.dispatchEvent(new Event("resize")); } catch (e) {} });
+  function flip(id) { const v = isOpen(id) ? 0 : 1; saved[id] = v; delete visit[id]; save(); paint(); told(); }
+  function goOpen(id) { if (!all.includes(id) || isOpen(id)) return; visit[id] = 1; paint(); told(); }
+
+  document.addEventListener("click", e => { const h = e.target.closest && e.target.closest(".cfhead"); if (h) flip(h.dataset.cf); });
+  document.addEventListener("keydown", e => { const h = e.target.classList && e.target.classList.contains("cfhead") ? e.target : null; if (h && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); flip(h.dataset.cf); } });
+  // 차트 탭 바로가기(ui.js)는 누른 자리로 스크롤하기 전에 펼쳐야 하므로 먼저(capture) 듣는다
+  document.addEventListener("click", e => { const j = e.target.closest && e.target.closest("#uiJump [data-jump]"); if (!j) return; const c = CF_CHART.find(x => x[0] === j.dataset.jump); if (c) goOpen(c[1]); }, true);
+  // 비교 탭으로 가는 길(바로가기 줄, 차트 칸의 "비교 탭에서 …" 버튼)은 모두 compare.js 의 cddGoTo 를 지난다
+  if (typeof window.cddGoTo === "function") { const prev = window.cddGoTo; window.cddGoTo = function (id = "cmpDdBox") { try { goOpen(id); } catch (e) {} return prev(id); }; }
+  // 칸은 종목·기간을 바꾸거나 1분마다 가격이 올 때 다시 그려진다 → 다시 입힌다. 화면에 그려지기 전에 끝나 깜빡이지 않는다
+  new MutationObserver(() => paint()).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  let wide = window.innerWidth >= CF_WIDE; addEventListener("resize", () => { const w = window.innerWidth >= CF_WIDE; if (w !== wide) { wide = w; paint(); } });
+  paint();
+})();

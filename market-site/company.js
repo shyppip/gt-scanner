@@ -1,0 +1,605 @@
+// 기업 정보 화면: 한 종목의 기본 정보·저장된 시세 요약·같은 산업 종목을 한곳에 모아 보여 준다.
+// 시장 탐색 탭 안의 세 번째 보기(X.mode === "company")이며, 시장 탐색 종목 줄의 "기업 정보" 버튼이나 차트 탭의 "기업 정보 보기" 버튼으로 연다.
+// 자료: data/universe.json(회사명·섹터·산업·지수·시가총액) + data/company/index.json(본사·설립 연도·S&P 500 편입일·SEC 등록번호) + 저장된 일별 시세.
+// 출처에 없는 항목은 "확인된 자료 없음"으로 두고 채워 넣지 않는다. 순위는 시가총액 크기 순서일 뿐 추천 순위가 아니다.
+// 계산만 하는 함수(pctOver, priceFacts, capRank, peersOf, fin…)는 화면을 건드리지 않아 node 로 따로 테스트할 수 있다.
+// 2026-12-19 04:10: ETF 는 "ETF 구성" 칸(data/etf/<티커>.json — 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중·분배금·다른 출처 대조).
+// 2026-12-19: "재무" 칸 추가 — data/company/<티커>_fin.json(SEC 공시 값)의 최근 4분기 합·분기 8개·연간 5개·작은 막대 그림.
+const CO_PEERS = 8;   // 같은 산업 종목을 처음에 몇 줄 보일지
+const CO = { sym: null, from: "explore", basic: null, basicState: "idle", shown: CO_PEERS, prof: {}, fin: {}, finMode: "q" };   // prof[티커] = "loading" | "failed" | 회사 소개 자료, fin[티커] = "loading" | "failed" | 재무 자료, finMode = "q" 분기 | "a" 연간
+
+// n 거래일 전 종가 대비 등락률(%). 자료가 모자라면 null
+function pctOver(rows, n) {
+  if (!rows || rows.length <= n) return null;
+  return (rows[rows.length - 1].c / rows[rows.length - 1 - n].c - 1) * 100;
+}
+// 저장된 일별 시세 요약: 마지막 종가, 기간 등락률, 저장 기간 최고·최저(장중 고가·저가), 최근 20거래일 평균 거래량
+function priceFacts(rows) {
+  if (!rows || rows.length < 2) return null;
+  const last = rows[rows.length - 1];
+  let hi = rows[0], lo = rows[0];
+  rows.forEach(r => { if (r.h > hi.h) hi = r; if (r.l < lo.l) lo = r; });
+  const tail = rows.slice(-20);
+  return { close: last.c, day: last.d, from: rows[0].d, n: rows.length,
+    d1: pctOver(rows, 1), d5: pctOver(rows, 5), m1: pctOver(rows, 22), m3: pctOver(rows, 63),
+    hi: hi.h, hiDay: hi.d, lo: lo.l, loDay: lo.d,
+    fromHi: (last.c / hi.h - 1) * 100,
+    avgVol: tail.reduce((s, r) => s + r.v, 0) / tail.length, avgDays: tail.length };
+}
+// 시가총액 순위: 회사 한 곳을 한 번만 세어(firms = uniqueCompanies 결과) 이 종목보다 시가총액이 큰 회사 수 + 1.
+// 돌려주는 값 { rank, total } — 시가총액이 없으면 null
+function capRank(firms, x) {
+  if (!x || x.cap_b == null) return null;
+  const bigger = firms.filter(f => f.cap_b != null && f.cap_b > x.cap_b && (f.name || f.sym) !== (x.name || x.sym)).length;
+  return { rank: bigger + 1, total: firms.filter(f => f.cap_b != null).length };
+}
+// 같은 섹터·같은 산업 종목(자기 자신 포함), 시가총액 큰 순
+function peersOf(items, x) {
+  if (!x || !x.sector || !x.industry) return [];
+  return items.filter(v => v.sector === x.sector && v.industry === x.industry)
+    .sort((a, b) => (b.cap_b || 0) - (a.cap_b || 0) || (a.sym < b.sym ? -1 : 1));
+}
+// 회사 소개 자료(data/company/<티커>.json)를 화면에 보일 [이름, 값] 줄로 바꾼다. 출처에서 확인하지 못한 항목(null)은 값이 null 로 남는다.
+// 홈페이지는 https 주소일 때만 돌려준다.
+function profileFacts(p) {
+  if (!p) return [];
+  const ymd = v => /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v.slice(0, 4) + "년 " + +v.slice(5, 7) + "월 " + +v.slice(8) + "일" : null;
+  const emp = typeof p.employees === "number" && p.employees > 0
+    ? p.employees.toLocaleString("en-US") + "명" + (ymd(p.employees_asof) ? " (" + ymd(p.employees_asof) + " 기준)" : " (기준일 미표시)") : null;
+  const site = typeof p.website === "string" && /^https:\/\/[a-z0-9.-]+(\/[^\s"'<>]*)?$/i.test(p.website) ? p.website : null;
+  return [["거래소", p.exchange || null], ["상장일", ymd(p.ipo_date)], ["직원 수", emp], ["공식 홈페이지", site]];
+}
+// ── 재무 (2026-12-19 개발 작업, 로드맵 P): SEC 공시 값으로 만든 data/company/<티커>_fin.json 을 보여 준다 ──
+// 계산만 하는 함수(fin…)는 node 로 테스트할 수 있다. 값은 회사가 SEC 에 낸 숫자 그대로이며 추정·전망을 만들지 않는다.
+const FIN_DAY = 86400000, FIN_Q = 8, FIN_A = 5, FIN_SHARE_JUMP = 1.4;   // 분기 8개·연간 5개, 주식 수가 1.4배 넘게 달라지면 EPS 기준이 바뀐 것으로 본다(분할 등)
+// SEC companyconcept 의 units 배열 → { q: 분기 목록, a: 연간 목록 } (끝 날짜 오름차순, 각 {start,end,val,filed,derived}).
+// 기간 길이로 분기(80~100일)·연간(340~380일)을 고르고, 같은 기간이 여러 번 공시됐으면 가장 나중에 낸 값(정정·분할 반영)을 쓴다.
+// 회계 4분기 단독 값이 없으면 연간 − 앞의 3개 분기로 채운다(derived:true). lens.js 의 lsQuarters 와 같은 방식.
+function finPeriods(units) {
+  const by = {};
+  (Array.isArray(units) ? units : []).forEach(x => {
+    if (!x || !x.start || !x.end || x.val == null || !isFinite(+x.val)) return;
+    const k = x.start + "|" + x.end;
+    if (!by[k] || String(x.filed || "") > String(by[k].filed || "")) by[k] = { start: x.start, end: x.end, val: +x.val, filed: x.filed || "" };
+  });
+  const all = Object.keys(by).map(k => Object.assign(by[k], { days: (Date.parse(by[k].end) - Date.parse(by[k].start)) / FIN_DAY + 1 }));
+  const newer = (m, x, derived) => { if (!m[x.end] || x.filed > m[x.end].filed) m[x.end] = { start: x.start, end: x.end, val: x.val, filed: x.filed, derived: !!derived }; };
+  const Q = all.filter(x => x.days >= 80 && x.days <= 100), A = all.filter(x => x.days >= 340 && x.days <= 380), q = {}, a = {};
+  Q.forEach(x => newer(q, x)); A.forEach(x => newer(a, x));
+  Object.keys(a).forEach(end => {
+    const y = a[end]; if (q[end]) return;
+    const inside = Object.keys(q).map(k => q[k]).filter(v => !v.derived && Date.parse(v.start) >= Date.parse(y.start) - 4 * FIN_DAY && Date.parse(v.end) <= Date.parse(y.end) + 4 * FIN_DAY).sort((m, n) => (m.end < n.end ? -1 : 1));
+    if (inside.length !== 3) return;
+    const last = inside[2], gap = (Date.parse(y.end) - Date.parse(last.end)) / FIN_DAY, lead = (Date.parse(inside[0].start) - Date.parse(y.start)) / FIN_DAY;
+    if (gap < 80 || gap > 100 || Math.abs(lead) > 4) return;
+    q[end] = { start: new Date(Date.parse(last.end) + FIN_DAY).toISOString().slice(0, 10), end, val: y.val - inside.reduce((t, v) => t + v.val, 0), filed: y.filed, derived: true };
+  });
+  const list = m => Object.keys(m).sort().map(k => m[k]);
+  return { q: list(q), a: list(a) };
+}
+// 같은 항목을 회사가 여러 태그로 낸 경우(매출 태그가 중간에 바뀐 회사 등): 가장 최근 기간이 있는 태그를 먼저 쓰고, 그 태그에 없는 기간만 다른 태그로 채운다
+function finMergeTags(sets) {
+  const lastEnd = p => (p.q.length ? p.q[p.q.length - 1].end : "") > (p.a.length ? p.a[p.a.length - 1].end : "") ? p.q[p.q.length - 1].end : (p.a.length ? p.a[p.a.length - 1].end : "");
+  const ord = (sets || []).filter(s => s && s.p && (s.p.q.length || s.p.a.length)).sort((m, n) => (lastEnd(m.p) < lastEnd(n.p) ? 1 : -1));
+  const out = { q: {}, a: {}, tags: ord.map(s => s.tag) };
+  ord.forEach(s => ["q", "a"].forEach(k => s.p[k].forEach(x => { if (!out[k][x.end]) out[k][x.end] = Object.assign({ tag: s.tag }, x); })));
+  return out;
+}
+// EPS 기준 점검: 순이익 ÷ EPS = 그 기간의 주식 수. 주식 분할이 있으면 분할 뒤 공시에 다시 실리지 않은 옛 기간의 EPS 는 옛 주식 수 기준이라 지금 값과 견줄 수 없다.
+// EPS 는 센트 단위로 반올림돼 있으므로 주식 수를 범위(순이익 ÷ (EPS ± 0.005))로 보고, 가장 최근 기간부터 거슬러 올라가며 기준 범위와 FIN_SHARE_JUMP 배 넘게 어긋나는 기간에 eps_old:true 를 붙인다.
+// 순이익과 EPS 의 부호가 다른 기간(기준이 섞인 계산값)도 붙인다. 한 번 어긋난 뒤로는 범위가 좁아(±1.5배 안) 확실히 맞는 기간만 남긴다.
+function finShareRange(r) {
+  if (!r || r.ni == null || r.eps == null || r.ni === 0) return null;
+  const a = Math.abs(r.ni), e = Math.abs(r.eps);
+  if (e >= 0.01 && r.ni * r.eps < 0) return "bad";
+  return { lo: a / (e + 0.005), hi: e > 0.005 ? a / (e - 0.005) : Infinity };
+}
+// rows 는 끝 날짜 오름차순. seed = 먼저 본 목록(분기)의 기준 범위 — 연간 목록을 볼 때 넘겨 준다. 돌려주는 값 { seed 다음 목록에 넘길 기준 범위, old 붙인 기간 수 }
+function finEpsBasis(rows, seed) {
+  let R = seed || null, out = seed || null, broke = false, old = 0;
+  const sharp = I => I.hi / I.lo <= 1.5;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i], I = finShareRange(r); let bad = false;
+    if (I === null) bad = broke && r.eps != null;
+    else if (I === "bad") { bad = true; broke = true; }
+    else if (!R) { R = I; out = out || I; }
+    else if (!(I.lo <= R.hi * FIN_SHARE_JUMP && I.hi * FIN_SHARE_JUMP >= R.lo)) { bad = true; broke = true; }
+    else if (broke && !sharp(I)) bad = true;
+    else if (sharp(I)) { if (!out || !sharp(out)) out = I; R = I; }
+    if (bad) { r.eps_old = true; old++; } else delete r.eps_old;
+  }
+  return { seed: out, old };
+}
+// raw = { rev: [{tag, units}], op: [...], ni: [...], eps: [...] } → 화면이 읽는 자료(분기 최근 FIN_Q 개·연간 최근 FIN_A 개, 끝 날짜 오름차순)
+function finBuild(sym, cik, raw) {
+  const KEYS = ["rev", "op", "ni", "eps"], m = {}, tags = {};
+  KEYS.forEach(k => { m[k] = finMergeTags((raw[k] || []).map(t => ({ tag: t.tag, p: finPeriods(t.units) }))); tags[k] = m[k].tags; });
+  if (tags.ni.length > 1) { ["q", "a"].forEach(kind => Object.keys(m.ni[kind]).forEach(e => { if (m.ni[kind][e].tag !== tags.ni[0]) delete m.ni[kind][e]; })); tags.ni = [tags.ni[0]]; }   // 순이익은 뜻이 다른 태그를 섞지 않는다(가장 최근까지 있는 태그 하나만)
+  const rowsOf = kind => {
+    const ends = {}; ["rev", "ni"].forEach(k => Object.keys(m[k][kind]).forEach(e => { ends[e] = 1; }));
+    const rows = Object.keys(ends).sort().map(end => {
+      const r = { end, start: null }, d = [];
+      KEYS.forEach(k => { const x = m[k][kind][end]; r[k] = x ? x.val : null; if (x) { r.start = r.start || x.start; if (x.derived) d.push(k); if (!r.filed || x.filed > r.filed) r.filed = x.filed; } });
+      if (d.length) r.derived = d;
+      return r;
+    });
+    return rows;
+  };
+  const qAll = rowsOf("q"), aAll = rowsOf("a"), basis = finEpsBasis(qAll); finEpsBasis(aAll, basis.seed);   // 분기(가장 최근 공시)에서 잡은 주식 수 기준으로 연간도 본다
+  const quarters = qAll.slice(-FIN_Q), annual = aAll.slice(-FIN_A);
+  const filed = quarters.concat(annual).map(r => r.filed || "").sort().pop() || null;
+  return { sym, cik, currency: "USD", tags, latest_filed: filed, quarters, annual };
+}
+// 최근 4개 분기 합(TTM). 4개가 이어져 있지 않거나(끝 날짜 간격 80~100일) 값이 하나라도 없으면 null. EPS 는 기준이 다른 분기가 섞이면 null
+function finTtm(qs, key) {
+  if (!Array.isArray(qs) || qs.length < 4) return null;
+  const l = qs.slice(-4);
+  for (let i = 0; i < 4; i++) {
+    if (l[i][key] == null || (key === "eps" && l[i].eps_old)) return null;
+    if (i) { const d = (Date.parse(l[i].end) - Date.parse(l[i - 1].end)) / FIN_DAY; if (d < 80 || d > 100) return null; }
+  }
+  return { val: l.reduce((t, r) => t + r[key], 0), from: l[0].start, end: l[3].end, derived: l.some(r => (r.derived || []).indexOf(key) >= 0) };
+}
+// i 번째 기간의 값이 1년 전 같은 기간(끝 날짜가 365일 전 ±20일)보다 몇 % 늘었는지. 1년 전 값이 0 이하이거나 없으면 null(적자에서의 증가율은 뜻이 없어 계산하지 않는다)
+function finYoy(rows, i, key) {
+  const a = rows[i]; if (!a || a[key] == null || (key === "eps" && a.eps_old)) return null;
+  const t = Date.parse(a.end) - 365 * FIN_DAY, b = rows.find(r => Math.abs(Date.parse(r.end) - t) <= 20 * FIN_DAY);
+  if (!b || b[key] == null || b[key] <= 0 || (key === "eps" && b.eps_old)) return null;
+  return (a[key] / b[key] - 1) * 100;
+}
+const finMargin = (num, den) => (num != null && den != null && den > 0 ? num / den * 100 : null);
+// 금액을 억 달러로 적을 때의 소수 자리: 가장 큰 값이 1,000억 달러 이상이면 0자리, 100억 달러 이상이면 1자리, 그보다 작으면 2자리
+function finDec(rows) {
+  let mx = 0; rows.forEach(r => ["rev", "op", "ni"].forEach(k => { if (r[k] != null) mx = Math.max(mx, Math.abs(r[k])); }));
+  return mx >= 1e11 ? 0 : mx >= 1e10 ? 1 : 2;
+}
+// 달러 금액 → 억 달러 숫자 글자. 반올림해 0 이 되면 부호를 붙이지 않는다
+function finAmt(v, dec) {
+  if (v == null || !isFinite(v)) return "–";
+  const t = (Math.abs(v) / 1e8).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  return (v < 0 && parseFloat(t.replace(/,/g, "")) !== 0 ? "\u2212" : "") + t;
+}
+const finEps = v => (v == null || !isFinite(v) ? "–" : (v < 0 ? "\u2212" : "") + "$" + Math.abs(v).toFixed(2));
+const finPct = (v, dec = 1) => (v == null || !isFinite(v) ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(Math.abs(v) >= 100 ? 0 : dec) + "%");
+const finWhen = end => end.slice(2, 4) + "." + end.slice(5, 7);   // "2026-12-03" → "26.12" (그 기간이 끝난 해·달)
+// 작은 막대 그림(SVG 글자). 0 선을 기준으로 위(파랑)·아래(빨강). 값이 없는 칸은 비운다
+function finBars(vals, w = 150, h = 54) {
+  const v = vals.map(x => (x == null || !isFinite(x) ? null : x)), hi = Math.max(0, ...v.map(x => x || 0)), lo = Math.min(0, ...v.map(x => x || 0)), span = hi - lo || 1;
+  const n = v.length || 1, bw = w / n, zero = 2 + (h - 4) * (hi / span);
+  const bars = v.map((x, i) => { if (x == null) return ""; const bh = Math.max(1, Math.abs(x) / span * (h - 4)), y = x >= 0 ? zero - bh : zero;
+    return `<rect x="${(i * bw + bw * 0.16).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.68).toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="${x >= 0 ? "var(--ma20)" : "var(--down)"}"${i === n - 1 ? "" : ' opacity=".62"'}/>`; }).join("");
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><line x1="0" x2="${w}" y1="${zero.toFixed(1)}" y2="${zero.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>${bars}</svg>`;
+}
+if (typeof module !== "undefined") module.exports = { pctOver, priceFacts, capRank, peersOf, profileFacts, finPeriods, finMergeTags, finShareRange, finEpsBasis, finBuild, finTtm, finYoy, finMargin, finDec, finAmt, finEps, finPct, finWhen, finBars, FIN_Q, FIN_A };
+
+// 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
+async function loadProfile(sym) {
+  const has = CO.basicState === "ok" && Array.isArray(CO.basic.profiles) && CO.basic.profiles.includes(sym);
+  if (!has || CO.prof[sym]) return;
+  CO.prof[sym] = "loading";
+  try {
+    const res = await fetch("data/company/" + encodeURIComponent(sym) + ".json"); if (!res.ok) throw new Error("no file");
+    const d = await res.json(); if (!d || d.sym !== sym) throw new Error("bad file");
+    CO.prof[sym] = d;
+  } catch (e) { CO.prof[sym] = "failed"; }
+  if (typeof currentTab !== "undefined" && currentTab === "explore" && X.mode === "company" && CO.sym === sym) paintCompany();
+}
+
+// 재무 자료가 있는 종목(기본 자료 파일의 fin 목록)만 그 종목 파일(data/company/<티커>_fin.json)을 한 번 읽는다
+async function loadFin(sym) {
+  const has = CO.basicState === "ok" && Array.isArray(CO.basic.fin) && CO.basic.fin.includes(sym);
+  if (!has || CO.fin[sym]) return;
+  CO.fin[sym] = "loading";
+  try {
+    const res = await fetch("data/company/" + encodeURIComponent(sym) + "_fin.json"); if (!res.ok) throw new Error("no file");
+    const d = await res.json(); if (!d || d.sym !== sym || !Array.isArray(d.quarters) || !Array.isArray(d.annual)) throw new Error("bad file");
+    CO.fin[sym] = d;
+  } catch (e) { CO.fin[sym] = "failed"; }
+  if (typeof currentTab !== "undefined" && currentTab === "explore" && X.mode === "company" && CO.sym === sym) paintCompany();
+}
+// 기업 정보 화면의 "재무" 칸(HTML 글자). 숫자는 파일의 값을 형식만 바꿔 적는다
+function finSection(s, isEtf) {
+  const head = sub => `<h2 class="dsh">재무${sub ? " <small>" + sub + "</small>" : ""}</h2>`;
+  if (isEtf) return "";
+  const f = CO.fin[s], has = CO.basicState === "ok" && Array.isArray(CO.basic.fin) && CO.basic.fin.includes(s);
+  if (f === "loading" || (has && !f)) return head("") + `<p class="cosoon">재무 자료를 불러오는 중…</p>`;
+  if (f === "failed") return head("") + `<p class="cosoon">재무 자료 파일을 읽지 못했습니다. 페이지를 다시 열어 주세요.</p>`;
+  if (!f) return CO.basicState !== "ok" ? "" : head("") + `<p class="cosoon">이 종목의 재무 자료(매출·이익)는 아직 수집 전입니다. 지금은 ${(CO.basic.fin || []).length}개 종목(${esc((CO.basic.fin || []).join(" · "))})만 있습니다.</p>`;
+  const q = f.quarters, mode = CO.finMode === "a" ? "a" : "q", rows = mode === "a" ? f.annual : q, dec = finDec(rows);
+  if (!q.length && !f.annual.length) return head("") + `<p class="cosoon">SEC 공시에서 매출·이익 값을 찾지 못했습니다.</p>`;
+  const cell = (k, v, tone = "") => `<div><dt>${k}</dt><dd class="num ${tone}">${v}</dd></div>`, tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const tRev = finTtm(q, "rev"), tOp = finTtm(q, "op"), tNi = finTtm(q, "ni"), tEps = finTtm(q, "eps"), li = q.length - 1, tdec = finDec([{ rev: tRev && tRev.val, op: tOp && tOp.val, ni: tNi && tNi.val }]);
+  const amt = t => (t ? finAmt(t.val, tdec) + "억" + (t.derived ? "*" : "") : "–"), yRev = li >= 0 ? finYoy(q, li, "rev") : null, yEps = li >= 0 ? finYoy(q, li, "eps") : null;
+  const mOp = finMargin(tOp && tOp.val, tRev && tRev.val), mNi = finMargin(tNi && tNi.val, tRev && tRev.val);
+  const stats = `<dl class="stats finstats">${cell("최근 4분기 매출", amt(tRev))}${cell("최근 4분기 영업이익", amt(tOp), tone(tOp && tOp.val))}${cell("최근 4분기 순이익", amt(tNi), tone(tNi && tNi.val))}${cell("최근 4분기 EPS", tEps ? finEps(tEps.val) + (tEps.derived ? "*" : "") : "–", tone(tEps && tEps.val))}
+    ${cell("영업이익률", mOp == null ? "–" : mOp.toFixed(1) + "%")}${cell("순이익률", mNi == null ? "–" : mNi.toFixed(1) + "%")}${cell("분기 매출 1년 전 대비", finPct(yRev), tone(yRev))}${cell("분기 EPS 1년 전 대비", finPct(yEps), tone(yEps))}</dl>`;
+  const seg = `<div class="seg" role="group" aria-label="재무 기간"><button type="button" data-cofin="q" aria-pressed="${mode === "q"}">분기 ${q.length}개</button><button type="button" data-cofin="a" aria-pressed="${mode === "a"}">연간 ${f.annual.length}개</button></div>`;
+  const span = rows.length ? finWhen(rows[0].end) + " ~ " + finWhen(rows[rows.length - 1].end) : "";
+  const fig = (name, key) => `<figure><figcaption>${name} <small>${span}</small></figcaption>${finBars(rows.map(r => r[key]), 150, 54)}</figure>`;
+  const star = (r, k) => ((r.derived || []).indexOf(k) >= 0 ? "*" : ""), yo = (i, k) => { const y = finYoy(rows, i, k); return y == null ? "" : `<small class="${tone(y)}">${finPct(y, 0)}</small>`; };
+  const body = rows.map((r, i) => `<tr><td>${finWhen(r.end)}</td><td>${finAmt(r.rev, dec)}${star(r, "rev")}${yo(i, "rev")}</td><td class="${tone(r.op)}">${finAmt(r.op, dec)}${star(r, "op")}</td><td class="${tone(r.ni)}">${finAmt(r.ni, dec)}${star(r, "ni")}</td><td>${r.eps_old ? `<span class="conone">기준 다름</span>` : finEps(r.eps) + star(r, "eps") + yo(i, "eps")}</td></tr>`).reverse().join("");
+  const anyStar = rows.some(r => r.derived && r.derived.length) || [tRev, tOp, tNi, tEps].some(t => t && t.derived), anyOld = rows.some(r => r.eps_old);
+  const noOp = rows.length && rows.every(r => r.op == null);
+  const table = rows.length ? `<div class="tbl fintbl"><table aria-label="${mode === "a" ? "연간" : "분기"} 재무"><thead><tr><th>끝난 달</th><th>매출</th><th>영업이익</th><th>순이익</th><th>EPS</th></tr></thead><tbody class="num">${body}</tbody></table></div>` : `<p class="cosoon">이 기간의 값이 없습니다.</p>`;
+  const last = q.length ? q[li].end : f.annual.length ? f.annual[f.annual.length - 1].end : "";
+  return head("SEC 공시 값 · 최근 분기 " + esc(last) + " 끝") + stats + seg
+    + (rows.length ? `<div class="finfigs">${fig("매출", "rev")}${fig("순이익", "ni")}</div>` : "") + table
+    + `<p class="foot">위 칸과 표의 금액 단위는 억 달러(미국 달러, 예: 1,832억 = 1,832억 달러), EPS 는 희석 주당순이익(달러)입니다. '끝난 달'은 그 ${mode === "a" ? "회계연도" : "회계 분기"}가 끝난 해·달(예: 26.12 = 2026년 12월)이고, 회사마다 회계연도가 달력과 다릅니다. 작은 % 는 1년 전 같은 기간 대비 증가율이며 1년 전 값이 0 이하이면 계산하지 않습니다. 최근 4분기 값은 가장 최근 분기 4개를 더한 것, 이익률은 그 합끼리 나눈 것입니다. 막대는 왼쪽이 오래된 기간, 맨 오른쪽(진한 색)이 가장 최근입니다.`
+    + (anyStar ? " * 는 회사가 4분기를 따로 공시하지 않아 '연간 − 앞의 3개 분기'로 계산한 값입니다(EPS 는 분기마다 주식 수가 달라 어림값)." : "")
+    + (anyOld ? " '기준 다름'은 그 기간의 주식 수(순이익 ÷ EPS)가 가장 최근 공시와 " + FIN_SHARE_JUMP + "배 넘게 어긋나(주식 분할 전 값 등) 지금 EPS 와 견줄 수 없어 적지 않은 것입니다." : "")
+    + (f.tags && f.tags.ni && f.tags.ni[0] && f.tags.ni[0] !== "NetIncomeLoss" ? " 순이익은 이 회사가 최근까지 내는 항목(" + esc(f.tags.ni[0]) + ", 비지배지분 포함일 수 있음)의 값입니다." : "")
+    + (noOp ? " 이 회사는 이 기간의 영업이익(OperatingIncomeLoss)을 SEC 자료에 내지 않아 비어 있습니다." : "")
+    + ` 출처: ${esc(f.source || "SEC EDGAR")} · 가장 최근 공시 접수일 ${esc(f.latest_filed || "–")} · ${esc(f.collected_at_kst || "–")} 한국시간에 받음. 회사가 낸 숫자를 옮긴 것이며 전망·평가·추천이 아닙니다.</p>`;
+}
+
+// ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
+// 목록 파일 data/etf/index.json 의 list 에 있는 티커만 그 파일을 한 번 읽는다. 숫자는 파일 값을 형식만 바꿔 적고, 합계·나눔만 계산한다.
+const ETF_STATE = { idx: null, idxState: "idle", d: {} };   // d[티커] = "loading" | "failed" | 자료
+// 보유 항목 이름으로 종류를 나눈다: 스왑(파생 계약) / 현금·단기 국채 / 주식 등
+function etfKind(name) {
+  const n = String(name || "");
+  if (/\bswap\b/i.test(n)) return "swap";
+  if (/cash|treasur|trsry|govt|money market|t-bill/i.test(n)) return "cash";
+  return "stock";
+}
+// 상위 보유 목록의 종류별 비중 합(%, 소수 둘째 자리). 음수 비중(빌린 현금)도 그대로 더한다
+function etfMix(top) {
+  const out = { swap: 0, cash: 0, stock: 0 };
+  (top || []).forEach(h => { if (h && isFinite(h.w)) out[etfKind(h.name)] += h.w; });
+  Object.keys(out).forEach(k => { out[k] = Math.round(out[k] * 100) / 100; });
+  return out;
+}
+// 상위 n 개 비중 합(%). 값이 하나도 없으면 null
+function etfTopSum(top, n) {
+  const v = (top || []).slice(0, n).map(h => h && h.w).filter(w => w != null && isFinite(w));
+  return v.length ? Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100 : null;
+}
+// 막대 길이(%): 가장 큰 절댓값을 100 으로
+function etfBarW(w, all) {
+  const mx = Math.max(0, ...(all || []).map(x => Math.abs(x || 0)));
+  return mx > 0 && isFinite(w) ? Math.max(1, Math.abs(w) / mx * 100) : 0;
+}
+// 달러 금액 → "4,673억 달러" / "3.05억 달러"
+function etfUsd(v) {
+  if (v == null || !isFinite(v)) return "–";
+  const e = Math.abs(v) / 1e8, t = e.toLocaleString("en-US", { maximumFractionDigits: e >= 100 ? 0 : e >= 10 ? 1 : 2 });
+  return (v < 0 ? "\u2212" : "") + t + "억 달러";
+}
+const etfPct = (w, dec = 2) => (w == null || !isFinite(w) ? "–" : (w < 0 ? "\u2212" : "") + Math.abs(w).toFixed(dec) + "%");
+if (typeof module !== "undefined") Object.assign(module.exports, { etfKind, etfMix, etfTopSum, etfBarW, etfUsd, etfPct });
+
+// ── ETF ↔ 종목 겹침 (2026-12-20 00:30 개발 작업, 로드맵 R): 보유 항목 이름을 시장 탐색 종목 목록(data/universe.json)의 회사 이름과 맞춰 티커를 붙인다 ──
+// 계산만: 이름을 소문자·문장부호 없애기·끝의 Inc/Corp/Class A 같은 꼬리 떼기로 같은 모양("열쇠")으로 만든 뒤 똑같을 때만 같은 회사로 본다(비슷한 이름 추측 없음).
+// 같은 열쇠의 종목이 여럿이면(예: Alphabet 의 GOOGL·GOOG) 이름 끝의 주식 종류(CL A·Class C)로 하나를 고르고(ETF_CLASS_SYM 표, 01:10), 못 고르면 모두 붙인다. 스왑·현금 항목에는 붙이지 않는다.
+const ETF_NAME_TAIL = new Set(["inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "sa", "nv", "ag", "class", "cl", "a", "b", "c"]);
+function etfNameKey(name) {
+  const w = String(name || "").toLowerCase().replace(/[&+]/g, " and ").replace(/[^a-z0-9 ]+/g, "").split(/\s+/).filter(Boolean);
+  while (w.length > 1 && ETF_NAME_TAIL.has(w[w.length - 1])) w.pop();
+  if (w.length > 1 && w[0] === "the") w.shift();
+  return w.join(" ");
+}
+// 종목 목록 → 열쇠별 티커 목록(주식만)
+function etfSymMap(items) {
+  const m = new Map();
+  (items || []).forEach(v => { if (!v || v.type === "etf" || !v.sym || !v.name) return; const k = etfNameKey(v.name); if (!k) return; if (!m.has(k)) m.set(k, []); if (!m.get(k).includes(v.sym)) m.get(k).push(v.sym); });
+  return m;
+}
+// 보유 항목 하나의 티커 목록(못 맞추면 빈 배열)
+// 2026-12-20 00:52: 출처 이름 글자가 목록과 달라 못 맞추는 항목은 자료 파일에 사람이 확인한 티커(h.sym, 이유는 h.sym_note)를 적을 수 있다 — 그 티커가 목록의 주식일 때만 쓴다
+// 2026-12-20 01:10: 한 회사가 주식 종류(Class A·B·C)별로 티커가 따로 있는 경우(Alphabet GOOGL·GOOG 등) 보유 항목 이름 끝의 "CL A"·"Class C" 를 읽어 그 종류의 티커 하나만 붙인다.
+// 종류 ↔ 티커는 아래 표(각 회사 공시의 주식 종류 이름, 사람이 확인)로만 정한다. 표에 없거나 이름에 종류가 없으면 예전처럼 같은 회사 티커를 모두 붙인다.
+const ETF_CLASS_SYM = { "alphabet": { a: "GOOGL", c: "GOOG" }, "fox": { a: "FOXA", b: "FOX" }, "news": { a: "NWSA", b: "NWS" } };
+function etfShareClass(name) {   // "ALPHABET INC CL C" → "c", "Fox Corp Class A" → "a", "News Corp-Cl B" → "b", 종류 표시 없음 → ""
+  const w = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ");
+  const n = w.length; if (n < 2) return "";
+  const last = w[n - 1], prev = w[n - 2];
+  if (/^[abc]$/.test(last) && (prev === "cl" || prev === "class")) return last;
+  if (/^cl[abc]$/.test(last)) return last.slice(2);   // "CLA"·"CLC" 처럼 붙어 쓴 경우
+  return "";
+}
+function etfHoldSyms(h, map) {
+  if (!h || !map || etfKind(h.name) !== "stock") return [];
+  if (h.sym) { for (const v of map.values()) if (v.includes(h.sym)) return [h.sym]; }
+  const key = etfNameKey(h.name), list = (map.get(key) || []).slice();
+  if (list.length > 1) { const c = etfShareClass(h.name), t = c && ETF_CLASS_SYM[key] ? ETF_CLASS_SYM[key][c] : ""; if (t && list.includes(t)) return [t]; }
+  return list;
+}
+// 한 ETF 의 상위 보유 중 고른 티커들(내 관심종목)에 든 것: [{rank, name, w, syms}] + 비중 합
+function etfWatchIn(d, map, watchSyms) {
+  const ws = new Set(watchSyms || []), hits = [];
+  ((d && d.top) || []).forEach(h => { const syms = etfHoldSyms(h, map).filter(x => ws.has(x)); if (syms.length) hits.push({ rank: h.rank, name: h.name, w: h.w, syms }); });
+  const ok = hits.filter(h => isFinite(h.w));
+  return { hits, sum: ok.length ? Math.round(ok.reduce((a, h) => a + h.w, 0) * 100) / 100 : null };
+}
+// 한 종목(sym)을 수집된 ETF 들이 상위 보유에 담고 있는지: [{etf, rank, w, of, total}] / 종목을 직접 담지 않는 ETF(스왑·현금 운용)는 따로
+function etfHeldBy(sym, etfs, map) {
+  const found = [], absent = [], noStock = [];
+  Object.keys(etfs || {}).sort().forEach(t => {
+    const d = etfs[t]; if (!d || typeof d !== "object" || !Array.isArray(d.top)) return;
+    if (!d.top.some(h => etfKind(h.name) === "stock")) { noStock.push(t); return; }
+    const h = d.top.find(x => etfHoldSyms(x, map).includes(sym));
+    if (h) found.push({ etf: t, rank: h.rank, w: h.w, of: d.top.length, total: d.holdings_count ?? null }); else absent.push({ etf: t, of: d.top.length, total: d.holdings_count ?? null });
+  });
+  found.sort((a, b) => (b.w || 0) - (a.w || 0));
+  return { found, absent, noStock };
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfNameKey, etfSymMap, etfShareClass, etfHoldSyms, etfWatchIn, etfHeldBy });
+
+async function loadEtf(sym) {
+  if (ETF_STATE.idxState === "idle") {
+    ETF_STATE.idxState = "loading";
+    try { const r = await fetch("data/etf/index.json"); if (!r.ok) throw new Error("no file"); const j = await r.json(); if (!j || !Array.isArray(j.list)) throw new Error("bad file"); ETF_STATE.idx = j; ETF_STATE.idxState = "ok"; }
+    catch (e) { ETF_STATE.idxState = "failed"; }
+  }
+  if (ETF_STATE.idxState !== "ok" || !ETF_STATE.idx.list.includes(sym) || ETF_STATE.d[sym]) { etfRepaint(sym); return; }
+  ETF_STATE.d[sym] = "loading";
+  try {
+    const r = await fetch("data/etf/" + encodeURIComponent(sym) + ".json"); if (!r.ok) throw new Error("no file");
+    const d = await r.json(); if (!d || d.sym !== sym || !Array.isArray(d.top)) throw new Error("bad file");
+    ETF_STATE.d[sym] = d;
+  } catch (e) { ETF_STATE.d[sym] = "failed"; }
+  etfRepaint(sym);
+}
+function etfRepaint(sym) { if (typeof currentTab !== "undefined" && currentTab === "explore" && X.mode === "company" && CO.sym === sym) paintCompany(); }
+// 주식의 기업 정보에서 "이 종목을 담은 ETF"를 보려고 목록의 ETF 파일을 모두 한 번씩 읽는다(지금 3개, 각 4KB 안팎). 다 읽으면 한 번 다시 그린다
+async function loadEtfAll() {
+  if (ETF_STATE.idxState === "idle") await loadEtf("");
+  for (let i = 0; i < 100 && ETF_STATE.idxState === "loading"; i++) await new Promise(r => setTimeout(r, 100));   // loadEtf(티커)가 목록 파일을 읽는 중이면 끝날 때까지(최대 10초) 기다린다
+  if (ETF_STATE.idxState !== "ok") { if (typeof currentTab !== "undefined" && currentTab === "explore" && X.mode === "company" && CO.sym) paintCompany(); return; }
+  const need = ETF_STATE.idx.list.filter(t => !ETF_STATE.d[t]);
+  if (!need.length) {   // 다른 곳(loadEtf)이 읽는 중인 파일만 남았으면 끝날 때까지 기다렸다가 한 번 다시 그린다
+    for (let i = 0; i < 100 && ETF_STATE.idx.list.some(t => ETF_STATE.d[t] === "loading"); i++) await new Promise(r => setTimeout(r, 100));
+    if (typeof currentTab !== "undefined" && currentTab === "explore" && X.mode === "company" && CO.sym) paintCompany();
+    return;
+  }
+  need.forEach(t => { ETF_STATE.d[t] = "loading"; });
+  await Promise.all(need.map(async t => {
+    try { const r = await fetch("data/etf/" + encodeURIComponent(t) + ".json"); if (!r.ok) throw new Error("no file"); const d = await r.json(); if (!d || d.sym !== t || !Array.isArray(d.top)) throw new Error("bad file"); ETF_STATE.d[t] = d; }
+    catch (e) { ETF_STATE.d[t] = "failed"; }
+  }));
+  if (typeof currentTab !== "undefined" && currentTab === "explore" && X.mode === "company" && CO.sym) paintCompany();
+}
+// 기업 정보 화면(주식)의 "이 종목을 담은 ETF" 칸
+function etfHeldSection(s, isEtf) {
+  if (isEtf || ETF_STATE.idxState === "failed") return "";
+  const head = `<h2 class="dsh">이 종목을 담은 ETF <small>수집된 ETF ${ETF_STATE.idxState === "ok" ? ETF_STATE.idx.list.length : "?"}개의 비중 큰 보유 항목에서 찾음</small></h2>`;
+  if (ETF_STATE.idxState !== "ok" || ETF_STATE.idx.list.some(t => ETF_STATE.d[t] === "loading" || !ETF_STATE.d[t])) return head + `<p class="cosoon">ETF 구성 자료를 불러오는 중…</p>`;
+  if (!X.data) return head + `<p class="cosoon">${X.failed ? "종목 목록 파일을 읽지 못해 보유 항목 이름을 티커와 맞출 수 없습니다." : "종목 목록을 불러오는 중…"}</p>`;
+  const etfs = {}; ETF_STATE.idx.list.forEach(t => { if (ETF_STATE.d[t] && typeof ETF_STATE.d[t] === "object") etfs[t] = ETF_STATE.d[t]; });
+  const bad = ETF_STATE.idx.list.filter(t => ETF_STATE.d[t] === "failed");
+  const r = etfHeldBy(s, etfs, etfSymMap(X.data.items));
+  const rows = r.found.map(f => `<li><button type="button" data-co-open="${esc(f.etf)}"><span class="cpn"><b>${esc(f.etf)}</b><small>${esc(etfs[f.etf].name || "")}</small></span><span class="num">${etfPct(f.w)}</span><span class="etfrk num">${f.rank}위</span></button></li>`).join("");
+  const miss = r.absent.length ? ` ${r.absent.map(a => esc(a.etf) + "는 비중 큰 " + a.of + "개 안에 없음" + (a.total ? "(전체 " + a.total + "개 중 나머지는 자료 없음)" : "")).join(", ")}.` : "";
+  return head
+    + (rows ? `<ul class="copeers etfheld">${rows}</ul>` : `<p class="cosoon">수집된 ETF 의 비중 큰 보유 항목에 이 종목은 없습니다.</p>`)
+    + `<p class="foot">비중은 그 ETF 자산 가운데 이 종목이 차지하는 몫(%)이고, 순위는 그 ETF 안에서의 크기 순서입니다.${miss}${r.noStock.length ? " " + esc(r.noStock.join("·")) + "는 스왑(파생 계약)·현금으로 운용해 종목을 직접 담지 않아 여기서 찾지 않았습니다." : ""}${bad.length ? " " + esc(bad.join("·")) + " 자료 파일은 읽지 못했습니다." : ""} 보유 항목 이름을 시장 탐색 종목 목록의 회사 이름과 글자가 같을 때만 맞췄습니다. 출처는 각 ETF 의 'ETF 구성' 칸과 같습니다(구성 기준일 미표시). ETF 를 누르면 그 ETF 의 기업 정보로 바뀝니다. 매수·매도 추천이 아닙니다.</p>`;
+}
+
+// "ETF 구성" 칸 맨 위 한 줄: 내 관심종목 중 이 ETF 의 비중 큰 보유 항목에 든 것과 그 비중 합(2026-12-20 00:30)
+function etfWatchLine(d, smap, wsyms) {
+  if (!d || !(d.top || []).some(h => etfKind(h.name) === "stock")) return "";
+  if (!smap) return `<p class="cosoon etfwl">종목 목록을 불러오면 보유 항목에 티커와 내 관심종목 표시가 붙습니다.</p>`;
+  const r = etfWatchIn(d, smap, wsyms);
+  if (!r.hits.length) return `<p class="cosoon etfwl">내 관심종목 중 이 ${d.top.length}개 안에 든 종목은 없습니다.</p>`;
+  return `<p class="cosoon etfwl"><b>내 관심종목 ${r.hits.length}개</b>가 이 ${d.top.length}개 안에 있습니다 — ${r.hits.map(h => esc(h.syms.join("·")) + " " + etfPct(h.w)).join(" · ")} <span class="num">(합 ${etfPct(r.sum)})</span></p>`;
+}
+// 기업 정보 화면의 "ETF 구성" 칸(HTML 글자). ETF 가 아니고 자료도 없으면 비운다
+function etfSection(s, isEtf) {
+  const d = ETF_STATE.d[s], listed = ETF_STATE.idxState === "ok" && ETF_STATE.idx.list.includes(s);
+  const head = sub => `<h2 class="dsh">ETF 구성${sub ? " <small>" + sub + "</small>" : ""}</h2>`;
+  if (!isEtf && !listed) return "";
+  if (ETF_STATE.idxState === "loading" || ETF_STATE.idxState === "idle" || d === "loading" || (listed && !d)) return head("") + `<p class="cosoon">ETF 구성 자료를 불러오는 중…</p>`;
+  if (ETF_STATE.idxState === "failed" || d === "failed") return head("") + `<p class="cosoon">ETF 구성 자료 파일을 읽지 못했습니다. 페이지를 다시 열어 주세요.</p>`;
+  if (!d) return head("") + `<p class="cosoon">이 ETF 의 구성 종목·보수 자료는 아직 수집 전입니다. 지금은 ${ETF_STATE.idx.list.length}개(${esc(ETF_STATE.idx.list.join(" · "))})만 있습니다.</p>`;
+  const fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  const lev = d.leverage && d.leverage !== 1;
+  const kindTxt = lev ? `<b>하루 ${d.leverage}배 레버리지</b>` : "지수 추종";
+  const shape = `<p class="cosoon etfnote${lev ? " warn" : ""}">${kindTxt} · 따라가는 대상: ${esc(d.target || "–")}<br><span>${esc(d.target_note || "")}</span></p>`;
+  const facts = `<dl class="rfacts cofacts">${fact("운용사", esc(d.provider || "–"))}${fact("운용자산", `<b class="num">${etfUsd(d.aum)}</b>`)}${fact("총보수(1년)", `<span class="num">${etfPct(d.expense_ratio)}</span> <small>운용자산 대비 해마다 빠지는 비용</small>`)}${fact("보유 항목 수", `<span class="num">${d.holdings_count ?? "–"}</span>개`)}${fact("상장일", `<span class="num">${esc(d.inception || "–")}</span>`)}${fact("거래소", esc(d.exchange || "–"))}${fact("NAV(순자산가치)", `<span class="num">$${d.nav != null ? d.nav.toFixed(2) : "–"}</span> <small>${esc(d.nav_note || "")}</small>`)}</dl>`;
+  const top = d.top || [], ws = top.map(h => h.w), sum = etfTopSum(top, 10), mix = etfMix(top);
+  const kname = { swap: "스왑", cash: "현금·단기채", stock: "주식" };
+  const smap = X && X.data ? etfSymMap(X.data.items) : null, wsyms = typeof watchItems === "function" ? watchItems(order, W.docs).map(v => v.sym) : [], wset = new Set(wsyms);
+  const rows = top.map(h => { const k = etfKind(h.name), neg = h.w < 0, hs = etfHoldSyms(h, smap);
+    const tags = hs.map(t => wset.has(t) ? `<button type="button" class="etfme" data-co-open="${esc(t)}">${esc(t)} · 내 관심종목</button>` : `<button type="button" class="etftk" data-co-open="${esc(t)}">${esc(t)}</button>`).join("");
+    return `<li><span class="etfn"><b>${esc(h.name)}</b>${k !== "stock" ? `<em class="etfk">${kname[k]}</em>` : ""}${tags}</span><span class="num${neg ? " down" : ""}">${etfPct(h.w)}</span><span class="sbar"><i style="width:${etfBarW(h.w, ws).toFixed(1)}%${neg ? ";background:var(--down)" : ""}"></i></span></li>`; }).join("");
+  const mixTxt = Object.keys(kname).filter(k => mix[k] !== 0).map(k => kname[k] + " " + etfPct(mix[k])).join(" · ");
+  const srcSum = d.top10_weight_src, sumNote = srcSum != null && sum != null && Math.abs(srcSum - sum) > 0.02 ? ` (출처 표기 ${etfPct(srcSum)}와 ${etfPct(Math.abs(srcSum - sum))} 차이 — 반올림 차이로 추정)` : "";
+  const bars = (list, label) => list && list.length ? `<h3 class="etfh">${label}</h3><ul class="etflist">${list.map(x => `<li><span class="etfn">${esc(x.name)}</span><span class="num">${etfPct(x.w)}</span><span class="sbar"><i style="width:${etfBarW(x.w, list.map(y => y.w)).toFixed(1)}%"></i></span></li>`).join("")}</ul>` : "";
+  const divs = (d.dividends || []).length ? `<h3 class="etfh">최근 분배금(배당) <small>주당, 달러</small></h3><div class="tbl fintbl"><table aria-label="최근 분배금"><thead><tr><th>배당락일</th><th>주당</th><th>지급일</th></tr></thead><tbody class="num">${d.dividends.map(v => `<tr><td>${esc(v.ex)}</td><td>$${Number(v.amt).toFixed(4)}</td><td>${esc(v.pay || "–")}</td></tr>`).join("")}</tbody></table></div>` : "";
+  const checks = (d.checks || []).length ? `<h3 class="etfh">다른 출처와 대조 <small>${esc(d.checks_at_kst || "")}</small></h3><ul class="etfchk">${d.checks.map(c => `<li><b>${esc(c.what)}</b> — ${esc(c.other)} → <span>${esc(c.result)}</span></li>`).join("")}</ul>` : "";
+  return head(esc(d.source || "") + " · " + esc(d.fetched_utc || "–") + " UTC 받음")
+    + shape + facts
+    + `<h3 class="etfh">비중 큰 보유 항목 <small>전체 ${d.holdings_count ?? "?"}개 중 ${top.length}개</small></h3>${etfWatchLine(d, smap, wsyms)}<ul class="etflist">${rows}</ul>`
+    + `<p class="foot">위 ${top.length}개 비중 합 <b class="num">${etfPct(sum)}</b>${sumNote}${mixTxt ? " · 종류별: " + mixTxt : ""}. ${mix.swap ? "스왑은 운용사가 은행과 맺은 파생 계약으로, 기초 지수 수익을 받기로 한 몫입니다(주식을 직접 들고 있는 것이 아님). " : ""}${top.some(h => h.w < 0) ? "음수 비중은 레버리지를 위해 빌린 돈(현금 마이너스)입니다. " : ""}막대는 가장 큰 항목을 100% 로 둔 길이입니다.</p>`
+    + bars(d.sectors, "섹터 비중") + bars(d.countries, "나라 비중") + divs + checks
+    + `<p class="foot">출처: ${esc(d.source || "–")} · ${esc(d.collected_at_kst || "–")} 한국시간에 받음. ${esc(d.asof_note || "")}. 운용사·출처가 바꾸면 값이 달라질 수 있으며, 구성 정보일 뿐 매수·매도 추천이 아닙니다.</p>`;
+}
+
+// 본사·설립 연도 등 기본 자료 파일을 한 번만 읽는다
+async function loadCompanyBasic() {
+  if (CO.basicState === "ok" || CO.basicState === "loading") return;
+  CO.basicState = "loading";
+  try {
+    const res = await fetch("data/company/index.json"); if (!res.ok) throw new Error("no file");
+    const d = await res.json(); if (!d || typeof d.items !== "object") throw new Error("bad file");
+    CO.basic = d; CO.basicState = "ok";
+  } catch (e) { CO.basicState = "failed"; }
+  if (CO.sym) { loadProfile(CO.sym); loadFin(CO.sym); }
+  if (typeof currentTab !== "undefined" && currentTab === "explore" && X.mode === "company") paintCompany();
+}
+// 데이터 상태 패널(status.js)의 "기업 기본 정보" 줄
+function coStatusText() {
+  return CO.basicState === "ok" ? "회사 " + Object.keys(CO.basic.items).length + "곳 · 기준일 " + CO.basic.as_of + " · " + CO.basic.source + (Array.isArray(CO.basic.profiles) ? " / 회사 소개 " + CO.basic.profiles.length + "곳(stockanalysis.com)" : "")
+    : CO.basicState === "failed" ? "자료 파일을 읽지 못했습니다" : "읽는 중…";
+}
+
+// 기업 정보 화면을 연다. 어느 탭에서 왔는지 기억해 "돌아가기"가 그 자리로 보낸다.
+function openCompany(sym) {
+  const fromCompany = currentTab === "explore" && X.mode === "company";
+  if (!fromCompany) CO.from = currentTab === "explore" ? "explore-" + X.mode : currentTab;
+  CO.sym = sym; CO.shown = CO_PEERS;
+  loadCompanyBasic(); loadProfile(sym); loadFin(sym); loadEtf(sym); loadEtfAll();
+  if (currentTab !== "explore") showTab("explore");
+  exploreMode("company");
+  scrollTo({ top: 0 });
+}
+function closeCompany() {
+  const from = CO.from; CO.sym = null;
+  if (from === "chart" || from === "watch" || from === "compare" || from === "report") { X.mode = "list"; exploreMode("list"); showTab(from); return; }
+  exploreMode(from === "explore-sector" ? "sector" : "list");
+}
+
+// 분할 반영 표시(2026-12-19 개발 작업): 기업 정보 "저장된 시세" 칸의 등락률·기간 최고·최저가 분할 조정 가격임을 한 줄로.
+//  app.js 의 splitInfoOf 를 그대로 쓰고, 값은 esc() 로 글자로만 넣는다. 자료가 없으면 빈 글자.
+function coSplitLine(sym, rows) {
+  if (typeof splitInfoOf !== "function") return "";
+  const meta = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === sym) : null;
+  const si = splitInfoOf(meta, rows);
+  return `<p class="splitnote ${si.kind}">${si.kind === "split" ? "<b>분할 반영됨</b>" : ""}${esc(si.text)}</p>`;
+}
+function paintCompany() {
+  const box = $("xCoView"); if (!box || !CO.sym) return;
+  const s = CO.sym, u = X.data, x = u ? u.items.find(v => v.sym === s) : null, b = books[s];
+  const name = (x && x.name) || (b && b.name) || "", isEtf = (x && x.type === "etf") || (b && b.type === "etf");
+  const listed = new Set(watchItems(order, W.docs).map(v => v.sym)).has(s);
+  const fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, none = `<span class="conone">확인된 자료 없음</span>`;
+  const acts = (b ? `<button type="button" class="wbtn on" data-co="chart">차트 열기</button>` : "")
+    + (listed ? `<span class="xin">관심종목에 있음</span>` : `<button type="button" class="wbtn" data-co="add"${canEdit() && !W.busy ? "" : " disabled"}>관심종목에 추가</button>`);
+
+  // ── 기본 정보 ──
+  let facts = fact("종류", isEtf ? "ETF (상장지수펀드)" : "주식"), basicFoot = "";
+  if (x) {
+    const xEtf = x.type === "etf";   // ETF 는 ETF 끼리(운용자산), 주식은 주식끼리(시가총액) 크기를 견준다
+    const firms = uniqueCompanies(u.items.filter(v => (v.type === "etf") === xEtf)), all = capRank(firms, x), sec = x.sector ? capRank(firms.filter(f => f.sector === x.sector), x) : null;
+    const day = x.asof ? " <small>" + x.asof.slice(5).replace("-", "/") + " 기준</small>" : "";
+    if (xEtf) facts += fact("운용자산", x.cap_b == null ? none : `<b class="num">${capText(x.cap_b)}</b>${day || " <small>기준일 미표시</small>"}`)
+      + (all ? fact("운용자산 크기", `수집된 ETF ${all.total}개 중 <b class="num">${all.rank}</b>번째`) : "")
+      + fact("ETF 종류·구성 종목", ETF_STATE.idxState === "ok" && ETF_STATE.idx.list.includes(s) ? "아래 'ETF 구성' 칸" : none);
+    else facts += fact("섹터", x.sector ? esc(sectorName(x.sector) || x.sector) : none)
+      + fact("산업", x.industry ? esc(x.industry) : none)
+      + fact("속한 지수", esc(indexText(x)) || none)
+      + fact("시가총액", x.cap_b == null ? none : `<b class="num">${capText(x.cap_b)}</b>${day}`)
+      + (all ? fact("시가총액 크기", `수집된 회사 ${all.total}곳 중 <b class="num">${all.rank}</b>번째` + (sec ? ` · ${esc(sectorName(x.sector))} ${sec.total}곳 중 <b class="num">${sec.rank}</b>번째` : "")) : "");
+  } else if (u) {
+    facts += fact("분류·시가총액", `시장 탐색 목록(수집된 ${u.items.length}개)에 없는 종목이라 섹터·산업·시가총액 자료가 없습니다.`);
+  } else {
+    facts += fact("분류·시가총액", X.failed ? "종목 목록 파일을 읽지 못했습니다." : "종목 목록을 불러오는 중…");
+  }
+  if (CO.basicState === "ok") {
+    const c = CO.basic.items[s];
+    if (c) {
+      facts += fact("본사", c.hq ? esc(c.hq) : none) + fact("설립", c.founded ? esc(c.founded) : none)
+        + fact("S&amp;P 500 편입", c.added ? `<span class="num">${esc(c.added)}</span>` : none)
+        + fact("SEC 등록번호", c.cik ? `<span class="num">${esc(c.cik)}</span> <small>(CIK)</small>` : none);
+    } else if (!isEtf) {
+      facts += fact("본사·설립", none + ` <small>— 지금은 S&amp;P 500 구성 종목 ${Object.keys(CO.basic.items).length}곳만 확보</small>`);
+    }
+    basicFoot = "본사·설립 연도·편입일·SEC 등록번호 출처: " + CO.basic.source + " (" + CO.basic.as_of + " 저장본, 영문 표기 그대로). 설립 연도의 괄호는 출처에 적힌 전신 회사의 연도입니다. ";
+  } else {
+    facts += fact("본사·설립", CO.basicState === "failed" ? "자료 파일을 읽지 못했습니다." : "불러오는 중…");
+  }
+  if (x && u && x.type === "etf") basicFoot = "운용자산 출처: " + (u.etf_source || "–") + (u.etf_seen_utc ? " (" + u.etf_seen_utc + " UTC 저장본)" : "") + ". 운용자산 크기 순서는 수집된 ETF 안에서의 크기 비교일 뿐 추천 순위가 아닙니다.";
+  else if (x && u) basicFoot += "섹터·산업 출처: " + (u.sector_source || "–") + ". 시가총액 출처: " + (u.source || "–") + ". 시가총액 크기 순서는 수집된 종목 안에서의 크기 비교일 뿐 추천 순위가 아닙니다.";
+
+  // ── 회사 소개 (거래소·상장일·직원 수·홈페이지·사업 요약) ──
+  let intro = "";
+  const pf = CO.prof[s], hasProf = CO.basicState === "ok" && Array.isArray(CO.basic.profiles) && CO.basic.profiles.includes(s);
+  if (pf && typeof pf === "object") {
+    intro = `<h2 class="dsh">회사 소개</h2>
+      ${pf.summary_ko ? `<p class="cosoon cointro">${esc(pf.summary_ko)}</p>` : ""}
+      <dl class="rfacts cofacts">${profileFacts(pf).map(([k, v]) => fact(k, v == null ? none
+        : k === "공식 홈페이지" ? `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">${esc(v.replace(/^https:\/\/(www\.)?/, ""))}</a>` : esc(v))).join("")}</dl>
+      <p class="foot">출처: ${esc(pf.source || "–")} (${esc(pf.seen_kst || "–")} 확인). 사업 설명은 출처의 회사 설명을 읽고 짧게 정리한 글이며 투자 의견이 아닙니다. 직원 수는 출처에 적힌 시점의 값입니다.</p>`;
+  } else if (hasProf) {
+    intro = `<h2 class="dsh">회사 소개</h2><p class="cosoon">${pf === "failed" ? "회사 소개 자료를 읽지 못했습니다." : "불러오는 중…"}</p>`;
+  } else if (CO.basicState === "ok" && !isEtf) {
+    intro = `<h2 class="dsh">회사 소개</h2><p class="cosoon">이 종목의 거래소·상장일·사업 요약은 아직 수집 전입니다. 지금은 ${CO.basic.profiles ? CO.basic.profiles.length : 0}개 종목(${esc((CO.basic.profiles || []).join(" · "))})만 있습니다.</p>`;
+  }
+
+  // ── 저장된 시세 ──
+  let price;
+  if (b) {
+    const p = priceFacts(b.rows), cell = (k, v, tone = "") => `<div><dt>${k}</dt><dd class="num ${tone}">${v}</dd></div>`;
+    const pc = (k, v) => cell(k, v == null ? "–" : signed(v), v == null ? "" : v < 0 ? "down" : "up");
+    const px = v => "$" + v.toFixed(v >= 100 ? 0 : 2), lag = typeof lagOf === "function" ? lagOf(s) : 0;
+    price = `<div class="coprice"><span class="num"><b>${money(p.close)}</b><small>${p.day} 종가${lag > 0 ? " · " + lag + "거래일 늦음" : ""}</small></span>${sparkline(b.rows.slice(-60).map(v => v.c), 132, 40)}</div>
+      ${coSplitLine(s, b.rows)}
+      <dl class="stats">${pc("전일 대비", p.d1)}${pc("5거래일", p.d5)}${pc("22거래일", p.m1)}${pc("63거래일", p.m3)}
+        ${cell("기간 최고", px(p.hi) + " · " + day(p.hiDay))}${cell("기간 최저", px(p.lo) + " · " + day(p.loDay))}
+        ${cell("최고가 대비", signed(p.fromHi), p.fromHi < 0 ? "down" : "up")}${cell("평균 거래량", vol(Math.round(p.avgVol)))}</dl>
+      <p class="foot">저장된 일별 시세 ${p.from} ~ ${p.day} (${p.n}거래일)로 계산한 값입니다. 22거래일은 약 1개월, 63거래일은 약 3개월. 기간 최고·최저는 저장된 기간 전체, 평균 거래량은 최근 ${p.avgDays}거래일. 작은 그림은 최근 60거래일 종가. 최고·최저는 장중 고가·저가 기준. 출처: ${esc(source || "–")}. 실시간이 아니며, 지나간 기간의 등락률은 앞으로의 수익을 뜻하지 않습니다.</p>`;
+  } else {
+    price = `<p class="cosoon">저장된 일별 시세가 없는 종목입니다. ${listed ? (W.store === "db" ? "관심종목에 넣어 두었으므로 다음 자동 업데이트(최대 1시간) 때 시세를 찾아 채웁니다." : "이 기기에만 저장되어 있어 자동 업데이트가 이 종목을 알 수 없습니다.")
+      : "관심종목에 추가하면 다음 자동 업데이트(최대 1시간) 때 시세를 찾아 채웁니다."}</p>`;
+  }
+
+  // ── 같은 산업 종목 ──
+  let peers = "";
+  if (x) {
+    const list = peersOf(u.items, x);
+    if (list.length > 1) {
+      const max = Math.max(...list.map(v => v.cap_b || 0)) || 1, me = list.findIndex(v => v.sym === s);
+      let show = list.slice(0, CO.shown); if (me >= CO.shown) show = show.concat(list[me]);   // 지금 보는 종목은 항상 보이게
+      peers = `<h2 class="dsh">같은 산업 종목 <small>${esc(x.industry)} · ${list.length}개</small></h2>
+        <ul class="copeers">${show.map(v => `<li><button type="button" data-co-open="${esc(v.sym)}"${v.sym === s ? ' class="me" aria-current="true"' : ""}>
+          <span class="cpn"><b>${esc(v.sym)}</b><small>${esc(v.name || "")}</small></span><span class="num">${capText(v.cap_b)}</span>
+          <span class="sbar"><i style="width:${Math.max(1, (v.cap_b || 0) / max * 100).toFixed(1)}%"></i></span></button></li>`).join("")}</ul>
+        <div class="xacts coacts">${list.length > CO.shown ? `<button type="button" class="wbtn" data-co="more">${Math.min(10, list.length - CO.shown)}개 더 보기</button>` : ""}<button type="button" class="wbtn" data-co="ind">시장 탐색에서 이 산업만 보기</button></div>
+        <p class="foot">시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다. 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
+    } else if (x.industry) {
+      peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(x.industry)})의 다른 종목이 없습니다.</p>`;
+    }
+  }
+  const back = CO.from === "chart" ? "차트로" : CO.from === "watch" ? "관심종목으로" : CO.from === "explore-sector" ? "섹터 비교로" : "종목 목록으로";
+  box.innerHTML = `<button type="button" class="wbtn" data-co="back">← ${back} 돌아가기</button>
+    <section class="cohead"><span class="wname"><b>${esc(s)}</b>${isEtf ? "<em>ETF</em>" : ""}<small>${esc(name)}</small></span><div class="xacts">${acts}</div></section>
+    <p class="wmsg" role="status">${esc(X.msg)}</p>
+    <h2 class="dsh">기본 정보</h2>
+    <dl class="rfacts cofacts">${facts}</dl>
+    <p class="foot">${basicFoot}</p>
+    ${intro}
+    <h2 class="dsh">저장된 시세</h2>
+    ${price}
+    ${finSection(s, isEtf)}
+    ${etfSection(s, isEtf)}
+    ${etfHeldSection(s, isEtf)}
+    ${peers}
+    <p class="foot">실적 발표 일정은 '일정' 탭에서 봅니다.</p>`;
+}
+
+if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부분 (node 테스트에서는 건너뜀)
+  $("xCoView").addEventListener("click", e => {
+    const open = e.target.closest("button[data-co-open]");
+    if (open) { if (open.dataset.coOpen !== CO.sym) { X.msg = ""; openCompany(open.dataset.coOpen); } return; }
+    const fm = e.target.closest("button[data-cofin]");
+    if (fm) { CO.finMode = fm.dataset.cofin === "a" ? "a" : "q"; paintCompany(); return; }
+    const b = e.target.closest("button[data-co]"); if (!b) return;
+    const act = b.dataset.co, x = X.data ? X.data.items.find(v => v.sym === CO.sym) : null;
+    if (act === "back") { X.msg = ""; closeCompany(); }
+    else if (act === "chart") { const sym = CO.sym; X.msg = ""; CO.sym = null; X.mode = "list"; exploreMode("list"); openChart(sym); }
+    else if (act === "more") { CO.shown += 10; paintCompany(); }
+    else if (act === "ind" && x) { CO.sym = null; exploreShow(x.sector, x.industry); }
+    else if (act === "add") {
+      const keep = $("watchAdd").value;   // 관심종목 탭에 쓰던 입력은 건드리지 않는다
+      Promise.resolve(watchAdd(CO.sym)).then(() => { $("watchAdd").value = keep; X.msg = W.msg; paintCompany(); });
+    }
+  });
+  $("coBtn").addEventListener("click", () => { if (state.sym) { X.msg = ""; openCompany(state.sym); } });
+  const finCss = document.createElement("style");   // 재무 칸 모양(index.html 은 그대로 둔다)
+  /* 2026-12-19 20:31 개발 작업: 아티팩트 서비스가 페이지를 바깥 틀로 감싸 index.html 의 <style> 이 body 안(이 head 규칙보다 뒤)에 놓인다.
+     그래서 같은 세기의 .tbl th{padding:0}·.tbl td·.tbl th:first-child{width:27%}·.cosoon{color:soft} 가 이겨 재무·분배금 표 머리줄 여백 0, 첫 칸 27%, ETF 안내 글자가 흐리게 보였다.
+     선택자를 한 단계 세게(.tbl.fintbl · .cosoon.etfnote) 해 순서와 상관없이 원래 뜻대로 보이게 한다. */
+  finCss.textContent = "#xCoView .seg{align-self:flex-start}.finstats dd{white-space:nowrap}.finfigs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.finfigs figure{margin:0;background:var(--panel);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}"
+    + ".finfigs figcaption{font-size:12.5px;color:var(--soft)}.finfigs figcaption small{font-size:11px;color:var(--muted)}.finfigs svg{width:100%;height:54px}"
+    + ".tbl.fintbl th{padding:9px 8px 9px 2px;font-size:12px;color:var(--soft);white-space:nowrap}.tbl.fintbl td{padding:9px 8px 9px 2px;font-size:12.5px;vertical-align:top}.tbl.fintbl th:first-child,.tbl.fintbl td:first-child{text-align:left;padding-left:12px;width:17%}"
+    + ".fintbl td small{display:block;font-size:10.5px;color:var(--muted)}.fintbl td small.up,.fintbl td.up{color:var(--up)}.fintbl td small.down,.fintbl td.down{color:var(--down)}.fintbl .conone{font-family:var(--body);font-size:11px}"
+    + ".cosoon.etfnote,.etfnote{font-size:13.5px;color:var(--ink)}.etfnote span{color:var(--soft);font-size:12.5px}.etfnote.warn{border-left:3px solid var(--ma5)}.etfh{margin:6px 0 -8px;font-size:14px;font-weight:600}.etfh small{font-size:12px;font-weight:400;color:var(--muted)}"
+    + ".etflist{list-style:none;margin:0;padding:0;background:var(--panel);border-radius:14px;overflow:hidden}.etflist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px}.etflist li:last-child{border-bottom:0}"
+    + ".etflist .etfn{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;min-width:0;overflow-wrap:anywhere}.etflist .etfn b{font-weight:500}.etflist .num{white-space:nowrap}.etflist .sbar{grid-column:1/-1;margin:0;height:4px}"
+    + ".etfk{font-style:normal;font-size:10.5px;color:var(--bg);background:var(--soft);border-radius:4px;padding:1px 5px}.etfchk{margin:0;padding:12px 14px 12px 30px;background:var(--panel);border-radius:14px;font-size:12.5px;color:var(--soft);display:flex;flex-direction:column;gap:6px}.etfchk b{color:var(--ink);font-weight:500}.etfchk span{color:var(--ink)}"
+    // 2026-12-20 00:30 ETF ↔ 종목 겹침: 보유 항목 옆 티커 단추·관심종목 표시, 맨 위 한 줄, "이 종목을 담은 ETF" 줄(순위 칸이 하나 더라 3칸)
+    + ".etflist .etfn button.etftk,.etflist .etfn button.etfme{font:inherit;font-size:11.5px;line-height:1;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--soft);cursor:pointer}"
+    + ".etflist .etfn button.etfme{border-color:var(--accent,#7fb2ff);color:var(--ink);background:rgba(127,178,255,.14)}.cosoon.etfwl{font-size:13px;color:var(--ink);padding:11px 14px}.cosoon.etfwl b{font-weight:600}"
+    + ".copeers.etfheld button{grid-template-columns:minmax(0,1fr) auto auto;min-height:44px}.copeers.etfheld .etfrk{font-size:12px;color:var(--soft);white-space:nowrap}";
+  document.head.appendChild(finCss);
+}

@@ -1,0 +1,420 @@
+{
+ "updated_at_kst": "2026-12-18 20:50",
+ "source": "웹 검색으로 찾은 공개 기사의 제목과 링크",
+ "note": "자동 업데이트가 매시간 관심종목과 미국 증시 관련 기사를 검색해 제목·매체·링크만 옮깁니다. 한국어 한 줄은 제목을 옮겨 적은 것입니다. 실시간이 아닙니다.",
+ "searched": [
+  "AVGO",
+  "ORCL",
+  "NET",
+  "MU",
+  "LEN",
+  "TSLA",
+  "NVDA"
+ ],
+ "items": [
+  {
+   "title": "Micron earnings test tech-fueled stock market rally",
+   "ko": "마이크론 실적, 기술주가 이끈 증시 반등을 시험대에 올리다",
+   "publisher": "CNBC",
+   "time_utc": "2026-12-18T11:14:04Z",
+   "day_et": "2026-12-18",
+   "tickers": [
+    "MU",
+    "NVDA",
+    "AVGO"
+   ],
+   "url": "https://www.cnbc.com/2026/12/18/micron-earnings-tech-stock-market.html"
+  },
+  {
+   "title": "US stock futures dip as chip rally pauses; Micron, Nike slide after results",
+   "ko": "반도체 랠리 숨 고르기에 미국 주가지수 선물 소폭 하락 — 마이크론·나이키, 실적 발표 뒤 약세",
+   "publisher": "Reuters (MarketScreener)",
+   "time_utc": "2026-12-18T10:52:00Z",
+   "day_et": "2026-12-18",
+   "tickers": [
+    "MU"
+   ],
+   "url": "https://marketscreener.com/news/us-stock-futures-dip-as-chip-rally-pauses-micron-nike-slide-after-results-ce7850ddd08ef62d"
+  },
+  {
+   "title": "Stock Market Today, Dec. 18: Micron (MU) Slides Despite Q1 Earnings Beat, Weighing on Futures After Tech Rally",
+   "ko": "12월 18일 증시: 마이크론, 1분기 실적이 예상을 웃돌았는데도 하락 — 기술주 랠리 뒤 선물에 부담",
+   "publisher": "TipRanks",
+   "time_utc": null,
+   "day_et": "2026-12-18",
+   "tickers": [
+    "MU",
+    "NVDA"
+   ],
+   "url": "https://www.tipranks.com/news/stock-market-today-dec-18-micron-mu-slides-despite-q1-earnings-beat-weighing-on-futures-after-tech-rally"
+  },
+  {
+   "title": "Stock market today: Dow, S&P 500, Nasdaq futures fall after Micron earnings",
+   "ko": "오늘의 증시: 마이크론 실적 발표 뒤 다우·S&P 500·나스닥 선물 하락",
+   "publisher": "Yahoo Finance",
+   "time_utc": "2026-12-18T09:15:00Z",
+   "day_et": "2026-12-18",
+   "tickers": [
+    "MU"
+   ],
+   "url": "https://finance.yahoo.com/markets/live/stock-market-today-friday-december-18-dow-sp-500-nasdaq-091524896.html"
+  },
+  {
+   "title": "Daily Asia-Pac Opening News - 18th December 2026",
+   "ko": "아시아·태평양 개장 전 뉴스 정리 (12월 18일)",
+   "publisher": "StockNow (Newsquawk)",
+   "time_utc": null,
+   "day_et": "2026-12-18",
+   "tickers": [],
+   "url": "https://stocknow.ai/en/breaking-news/cuxep02z0imjbmf34zm1s24v/daily-asia-pac-opening-news-18th-december-2026"
+  },
+  {
+   "title": "Market Pulse – December 18, 2026",
+   "ko": "마켓 펄스 – 2026년 12월 18일",
+   "publisher": "NordFX",
+   "time_utc": null,
+   "day_et": "2026-12-18",
+   "tickers": [],
+   "url": "https://nordfx.com/market-news/market-pulse-december-18-2026"
+  },
+  {
+   "title": "US Stock Market Trends (December 18): Nasdaq Surges 4.14% to Reclaim 24,000 Points, Dow Rises Over 1,000 Points, Nvidia Gains Nearly 12%",
+   "ko": "미국 증시 동향(12월 18일): 나스닥 4.14% 급등해 24,000선 회복, 다우 1,000포인트 넘게 상승, 엔비디아 약 12% 상승",
+   "publisher": "TechFlow",
+   "time_utc": null,
+   "day_et": "2026-12-18",
+   "tickers": [
+    "NVDA"
+   ],
+   "url": "https://www.techflowpost.com/en-US/article/36258/us-stocks-dec-18-nasdaq-soars-4-14-dow-jumps-1057-nvidia-surges-12"
+  },
+  {
+   "title": "Newsquawk Daily European Opening News - 18th December 2026",
+   "ko": "뉴스쿼크 유럽 개장 전 뉴스 정리 (12월 18일)",
+   "publisher": "StockNow (Newsquawk)",
+   "time_utc": null,
+   "day_et": "2026-12-18",
+   "tickers": [],
+   "url": "https://stocknow.ai/en/breaking-news/x3e22w5edz0b1k48pj0h7nns/newsquawk-daily-european-opening-news-18th-december-2026"
+  },
+  {
+   "title": "US Stocks Jump 3.19% as Dollar Slips | Global Economy, Dec 18",
+   "ko": "미국 증시 3.19% 급등, 달러는 약세 (12월 18일 세계 경제 브리핑)",
+   "publisher": "The Rio Times",
+   "time_utc": null,
+   "day_et": "2026-12-18",
+   "tickers": [],
+   "url": "https://www.riotimesonline.com/global-economy-briefing-december-18-2026/"
+  },
+  {
+   "title": "Dow Jumps 1,057 Points as Broad Technology Rally Lifts Nasdaq 4.14% at Market Close",
+   "ko": "다우 1,057포인트 상승, 기술주 전반 반등으로 나스닥 4.14% 올라 마감",
+   "publisher": "HDFC SKY",
+   "time_utc": "2026-12-18T02:52:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [],
+   "url": "https://hdfcsky.com/news/dow-jumps-1057-points-as-broad-technology-rally-lifts-nasdaq-4-14percent-at-market-close-dec-18-2026"
+  },
+  {
+   "title": "Stock Market Today, Dec. 17: Nvidia Jumps on Renewed AI-Chip Demand Ahead of Micron Earnings",
+   "ko": "12월 17일 증시: 마이크론 실적 발표를 앞두고 AI 칩 수요 기대가 살아나며 엔비디아 급등",
+   "publisher": "The Motley Fool",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "NVDA",
+    "MU"
+   ],
+   "url": "https://www.fool.com/coverage/stock-market-today/2026/12/17/stock-market-today-dec-17-nvidia-jumps-on-renewed-ai-chip-demand-ahead-of-micron-earnings/"
+  },
+  {
+   "title": "Nasdaq Futures Slide as Micron Shares Weigh on Tech | 18th December 2026 | IC Markets",
+   "ko": "나스닥 선물 하락 — 마이크론 주가가 기술주에 부담",
+   "publisher": "IC Markets",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "MU"
+   ],
+   "url": "https://icmarkets.com.au/blog/nasdaq-futures-slide-as-micron-shares-weigh-on-tech-18th-december-2026-ic-markets"
+  },
+  {
+   "title": "Nvidia Stock (NVDA) Rises 11.8% on Reports of Anthropic Deal (Dec 17)",
+   "ko": "엔비디아 주가 11.8% 상승 — 앤트로픽 거래 보도 (12월 17일)",
+   "publisher": "Gotrade News",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "NVDA"
+   ],
+   "url": "https://www.heygotrade.com/en/news/nvidia-nvda-stock-news-december-18-2026/"
+  },
+  {
+   "title": "Micron Holds a Top 5 Spot Among Stocks Leading the Nasdaq 100 for December",
+   "ko": "마이크론, 12월 나스닥 100 상승률 상위 5위 안 유지",
+   "publisher": "Benzinga",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "MU"
+   ],
+   "url": "https://www.benzinga.com/markets/tech/26/12/64247173/micron-holds-top-5-spot-among-stocks-leading-nasdaq-100-for-december"
+  },
+  {
+   "title": "Tech by the Numbers: Results Lifted Chip Stocks But S&P 500 Fell",
+   "ko": "숫자로 보는 기술주: 실적이 반도체주를 끌어올렸지만 S&P 500 은 하락",
+   "publisher": "Navera Tech & Startups",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "AVGO",
+    "ORCL"
+   ],
+   "url": "https://naveratechstartups.substack.com/p/tech-by-the-numbers-ai-sales-sent-broadcom-and-oracle-stocks-up"
+  },
+  {
+   "title": "Stocks Build on Gains Ahead of Lutnick, Micron",
+   "ko": "증시 상승 이어가 — 러트닉 증언과 마이크론 실적을 앞두고",
+   "publisher": "Charles Schwab",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "NVDA",
+    "MU"
+   ],
+   "url": "https://www.schwab.com/learn/story/stock-market-update-open"
+  },
+  {
+   "title": "Lennar Earnings Explained: 3 Things That Matter for LEN Stock",
+   "ko": "레나 4분기 실적에서 눈여겨볼 3가지 정리",
+   "publisher": "The Motley Fool",
+   "time_utc": "2026-12-18T02:56:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [
+    "LEN"
+   ],
+   "url": "https://www.fool.com/earnings/takeaways/2026/12/17/lennar-earnings-explained-3-things-that-matter-for-len-stock/"
+  },
+  {
+   "title": "Stock Market Closing Report – December 17, 2026, at 5:01 PM ET",
+   "ko": "12월 17일 미국 증시 마감 정리",
+   "publisher": "STL.News",
+   "time_utc": "2026-12-17T22:01:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [],
+   "url": "https://www.stl.news/stock-market-closing-report-december-17-2026/"
+  },
+  {
+   "title": "US Close 17 December 2026: S&P 500 +3.19% as NVDA.US Jumps 11.75%; MU.US Slips After Hours Despite a Record Quarter",
+   "ko": "S&P 500 +3.19% 마감, 엔비디아 +11.75%. 마이크론은 사상 최대 분기에도 시간외 하락",
+   "publisher": "Swingfolio",
+   "time_utc": "2026-12-17T21:36:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [
+    "NVDA",
+    "MU"
+   ],
+   "url": "https://swingfolio.com/daily/us/2026-12-17/afternoon"
+  },
+  {
+   "title": "Micron stock falls despite handily topping estimates amid high expectations",
+   "ko": "마이크론, 예상치를 크게 웃돌았지만 높은 기대 속에 주가 하락",
+   "publisher": "Yahoo Finance",
+   "time_utc": "2026-12-17T21:21:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [
+    "MU"
+   ],
+   "url": "https://finance.yahoo.com/markets/stocks/article/micron-stock-falls-despite-handily-topping-estimates-amid-high-expectations-212103405.html"
+  },
+  {
+   "title": "Stock market today: Nasdaq soars 4%, Dow and S&P 500 jump as Nvidia leads tech rally",
+   "ko": "나스닥 4% 급등, 다우·S&P 500 도 상승 — 엔비디아가 기술주 랠리 주도",
+   "publisher": "Yahoo Finance",
+   "time_utc": "2026-12-17T21:03:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [
+    "NVDA"
+   ],
+   "url": "https://finance.yahoo.com/markets/live/stock-market-today-thursday-december-17-dow-sp-500-nasdaq-lutnick-hearing-micron-earnings-on-deck-091548221.html"
+  },
+  {
+   "title": "Micron Stocks Rise 2.01% Ahead of $61.5 Billion Quarter Test Tonight",
+   "ko": "마이크론, 장 마감 뒤 실적 발표를 앞두고 2.01% 상승",
+   "publisher": "Yahoo Finance",
+   "time_utc": "2026-12-17T17:58:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [
+    "MU"
+   ],
+   "url": "https://finance.yahoo.com/markets/stocks/articles/micron-stocks-rise-2-01-175825902.html"
+  },
+  {
+   "title": "Why Oracle Stock Keeps Gaining",
+   "ko": "오라클 주가가 계속 오르는 이유",
+   "publisher": "The Motley Fool",
+   "time_utc": "2026-12-17T16:55:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [
+    "ORCL"
+   ],
+   "url": "https://www.fool.com/investing/2026/12/17/why-oracle-stock-is-up-today/"
+  },
+  {
+   "title": "Nvidia vs. Broadcom: One Hits a 52-Week Low While the Other Sweeps All 5 AI Labs",
+   "ko": "엔비디아와 브로드컴 비교 — 한쪽은 52주 최저, 다른 쪽은 AI 연구소 5곳 모두 확보",
+   "publisher": "24/7 Wall St.",
+   "time_utc": "2026-12-17T15:51:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [
+    "NVDA",
+    "AVGO"
+   ],
+   "url": "https://247wallst.com/investing/2026/12/17/nvidia-vs-broadcom-one-hits-a-52-week-low-while-the-other-sweeps-all-5-ai-labs/"
+  },
+  {
+   "title": "Dow pops 1,000 points, Nasdaq gains 4% as tech sector leads market rebound",
+   "ko": "다우 1,000포인트 급등, 나스닥 4% 상승 — 기술 업종이 반등 주도",
+   "publisher": "CNBC",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [],
+   "url": "https://www.cnbc.com/2026/12/16/stock-market-today-live-updates.html"
+  },
+  {
+   "title": "MU Stock Dips After Micron Forecasts $68B Revenue",
+   "ko": "마이크론, 매출 680억 달러 전망 제시 뒤 주가 하락",
+   "publisher": "GuruFocus",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "MU"
+   ],
+   "url": "https://www.gurufocus.com/news/9262531/mu-stock-dips-after-micron-forecasts-68b-revenue"
+  },
+  {
+   "title": "Micron Stock (MU) Rises 7.2% as Chip Stocks Rally (Dec 17)",
+   "ko": "마이크론 7.2% 상승 — 반도체주 랠리(12월 17일)",
+   "publisher": "Gotrade News",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "MU"
+   ],
+   "url": "https://www.heygotrade.com/en/news/micron-mu-stock-news-december-18-2026/"
+  },
+  {
+   "title": "Tesla Stock (TSLA) Rises 3.4% as Tech Stocks Rebound (Dec 17)",
+   "ko": "테슬라 3.4% 상승 — 기술주 반등(12월 17일)",
+   "publisher": "Gotrade News",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "TSLA"
+   ],
+   "url": "https://www.heygotrade.com/en/news/tesla-tsla-stock-news-december-18-2026/"
+  },
+  {
+   "title": "Why Nvidia Stock Is Surging Today – December 17, 2026",
+   "ko": "엔비디아 주가가 오늘 급등하는 이유(12월 17일)",
+   "publisher": "TipRanks",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "NVDA"
+   ],
+   "url": "https://www.tipranks.com/news/why-nvidia-stock-is-surging-today-december-17-2026"
+  },
+  {
+   "title": "Micron (MU) Shares Rise on $25B New York Plant and Apple Deal Ahead of Earnings",
+   "ko": "마이크론, 250억 달러 뉴욕 공장·애플 계약 소식에 실적 발표 앞두고 상승",
+   "publisher": "GuruFocus",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "MU"
+   ],
+   "url": "https://www.gurufocus.com/news/9262079/micron-mu-shares-rise-on-25b-new-york-plant-and-apple-deal-ahead-of-earnings"
+  },
+  {
+   "title": "Why Is Lennar (LEN) Stock Down in Premarket Trading Today? Q4 Miss, Weak 2027 Outlook",
+   "ko": "레나, 4분기 실적 미달과 약한 2027년 전망에 프리마켓 하락",
+   "publisher": "GuruFocus",
+   "time_utc": null,
+   "day_et": "2026-12-17",
+   "tickers": [
+    "LEN"
+   ],
+   "url": "https://www.gurufocus.com/news/9261383/why-is-lennar-len-stock-down-in-premarket-trading-today-q4-miss-weak-2027-outlook"
+  },
+  {
+   "title": "Lennar Releases Q4 2026 Financial Results",
+   "ko": "레나, 2026년 4분기 실적 발표",
+   "publisher": "AlphaStreet",
+   "time_utc": "2026-12-17T13:00:00Z",
+   "day_et": "2026-12-17",
+   "tickers": [
+    "LEN"
+   ],
+   "url": "https://news.alphastreet.com/lennar-releases-q4-2026-financial-results/"
+  },
+  {
+   "title": "Stock Market Today: Micron Jumps on Apple Deal as S&P 500 Fights to Stay Green for 2026",
+   "ko": "오늘의 증시: 마이크론, 애플과의 계약에 급등 — S&P 500 은 2026년 플러스 유지 안간힘",
+   "publisher": "Benzinga",
+   "time_utc": null,
+   "day_et": "2026-12-16",
+   "tickers": [
+    "MU",
+    "AVGO"
+   ],
+   "url": "https://www.benzinga.com/markets/market-summary/26/12/64219449/micron-jumps-on-apple-deal-as-sp-500-fights-to-stay-green-for-2026"
+  },
+  {
+   "title": "Nvidia, Micron lead stocks' bid to claw back $4 trillion December wipeout: Chart of the Day",
+   "ko": "엔비디아·마이크론, 12월에 사라진 4조 달러 되찾기 시도 이끌어: 오늘의 차트",
+   "publisher": "Yahoo Finance",
+   "time_utc": null,
+   "day_et": "2026-12-16",
+   "tickers": [
+    "NVDA",
+    "MU"
+   ],
+   "url": "https://finance.yahoo.com/markets/article/nvidia-micron-lead-stocks-bid-to-claw-back-4-trillion-december-wipeout-chart-of-the-day-130225048.html"
+  },
+  {
+   "title": "Broadcom Short Interest Rises After Q4 Results",
+   "ko": "브로드컴, 4분기 실적 발표 뒤 공매도 잔고 증가",
+   "publisher": "Benzinga",
+   "time_utc": null,
+   "day_et": "2026-12-16",
+   "tickers": [
+    "AVGO",
+    "NVDA"
+   ],
+   "url": "https://www.benzinga.com/trading-ideas/short-ideas/26/12/64210807/broadcom-short-interest-rises-after-q4-results"
+  },
+  {
+   "title": "Broadcom Stock Is Gaining Wednesday: What's Going On?",
+   "ko": "브로드컴 주가 수요일 상승 — 무슨 일인가",
+   "publisher": "Benzinga",
+   "time_utc": null,
+   "day_et": "2026-12-16",
+   "tickers": [
+    "AVGO"
+   ],
+   "url": "https://www.benzinga.com/markets/tech/26/12/64207576/broadcom-stock-is-gaining-wednesday-whats-going-on-2"
+  },
+  {
+   "title": "US stock futures up as Oracle results boost AI sentiment",
+   "ko": "오라클 실적이 AI 투자 심리를 살리며 미국 주가지수 선물 상승",
+   "publisher": "Reuters (Investing.com 게재)",
+   "time_utc": null,
+   "day_et": "2026-12-15",
+   "tickers": [
+    "ORCL"
+   ],
+   "url": "https://www.investing.com/news/stock-market-news/wall-st-futures-rebound-as-oracle-results-ease-ai-nervousness-5087039"
+  }
+ ]
+}

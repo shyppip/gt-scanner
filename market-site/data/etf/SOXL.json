@@ -1,0 +1,159 @@
+{
+ "sym": "SOXL",
+ "name": "Direxion Daily Semiconductor Bull 3X ETF",
+ "kind": "leveraged",
+ "leverage": 3,
+ "target": "NYSE 반도체 지수(ICESEMIT)",
+ "target_note": "하루 수익률의 3배를 목표로 하며, 대부분을 스왑(파생 계약)과 현금성 자산으로 운용한다(출처의 펀드 설명). 하루보다 긴 기간의 수익률은 3배와 다를 수 있다.",
+ "provider": "Direxion",
+ "inception": "2010-03-11",
+ "exchange": "AMEX",
+ "aum": 17380000000.0,
+ "nav": 45.5,
+ "nav_note": "NAV 기준일은 출처에 날짜 없이 실림(하루 이상 앞설 수 있음)",
+ "expense_ratio": 0.91,
+ "holdings_count": 44,
+ "top": [
+  {
+   "rank": 1,
+   "name": "ICESEMI SWAP ASSET LEG (ICESEMGSL)",
+   "mv": 8150000000.0,
+   "w": 13.6
+  },
+  {
+   "rank": 2,
+   "name": "ICESEMI SWAP ASSET LEG (ICESEMMLL)",
+   "mv": 7290000000.0,
+   "w": 12.16
+  },
+  {
+   "rank": 3,
+   "name": "ICESEMI SWAP ASSET LEG (ICESEMBCL)",
+   "mv": 7090000000.0,
+   "w": 11.82
+  },
+  {
+   "rank": 4,
+   "name": "ICESEMI SWAP ASSET LEG (ICESEMCTL)",
+   "mv": 6770000000.0,
+   "w": 11.29
+  },
+  {
+   "rank": 5,
+   "name": "ICESEMI SWAP ASSET LEG (ICESEMJPL)",
+   "mv": 4710000000.0,
+   "w": 7.85
+  },
+  {
+   "rank": 6,
+   "name": "ICESEMI SWAP ASSET LEG (ICESEMBPL)",
+   "mv": 3820000000.0,
+   "w": 6.38
+  },
+  {
+   "rank": 7,
+   "name": "ICESEMI SWAP ASSET LEG (ICESEMNML)",
+   "mv": 3530000000.0,
+   "w": 5.88
+  },
+  {
+   "rank": 8,
+   "name": "DREYFUS GOVT CASH MAN INS",
+   "mv": 2960000000.0,
+   "w": 4.93
+  },
+  {
+   "rank": 9,
+   "name": "DREYFUS TRSRY SECURITIES CASH MGMT",
+   "mv": 2380000000.0,
+   "w": 3.97
+  },
+  {
+   "rank": 10,
+   "name": "ICESEMI SWAP ASSET LEG (ICESEMUBL)",
+   "mv": 1830000000.0,
+   "w": 3.05
+  }
+ ],
+ "top10_weight_src": 80.93,
+ "sectors": [
+  {
+   "name": "Technology",
+   "w": 100.0
+  }
+ ],
+ "countries": [
+  {
+   "name": "United States",
+   "w": 89.91
+  },
+  {
+   "name": "Taiwan",
+   "w": 4.33
+  },
+  {
+   "name": "South Korea",
+   "w": 2.89
+  },
+  {
+   "name": "Netherlands",
+   "w": 1.43
+  },
+  {
+   "name": "Israel",
+   "w": 0.99
+  },
+  {
+   "name": "Singapore",
+   "w": 0.46
+  }
+ ],
+ "dividends": [
+  {
+   "ex": "2026-09-22",
+   "amt": 0.0929,
+   "pay": "2026-09-29",
+   "freq": "Annual"
+  },
+  {
+   "ex": "2025-09-23",
+   "amt": 0.0101,
+   "pay": "2025-09-30",
+   "freq": "Quarterly"
+  },
+  {
+   "ex": "2025-06-24",
+   "amt": 0.068,
+   "pay": "2025-07-01",
+   "freq": "Quarterly"
+  },
+  {
+   "ex": "2025-03-25",
+   "amt": 0.0648,
+   "pay": "2025-04-01",
+   "freq": "Quarterly"
+  }
+ ],
+ "source": "Bigdata.com ETF 요약(원자료 FMP)",
+ "fetched_utc": "2026-12-18 19:12",
+ "collected_at_kst": "2026-12-19 04:12",
+ "asof_note": "구성 비중의 기준일은 출처에 따로 적혀 있지 않음(받은 시각만 표시)",
+ "checks": [
+  {
+   "what": "총보수",
+   "other": "Direxion 공식 페이지 0.91%(총) / 0.75%(순, 11/30 기준)",
+   "result": "총보수 일치"
+  },
+  {
+   "what": "NAV",
+   "other": "Direxion 공식 페이지 $45.50 (12/17 기준)",
+   "result": "일치"
+  },
+  {
+   "what": "추종 지수",
+   "other": "Direxion 공식 페이지 NYSE Semiconductor Index(ICESEMIT)",
+   "result": "일치"
+  }
+ ],
+ "checks_at_kst": "2026-12-19 04:15"
+}

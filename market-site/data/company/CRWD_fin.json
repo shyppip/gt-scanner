@@ -1,0 +1,167 @@
+{
+ "sym": "CRWD",
+ "cik": "0001535527",
+ "currency": "USD",
+ "tags": {
+  "rev": [
+   "RevenueFromContractWithCustomerIncludingAssessedTax"
+  ],
+  "op": [
+   "OperatingIncomeLoss"
+  ],
+  "ni": [
+   "NetIncomeLoss"
+  ],
+  "eps": [
+   "EarningsPerShareDiluted"
+  ]
+ },
+ "latest_filed": "2026-11-23",
+ "quarters": [
+  {
+   "end": "2025-01-31",
+   "start": "2024-11-01",
+   "rev": 1058538000,
+   "filed": "2026-05-05",
+   "op": -81271000,
+   "ni": -85577000,
+   "eps": -0.35,
+   "derived": [
+    "rev",
+    "op",
+    "ni",
+    "eps"
+   ],
+   "eps_old": true
+  },
+  {
+   "end": "2025-04-30",
+   "start": "2025-02-01",
+   "rev": 1103434000,
+   "filed": "2026-06-04",
+   "op": -118713000,
+   "ni": -104264000,
+   "eps": -0.42,
+   "eps_old": true
+  },
+  {
+   "end": "2025-07-31",
+   "start": "2025-05-01",
+   "rev": 1168952000,
+   "filed": "2026-08-27",
+   "op": -105457000,
+   "ni": -70153000,
+   "eps": -0.07
+  },
+  {
+   "end": "2025-10-31",
+   "start": "2025-08-01",
+   "rev": 1234244000,
+   "filed": "2026-11-23",
+   "op": -62222000,
+   "ni": -26776000,
+   "eps": -0.03
+  },
+  {
+   "end": "2026-01-31",
+   "start": "2025-11-01",
+   "rev": 1305375000,
+   "filed": "2026-05-05",
+   "op": -6900000,
+   "ni": 40028000,
+   "eps": -0.13,
+   "derived": [
+    "rev",
+    "op",
+    "ni",
+    "eps"
+   ],
+   "eps_old": true
+  },
+  {
+   "end": "2026-04-30",
+   "start": "2026-02-01",
+   "rev": 1385629000,
+   "filed": "2026-06-04",
+   "op": -30600000,
+   "ni": 27774000,
+   "eps": 0.11,
+   "eps_old": true
+  },
+  {
+   "end": "2026-07-31",
+   "start": "2026-05-01",
+   "rev": 1470897000,
+   "filed": "2026-08-27",
+   "op": -33232000,
+   "ni": 5306000,
+   "eps": 0.01
+  },
+  {
+   "end": "2026-10-31",
+   "start": "2026-08-01",
+   "rev": 1583419000,
+   "filed": "2026-11-23",
+   "op": -756000,
+   "ni": 24856000,
+   "eps": 0.02
+  }
+ ],
+ "annual": [
+  {
+   "end": "2022-01-31",
+   "start": "2021-02-01",
+   "rev": 1451594000,
+   "filed": "2026-05-05",
+   "op": -142548000,
+   "ni": -232378000,
+   "eps": -1.03,
+   "eps_old": true
+  },
+  {
+   "end": "2023-01-31",
+   "start": "2022-02-01",
+   "rev": 2241236000,
+   "filed": "2026-05-05",
+   "op": -190112000,
+   "ni": -182285000,
+   "eps": -0.79,
+   "eps_old": true
+  },
+  {
+   "end": "2024-01-31",
+   "start": "2023-02-01",
+   "rev": 3055555000,
+   "filed": "2026-05-05",
+   "op": -19141000,
+   "ni": 73439000,
+   "eps": 0.3,
+   "eps_old": true
+  },
+  {
+   "end": "2025-01-31",
+   "start": "2024-02-01",
+   "rev": 3953624000,
+   "filed": "2026-05-05",
+   "op": -116400000,
+   "ni": -12566000,
+   "eps": -0.06,
+   "eps_old": true
+  },
+  {
+   "end": "2026-01-31",
+   "start": "2025-02-01",
+   "rev": 4812005000,
+   "filed": "2026-05-05",
+   "op": -293292000,
+   "ni": -161165000,
+   "eps": -0.65,
+   "eps_old": true
+  }
+ ],
+ "source": "SEC EDGAR XBRL companyconcept (data.sec.gov, Stock Relay 경유)",
+ "source_url": "https://data.sec.gov/api/xbrl/companyconcept/CIK0001535527/us-gaap/RevenueFromContractWithCustomerIncludingAssessedTax.json",
+ "asked_at_utc": "2026-12-18T18:53:18.258Z",
+ "collected_at_kst": "2026-12-19 03:52",
+ "note": "회사가 SEC 에 낸 XBRL 값 그대로(달러). rev 매출, op 영업이익, ni 순이익, eps 희석 주당순이익. derived = '연간 − 앞의 3개 분기'로 계산한 항목. eps_old = 주식 수 기준이 그 뒤와 달라 견줄 수 없는 EPS. 만드는 법: company.js 의 finBuild."
+}

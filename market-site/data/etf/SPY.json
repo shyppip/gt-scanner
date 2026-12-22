@@ -1,0 +1,182 @@
+{
+ "source": "Bigdata.com ETF 요약(원자료 FMP)",
+ "fetched_utc": "2026-12-19 15:51",
+ "collected_at_kst": "2026-12-20 00:51",
+ "asof_note": "구성 비중의 기준일은 출처에 따로 적혀 있지 않음(받은 시각만 표시)",
+ "nav_note": "NAV 기준일은 출처에 날짜 없이 실림(하루 이상 앞설 수 있음)",
+ "leverage": 1,
+ "kind": "index",
+ "sym": "SPY",
+ "name": "State Street SPDR S&P 500 ETF Trust",
+ "target": "S&P 500 지수",
+ "target_note": "지수 구성 종목을 모두 직접 담는다(단위형 투자신탁 UIT 구조, 출처의 펀드 설명)",
+ "provider": "State Street (SPDR)",
+ "inception": "1993-01-22",
+ "exchange": "NYSE Arca(출처 표기 AMEX)",
+ "aum": 741450000000.0,
+ "nav": 718.75,
+ "expense_ratio": 0.09,
+ "holdings_count": 505,
+ "top": [
+  {
+   "rank": 1,
+   "name": "APPLE INC",
+   "mv": 57560000000.0,
+   "w": 7.71
+  },
+  {
+   "rank": 2,
+   "name": "NVIDIA CORP",
+   "mv": 40000000000.0,
+   "w": 5.36
+  },
+  {
+   "rank": 3,
+   "name": "MICROSOFT CORP",
+   "mv": 39130000000.0,
+   "w": 5.24
+  },
+  {
+   "rank": 4,
+   "name": "AMAZON.COM INC",
+   "mv": 30550000000.0,
+   "w": 4.09
+  },
+  {
+   "rank": 5,
+   "name": "BROADCOM INC",
+   "mv": 22210000000.0,
+   "w": 2.98
+  },
+  {
+   "rank": 6,
+   "name": "ALPHABET INC CL A",
+   "mv": 19710000000.0,
+   "w": 2.64
+  },
+  {
+   "rank": 7,
+   "name": "META PLATFORMS INC CLASS A",
+   "mv": 18620000000.0,
+   "w": 2.5
+  },
+  {
+   "rank": 8,
+   "name": "ALPHABET INC CL C",
+   "mv": 15700000000.0,
+   "w": 2.1
+  },
+  {
+   "rank": 9,
+   "name": "ELI LILLY + CO",
+   "mv": 12720000000.0,
+   "w": 1.71
+  },
+  {
+   "rank": 10,
+   "name": "TESLA INC",
+   "mv": 12720000000.0,
+   "w": 1.7
+  }
+ ],
+ "top10_weight_src": 36.04,
+ "sectors": [
+  {
+   "name": "Technology",
+   "w": 34.6
+  },
+  {
+   "name": "Financial Services",
+   "w": 12.54
+  },
+  {
+   "name": "Healthcare",
+   "w": 10.63
+  },
+  {
+   "name": "Consumer Cyclical",
+   "w": 9.74
+  },
+  {
+   "name": "Communication Services",
+   "w": 9.34
+  },
+  {
+   "name": "Industrials",
+   "w": 8.51
+  },
+  {
+   "name": "Consumer Defensive",
+   "w": 5.32
+  },
+  {
+   "name": "Energy",
+   "w": 3.49
+  },
+  {
+   "name": "Utilities",
+   "w": 2.13
+  },
+  {
+   "name": "Real Estate",
+   "w": 1.94
+  },
+  {
+   "name": "Basic Materials",
+   "w": 1.77
+  }
+ ],
+ "countries": [
+  {
+   "name": "United States",
+   "w": 99.52
+  },
+  {
+   "name": "Switzerland",
+   "w": 0.27
+  },
+  {
+   "name": "China",
+   "w": 0.1
+  },
+  {
+   "name": "Mexico",
+   "w": 0.05
+  },
+  {
+   "name": "Ireland",
+   "w": 0.03
+  },
+  {
+   "name": "United Kingdom",
+   "w": 0.03
+  }
+ ],
+ "dividends": [
+  {
+   "ex": "2026-12-18",
+   "amt": 2.3365,
+   "pay": "2027-01-29",
+   "freq": "Quarterly"
+  },
+  {
+   "ex": "2026-09-18",
+   "amt": 1.8888,
+   "pay": "2026-10-30",
+   "freq": "Quarterly"
+  },
+  {
+   "ex": "2026-06-18",
+   "amt": 1.9035,
+   "pay": "2026-07-31",
+   "freq": "Quarterly"
+  },
+  {
+   "ex": "2026-03-20",
+   "amt": 1.797,
+   "pay": "2026-04-30",
+   "freq": "Quarterly"
+  }
+ ],
+ "checks": []
+}

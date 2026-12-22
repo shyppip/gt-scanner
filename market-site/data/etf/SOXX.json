@@ -1,0 +1,151 @@
+{
+ "source": "Bigdata.com ETF 요약(원자료 FMP)",
+ "fetched_utc": "2026-12-19 15:51",
+ "collected_at_kst": "2026-12-20 00:51",
+ "asof_note": "구성 비중의 기준일은 출처에 따로 적혀 있지 않음(받은 시각만 표시)",
+ "nav_note": "NAV 기준일은 출처에 날짜 없이 실림(하루 이상 앞설 수 있음)",
+ "leverage": 1,
+ "kind": "index",
+ "sym": "SOXX",
+ "name": "iShares Semiconductor ETF",
+ "target": "NYSE Semiconductor 지수(미국 상장 반도체 30개 안팎)",
+ "target_note": "주식을 직접 담는다. 상위 5개는 8%, 나머지는 4%로 비중 상한(출처의 펀드 설명). 2021-06-21 전에는 PHLX 반도체 지수를 따랐음",
+ "provider": "iShares (BlackRock)",
+ "inception": "2001-07-10",
+ "exchange": "NASDAQ",
+ "aum": 44950000000.0,
+ "nav": 148.54,
+ "expense_ratio": 0.33,
+ "holdings_count": 35,
+ "top": [
+  {
+   "rank": 1,
+   "name": "BROADCOM INC",
+   "mv": 3980000000.0,
+   "w": 8.95
+  },
+  {
+   "rank": 2,
+   "name": "ADVANCED MICRO DEVICES",
+   "mv": 3960000000.0,
+   "w": 8.89
+  },
+  {
+   "rank": 3,
+   "name": "MICRON TECHNOLOGY",
+   "mv": 3860000000.0,
+   "w": 8.66
+  },
+  {
+   "rank": 4,
+   "name": "INTEL CORPORATION",
+   "mv": 3280000000.0,
+   "w": 7.37
+  },
+  {
+   "rank": 5,
+   "name": "NVIDIA",
+   "mv": 3060000000.0,
+   "w": 6.87
+  },
+  {
+   "rank": 6,
+   "name": "MARVELL TECHNOLOGY",
+   "mv": 2000000000.0,
+   "w": 4.48
+  },
+  {
+   "rank": 7,
+   "name": "MONOLITHIC POWER SYSTEMS",
+   "mv": 1930000000.0,
+   "w": 4.34
+  },
+  {
+   "rank": 8,
+   "name": "TEXAS INSTRUMENT",
+   "mv": 1740000000.0,
+   "w": 3.92,
+   "sym": "TXN",
+   "sym_note": "출처 이름 끝 s 빠짐 — 같은 출처의 SMH 보유 'Texas Instruments Inc'(TXN)와 같은 회사로 사람이 확인"
+  },
+  {
+   "rank": 9,
+   "name": "NXP SEMICONDUCTORS NV",
+   "mv": 1740000000.0,
+   "w": 3.9
+  },
+  {
+   "rank": 10,
+   "name": "ANALOG DEVICES",
+   "mv": 1730000000.0,
+   "w": 3.89
+  }
+ ],
+ "top10_weight_src": 61.27,
+ "sectors": [
+  {
+   "name": "Technology",
+   "w": 100.0
+  }
+ ],
+ "countries": [
+  {
+   "name": "United States",
+   "w": 89.57
+  },
+  {
+   "name": "Taiwan",
+   "w": 4.49
+  },
+  {
+   "name": "South Korea",
+   "w": 3.03
+  },
+  {
+   "name": "Netherlands",
+   "w": 1.5
+  },
+  {
+   "name": "Israel",
+   "w": 0.95
+  },
+  {
+   "name": "Singapore",
+   "w": 0.46
+  }
+ ],
+ "dividends": [
+  {
+   "ex": "2026-12-15",
+   "amt": 0.1981,
+   "pay": "2026-12-18",
+   "freq": "Quarterly"
+  },
+  {
+   "ex": "2026-09-15",
+   "amt": 0.3251,
+   "pay": "2026-09-18",
+   "freq": "Quarterly"
+  },
+  {
+   "ex": "2026-06-15",
+   "amt": 0.2827,
+   "pay": "2026-06-18",
+   "freq": "Quarterly"
+  },
+  {
+   "ex": "2026-03-17",
+   "amt": 0.2079,
+   "pay": "2026-03-20",
+   "freq": "Quarterly"
+  }
+ ],
+ "checks": [
+  {
+   "what": "분배금 금액",
+   "other": "같은 출처의 '조정 금액'(2026-09-15 0.1084 = 0.3251÷3)",
+   "result": "2026-12-15 전 분배금은 조정 전 금액이 조정 금액의 3배 — 그 사이 3:1 주식 분할이 있었던 것으로 추정(분할 날짜는 확인 안 됨). 표는 출처의 조정 전 금액"
+  }
+ ],
+ "checks_at_kst": "2026-12-20 01:00"
+}

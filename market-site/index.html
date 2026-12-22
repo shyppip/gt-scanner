@@ -1,0 +1,751 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><style>:root{color-scheme:light}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>미국 증시 차트</title>
+<meta name="claude:search" content="미국 주식을 살펴보는 화면입니다. 차트 탭에서 일봉·주봉 캔들을 확대하거나 좌우로 옮겨 보며 이동평균선, 볼린저 밴드, 거래량과 평균 거래량, RSI, MACD, 스토캐스틱, ATR, 기간 최고가·최저가를 보고, 비교 탭에서 여러 종목의 기간 등락률을 한 차트와 표로 견주며, 관심종목 탭에서 티커를 넣고 빼고 순서와 메모를 정리하며 종가와 미니 차트를 한눈에 보고 버튼을 눌러 관심종목 전체의 지금 가격을 한 번에 받아 보며, 시장 탐색 탭에서 S&amp;P 500·나스닥 100 구성 종목을 티커·회사명으로 찾고 섹터·산업·지수와 시가총액 구간으로 거르고 정렬해 관심종목에 넣거나 섹터별 종목 수와 시가총액 합을 견주고 종목마다 기업 정보(섹터·산업·시가총액·본사·설립 연도·같은 산업 종목·기간 등락률)를 열어 보며, 뉴스 탭에서 관심종목과 미국 증시 관련 기사 제목을 종목별로 걸러 훑어보고 원문 링크를 열며, 보고서 탭에서 테마 모멘텀 브리핑의 테마 순위와 종목 후보 요약을 읽습니다. 맨 위 데이터 상태를 펼치면 미국 동부시간과 한국시간, 장 상태, 종목별 마지막 시세일과 늦은 거래일 수, 자료 출처를 확인합니다. 차트 탭의 실시간 차트 칸에서는 1분·5분·15분 봉과 지금 가격, 시간외 가격을 연결된 시세 커넥터로 받아 보고 평균선과 VWAP 선, 그날 시가·고가·저가·거래량 요약을 함께 봅니다. 어두운 남색 바탕의 주식 앱 형태이며 일봉·비교·관심종목 숫자는 저장된 일별 시세입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* 주식 앱: 맨 위 제목과 탭(차트·비교·관심종목·시장 탐색·뉴스·보고서), 그 아래 탭별 화면. 어두운 한 가지 테마로 고정 */
+:root{--bg:#0E1A2B;--panel:#16263C;--line:#2A3B55;--ink:#FFFFFF;--soft:#B4C0D2;--muted:#8E9BB0;--up:#37D39A;--down:#FF7A7A;--ma5:#F2B84B;--ma20:#7FB2FF;--vwap:#E59CFF;
+  --body:"IBM Plex Sans KR",system-ui,-apple-system,"Noto Sans KR",sans-serif;--num:"IBM Plex Mono",ui-monospace,Menlo,monospace;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}
+.wrap{max-width:760px;margin:0 auto;padding:16px 16px 32px;display:flex;flex-direction:column;gap:16px}
+.num{font-family:var(--num);font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.down{color:var(--down)}
+.view{display:flex;flex-direction:column;gap:16px}
+.view[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.top h1{font-size:17px;font-weight:700;margin:0}
+.basis{font-size:12px;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+/* 데이터 상태: 제목 아래 한 줄 버튼, 누르면 종목별 시세 기준일과 출처가 펼쳐진다 */
+.dsbtn{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;font-size:13px;text-align:left;margin-top:-6px}
+.dsbtn[hidden]{display:none}
+.dsbtn i{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--up)}
+.dsbtn.warn i{background:var(--ma5)}
+.dsbtn #dsSum{flex:1 1 auto;min-width:0}
+.dsbtn #dsArrow{flex:0 0 auto;font-size:12px;color:var(--soft);white-space:nowrap}
+.dspanel{display:flex;flex-direction:column;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:-8px}
+.dspanel[hidden]{display:none}
+.dsfacts{margin:0;display:flex;flex-direction:column;gap:8px}
+.dsfacts div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;font-size:13px}
+.dsfacts dt{color:var(--muted)}
+.dsfacts dd{margin:0;color:var(--soft);overflow-wrap:anywhere}
+.dsfacts dd b{color:var(--ink);font-weight:600}
+.dsh{margin:6px 0 -2px;font-size:14px;font-weight:600}
+.dspanel .tbl{background:var(--bg)}
+.dstable th,.dstable td{font-size:12.5px}
+.dstable thead th{padding:9px 8px 9px 2px;font-size:12px;color:var(--soft);white-space:nowrap}
+.dstable thead th:first-child{padding-left:12px}
+.dstable td{padding:10px 8px 10px 2px;white-space:nowrap}
+.dstable td.late{color:var(--ma5)}
+.dstable td.soft{color:var(--soft)}
+.dstable .go{padding:10px 4px 10px 12px}
+</style>
+<header class="top">
+  <h1>미국 증시 차트</h1>
+  <span class="basis" id="basis">일별 시세 · 실시간 아님</span>
+</header>
+<button type="button" class="dsbtn" id="dsBtn" aria-expanded="false" aria-controls="dsPanel" hidden><i aria-hidden="true"></i><span id="dsSum">데이터 상태</span><span id="dsArrow">자세히 ▾</span></button>
+<section class="dspanel" id="dsPanel" aria-label="데이터 상태" hidden></section>
+
+<style>
+.tabs{display:flex;gap:0;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none;margin:-4px 0 0}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:0 0 auto;padding:10px 9px;font-size:15px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
+/* 좁은 화면(휴대폰)에서는 탭 8개가 옆으로 밀려 숨지 않게 두 줄(4칸씩)로 */
+@media (max-width:480px){.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible;border-bottom:0}.tabs button{padding:11px 2px;font-size:14px;text-align:center;border-bottom:2px solid var(--line);margin-bottom:0;min-height:44px}.tabs button[aria-selected="true"]{border-bottom-color:var(--ink)}}
+</style>
+<nav class="tabs" id="tabs" role="tablist" aria-label="화면">
+  <button type="button" role="tab" data-tab="chart" aria-selected="true">차트</button>
+  <button type="button" role="tab" data-tab="compare" aria-selected="false">비교</button>
+  <button type="button" role="tab" data-tab="watch" aria-selected="false">관심종목</button>
+  <button type="button" role="tab" data-tab="explore" aria-selected="false">시장 탐색</button>
+  <button type="button" role="tab" data-tab="news" aria-selected="false">뉴스</button>
+  <button type="button" role="tab" data-tab="lens" aria-selected="false">렌즈</button>
+  <button type="button" role="tab" data-tab="calendar" aria-selected="false">일정</button>
+  <button type="button" role="tab" data-tab="report" aria-selected="false">보고서</button>
+</nav>
+
+<!-- ───── 차트 탭 ───── -->
+<div class="view" id="view-chart">
+<style>
+.list{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.list::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;min-width:104px;text-align:left;background:var(--panel);border:1px solid transparent;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.chip[aria-pressed="true"]{border-color:var(--ink)}
+.chip b{font-size:14px;font-weight:600}
+.chip span{font-size:12px}
+.notice{font-size:13px;color:var(--ma5);margin:0}
+.notice:empty{display:none}
+/* 2026-12-18: 차트 탭은 실시간 차트 칸이 가격을 보여 주므로, 어제 종가로 된 큰 가격·"지금 시세로 업데이트" 칸·"종가 기준" 표시는 숨긴다(요소는 남겨 둔다) */
+#view-chart .hero .price,#view-chart .hero .chg,#view-chart .live,#basis{display:none !important}
+.chip i.chipnow{font-style:normal;font-size:10.5px;color:var(--muted)}
+</style>
+<nav class="list" id="list" aria-label="종목"></nav>
+<p class="notice" id="notice"></p>
+<p class="notice" id="lagNote" role="status"></p>
+<style>
+/* 분할 반영 표시(app.js 의 splitInfoOf): 저장 일봉이 주식 분할을 반영했는지 한 줄로 */
+.splitnote{margin:0;font-size:12px;color:var(--soft);overflow-wrap:anywhere}
+.splitnote:empty{display:none}
+.splitnote b{display:inline-block;margin-right:6px;font-size:11px;font-weight:600;color:var(--bg);background:var(--ma5);border-radius:999px;padding:1px 8px}
+.splitnote.unchecked{color:var(--ma5)}
+</style>
+<p class="splitnote" id="splitNote"></p>
+
+<style>
+.hero{display:flex;flex-direction:column;gap:2px}
+.hero .who{font-size:14px;color:var(--soft)}
+.hero .price{font-size:40px;font-weight:600;line-height:1.1}
+.hero .chg{font-size:15px;font-weight:600}
+.hero .chg small{font-family:var(--body);font-weight:400;color:var(--soft);font-size:13px;margin-left:6px}
+#coBtn{align-self:flex-start;margin-top:8px}
+</style>
+<section class="hero">
+  <div class="who" id="who">불러오는 중</div>
+  <div class="price num" id="price">&nbsp;</div>
+  <div class="chg num" id="chg">&nbsp;</div>
+  <button type="button" class="wbtn" id="coBtn">기업 정보 보기</button>
+</section>
+
+<style>
+.live{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.livebtn{padding:8px 14px;border-radius:999px;border:1px solid var(--soft);font-size:13px;font-weight:600}
+.livebtn:disabled{opacity:.5}
+.liveout{font-size:14px;font-weight:600}
+.liveout:empty{display:none}
+.liveout.warn{color:var(--ma5);font-weight:400;font-family:var(--body)}
+.livenote{flex-basis:100%;font-size:12px;color:var(--muted);margin:0}
+</style>
+<section class="live" aria-label="지금 가격">
+  <button type="button" class="livebtn" id="liveBtn">지금 시세로 업데이트</button>
+  <span class="liveout num" id="liveOut" aria-live="polite"></span>
+  <p class="livenote" id="liveNote"></p>
+</section>
+
+<style>
+/* 실시간 차트 (intraday.js): Twelve Data 커넥터로 받는 분봉과 지금 가격 */
+.rt{display:flex;flex-direction:column;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+.rthead{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.rthead b{font-size:15px;font-weight:600}
+.rthead span{font-size:12px;color:var(--muted)}
+.rtprice{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.rtprice #rtPrice{font-size:30px;font-weight:600;line-height:1.1}
+.rtprice #rtChg{font-size:14px;font-weight:600}
+.rtext{margin:0;font-size:13.5px;font-weight:600}
+.rtbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.rtbar .tog{min-height:36px;min-width:48px;justify-content:center}
+.rtbar .tog[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+#rtCv{display:block;width:100%;height:300px;touch-action:pan-y}
+.rtread{margin:0;font-size:12px;color:var(--soft);min-height:16px}
+.rtbar .tog[data-line]{min-width:0}
+.rtbar .tog[data-line][aria-pressed="true"]{background:none;color:var(--ink);border-color:var(--soft);font-weight:400}
+.rtbar .tog[data-line="ma"][aria-pressed="true"] i{background:var(--ma20)}
+.rtbar .tog[data-line="ma5"][aria-pressed="true"] i{background:var(--ma5)}
+.rtbar .tog[data-line="ma10"][aria-pressed="true"] i{background:#C9A2FF}
+.rtbar .tog[data-line="vwap"][aria-pressed="true"] i{background:var(--vwap)}
+.rtlegend{margin:0;font-size:12px;color:var(--muted)}
+.rtstats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.rtstats[hidden]{display:none}
+.rtstats div{background:var(--bg);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.rtstats span{font-size:11.5px;color:var(--muted)}
+.rtstats b{font-size:14px;font-weight:600}
+.rtcap{margin:0;font-size:12px;color:var(--muted)}
+</style>
+<section class="rt" id="rtBox" aria-label="실시간 차트">
+  <div class="rthead"><b>실시간 차트 <span id="rtSym"></span></b><span id="rtState" aria-live="polite"></span></div>
+  <div class="rtprice"><span class="num" id="rtPrice"></span><span class="num" id="rtChg"></span></div>
+  <p class="rtext num" id="rtExt" hidden></p>
+  <p class="rtext num" id="onLine" hidden></p>
+  <p class="rtcap num" id="rtSess">&nbsp;</p>
+  <div class="rtbar" role="group" aria-label="봉 간격과 갱신">
+    <button type="button" class="tog" data-rtmode="all" aria-pressed="true">24시간</button>
+    <button type="button" class="tog" data-rtmode="reg" aria-pressed="false">정규장</button>
+    <button type="button" class="tog" data-iv="1min" aria-pressed="false">1분</button>
+    <button type="button" class="tog" data-iv="5min" aria-pressed="true">5분</button>
+    <button type="button" class="tog" data-iv="15min" aria-pressed="false">15분</button>
+    <button type="button" class="tog" data-iv="5d" aria-pressed="false">5일</button>
+    <button type="button" class="tog" data-iv="1mo" aria-pressed="false">1개월</button>
+    <button type="button" class="tog" data-iv="3mo" aria-pressed="false">3개월</button>
+    <button type="button" class="tog" data-iv="1y" aria-pressed="false">1년</button>
+    <button type="button" class="tog" data-iv="5y" aria-pressed="false">5년</button>
+    <button type="button" class="wbtn" id="rtNow">새로 고침</button>
+    <label class="nauto"><input type="checkbox" id="rtAuto" checked> 자동 갱신</label>
+  </div>
+  <div class="rtbar" role="group" aria-label="차트 위에 그릴 선">
+    <button type="button" class="tog" data-line="ma5" aria-pressed="false"><i></i>평균선 5</button>
+    <button type="button" class="tog" data-line="ma10" aria-pressed="false"><i></i>평균선 10</button>
+    <button type="button" class="tog" data-line="ma" aria-pressed="true"><i></i>평균선 20</button>
+    <button type="button" class="tog" data-line="vwap" aria-pressed="true"><i></i>VWAP</button>
+    <button type="button" class="zb" data-rz="older" aria-label="이전 시간으로 이동">◀</button>
+    <button type="button" class="zb" data-rz="newer" aria-label="최근 시간으로 이동">▶</button>
+    <button type="button" class="zb" data-rz="out">－ 축소</button>
+    <button type="button" class="zb" data-rz="in">＋ 확대</button>
+    <button type="button" class="zb" data-rz="home">처음으로</button>
+  </div>
+  <canvas id="rtCv" height="300" aria-label="분봉 캔들 차트"></canvas>
+  <p class="rtread num" id="rtRead"></p>
+  <p class="rtlegend" id="rtLegend">평균선 5·10·20 = 최근 봉 5·10·20개 종가의 평균. 차트 왼쪽 위·아래의 %는 기준 가격(정규장 종가) 대비 등락률. VWAP = 그날 장 시작부터 거래량으로 가중한 평균 가격(받은 봉으로 계산한 근사값, 점선). 계산값일 뿐 매수·매도 신호가 아닙니다.</p>
+  <p class="rtcap" id="rtStatsCap" hidden></p>
+  <div class="rtstats" id="rtStats" hidden></div>
+  <p class="foot" id="rtNote"></p>
+  <p class="rtcap" id="onNote" hidden></p>
+</section>
+
+<style>
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.seg{display:flex;background:var(--panel);border-radius:999px;padding:3px}
+.seg button{padding:6px 14px;border-radius:999px;font-size:13px;color:var(--soft)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg);font-weight:600}
+.tog{padding:6px 12px;border-radius:999px;font-size:13px;border:1px solid var(--line);color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.tog i{width:10px;height:3px;border-radius:2px;background:currentColor;display:inline-block}
+.tog[aria-pressed="true"]{color:var(--ink);border-color:var(--soft)}
+.tog[data-k="ma5"][aria-pressed="true"] i{background:var(--ma5)}
+.tog[data-k="ma20"][aria-pressed="true"] i{background:var(--ma20)}
+.tog[hidden]{display:none}
+.briefnote{font-size:12px;color:var(--soft);margin:0}
+.briefnote:empty{display:none}
+.cmemo{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:13px}
+.cmemo[hidden]{display:none}
+.cmemo b{font-size:13px;font-weight:600}
+.cmemo span{color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.chart{background:var(--panel);border-radius:16px;padding:12px 8px 8px 12px;display:flex;flex-direction:column;gap:8px}
+.read{font-size:12px;color:var(--soft);display:flex;gap:4px 12px;flex-wrap:wrap;min-height:18px}
+.read b{color:var(--ink);font-weight:500}
+canvas{width:100%;display:block;touch-action:pan-y}
+.znav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.zb{min-height:36px;padding:6px 12px;border-radius:999px;font-size:13px;border:1px solid var(--line);color:var(--ink)}
+.zb:disabled{color:var(--muted);opacity:.45}
+.znav .tog{min-height:36px}
+</style>
+<section class="tools" id="dayTools" style="display:none">
+  <div class="seg" id="tf" role="group" aria-label="봉 종류">
+    <button type="button" data-tf="d" aria-pressed="true">일봉</button>
+    <button type="button" data-tf="w" aria-pressed="false">주봉</button>
+  </div>
+  <div class="seg" id="span" role="group" aria-label="기간">
+    <button type="button" data-n="22" aria-pressed="true">1개월</button>
+    <button type="button" data-n="0" aria-pressed="false">전체</button>
+  </div>
+  <button type="button" class="tog" data-k="ma5" aria-pressed="true"><i></i>5일선</button>
+  <button type="button" class="tog" data-k="ma20" aria-pressed="true"><i></i>20일선</button>
+  <button type="button" class="tog" data-k="vol" aria-pressed="true">거래량</button>
+  <button type="button" class="tog" data-k="rsi" aria-pressed="true">RSI</button>
+  <button type="button" class="tog" data-k="macd" aria-pressed="true">MACD</button>
+  <button type="button" class="tog" data-k="bb" aria-pressed="false">볼린저 밴드</button>
+  <button type="button" class="tog" data-k="stoch" aria-pressed="false">스토캐스틱</button>
+  <button type="button" class="tog" data-k="atr" aria-pressed="false">ATR</button>
+  <button type="button" class="tog" data-k="hl" aria-pressed="true">최고·최저</button>
+  <button type="button" class="tog" data-k="brief" id="briefTog" aria-pressed="true" hidden><i></i>브리핑 기준가</button>
+</section>
+<section class="chart" id="dayChart" style="display:none">
+  <div class="read num" id="read"></div>
+  <canvas id="cv" height="480" aria-label="일봉 캔들 차트"></canvas>
+  <div class="znav" id="znav" role="group" aria-label="차트 확대와 이동">
+    <button type="button" class="zb" data-z="older" aria-label="이전 기간으로 이동">◀</button>
+    <button type="button" class="zb" data-z="newer" aria-label="최근 기간으로 이동">▶</button>
+    <button type="button" class="zb" data-z="zout">－ 축소</button>
+    <button type="button" class="zb" data-z="zin">＋ 확대</button>
+    <button type="button" class="tog" data-k="pan" aria-pressed="false">끌어서 이동</button>
+    <button type="button" class="zb" data-z="home">처음으로</button>
+  </div>
+  <p class="briefnote" id="winNote"></p>
+  <p class="briefnote" id="panNote"></p>
+  <p class="briefnote" id="tfNote"></p>
+  <p class="briefnote" id="volNote"></p>
+  <p class="briefnote" id="briefNote"></p>
+</section>
+<section class="cmemo" id="chartMemo" hidden></section>
+<section class="cnews" id="chartNews" aria-label="이 종목 관련 뉴스" hidden></section>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border-radius:16px;overflow:hidden}
+.stats div{background:var(--panel);padding:10px 12px;display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.stats dt{color:var(--soft)}
+.stats dd{margin:0;font-weight:500;text-align:right}
+@media (min-width:620px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.stats div{flex-direction:column}.stats dd{text-align:left;font-size:15px}}
+.foot{font-size:12px;color:var(--muted);margin:0}
+</style>
+<dl class="stats" id="stats"></dl>
+<p class="foot" id="statNote"></p>
+<p class="foot" id="foot">숫자는 저장된 일별 시세이며 실시간이 아닙니다. 지표는 계산값을 보여 줄 뿐 매수·매도 판단이 아닙니다.</p>
+</div>
+
+<!-- ───── 비교 탭 ───── -->
+<div class="view" id="view-compare" hidden>
+<style>
+.lead{margin:0;font-size:14px;color:var(--soft)}
+.picks{display:flex;gap:8px;flex-wrap:wrap}
+.pick{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);font-size:13px;color:var(--muted)}
+.pick i,.read i,.go i{width:10px;height:10px;border-radius:50%;display:inline-block;flex:0 0 auto}
+.pick[aria-pressed="true"]{color:var(--ink);border-color:var(--soft);background:var(--panel)}
+.pick[aria-pressed="false"] i{opacity:.35}
+.pick .off{font-size:12px}
+.read span{display:inline-flex;align-items:center;gap:4px}
+.tbl{background:var(--panel);border-radius:16px;overflow:hidden}
+.tbl table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.tbl th,.tbl td{padding:0;text-align:right;border-bottom:1px solid var(--line);font-weight:500}
+.tbl tbody tr:last-child th,.tbl tbody tr:last-child td{border-bottom:0}
+.tbl td{padding:11px 10px 11px 2px}
+.tbl thead button{width:100%;padding:10px 10px 10px 2px;text-align:right;font-size:12px;color:var(--soft);white-space:nowrap}
+.tbl th:first-child,.tbl th:first-child button{text-align:left}
+.tbl th:first-child{width:27%}
+.tbl thead th:first-child button{padding-left:12px}
+.tbl th[aria-sort="ascending"] button,.tbl th[aria-sort="descending"] button{color:var(--ink);font-weight:600}
+.go{display:inline-flex;align-items:center;gap:7px;padding:11px 4px 11px 12px;font-weight:600;width:100%}
+.go em,.wname em{font-style:normal;font-size:10px;font-weight:600;color:var(--bg);background:var(--soft);border-radius:4px;padding:1px 4px}
+</style>
+<p class="lead">고른 종목의 종가를 시작일 0% 로 맞춰 같은 기간 동안 얼마나 움직였는지 견줍니다.</p>
+<div class="picks" id="cmpPick" aria-label="비교할 종목"></div>
+<section class="tools">
+  <div class="seg" id="cmpSpan" role="group" aria-label="비교 기간">
+    <button type="button" data-n="5" aria-pressed="false">5일</button>
+    <button type="button" data-n="22" aria-pressed="true">1개월</button>
+    <button type="button" data-n="0" aria-pressed="false">전체</button>
+  </div>
+</section>
+<section class="chart">
+  <div class="read num" id="cmpRead"></div>
+  <canvas id="cmpCv" height="260" aria-label="종목별 기간 등락률 비교 차트"></canvas>
+</section>
+<p class="foot" id="cmpNote">불러오는 중</p>
+<div class="tbl"><table id="cmpTable" aria-label="종목별 등락률"></table></div>
+<p class="foot" id="cmpFoot"></p>
+</div>
+
+<!-- ───── 관심종목 탭 ───── -->
+<div class="view" id="view-watch" hidden>
+<style>
+.wlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.witem{background:var(--panel);border-radius:14px;overflow:hidden}
+.wrow{width:100%;text-align:left;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 12px;align-items:center}
+.wname{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0}
+.wname b{font-size:16px;font-weight:600}
+.wname small{flex-basis:100%;font-size:12px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wspark{display:flex}
+.wprice{display:flex;flex-direction:column;align-items:flex-end;font-size:13px;min-width:86px}
+.wprice b{font-size:15px;font-weight:600}
+.wmeta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 14px;font-size:12px;color:var(--soft);border-top:1px solid var(--line);padding-top:8px}
+.wmeta b{color:var(--ink);font-weight:500}
+.wmeta .stale{color:var(--ma5)}
+.wmeta .wsplit{display:inline-flex;align-items:center;gap:6px;color:var(--soft)}
+.wmeta .wsplit i{font-style:normal;font-family:var(--body);font-size:11px;font-weight:600;color:var(--bg);background:var(--ma5);border-radius:999px;padding:1px 8px}
+.wpend .wname small{white-space:normal;color:var(--ma5);font-size:13px}
+.wempty{padding:16px 14px;font-size:14px;color:var(--soft)}
+.wmemo{margin:0;padding:10px 14px;border-top:1px solid var(--line);font-size:13px;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.wmemo::before{content:"메모 ";color:var(--muted)}
+.wacts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
+.wask{flex:1 1 100%;font-size:13px}
+.wbtn{min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);font-size:13px;color:var(--ink);white-space:nowrap}
+.wbtn.on{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.wbtn.danger{color:var(--down)}
+.wbtn:disabled,.wadd input:disabled{opacity:.4;cursor:default}
+.wedit{display:flex;flex-direction:column;gap:6px;padding:10px 14px 0;border-top:1px solid var(--line)}
+.wedit label{font-size:12px;color:var(--soft)}
+.wedit textarea,.wadd input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%;min-width:0}
+.wedit textarea{resize:vertical}
+.wedit textarea:focus-visible,.wadd input:focus-visible{outline:2px solid var(--ma20);outline-offset:1px}
+.wedit .wacts{padding:4px 0 10px;border-top:0}
+.wadd{display:flex;gap:8px;align-items:flex-end}
+.wadd label{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--soft)}
+.wadd input{text-transform:uppercase}
+.wadd input::placeholder{text-transform:none;color:var(--muted)}
+.wbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.wstore{font-size:12px;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.wstore.ok{color:var(--up)}.wstore.warn{color:var(--ma5)}
+.wmsg{margin:0;font-size:13px;color:var(--ma5)}
+.wmsg:empty{display:none}
+.wqbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.wqstate{font-size:13px;color:var(--soft);flex:1 1 180px;min-width:0}
+.wqstate.ok{color:var(--up)}.wqstate.warn{color:var(--ma5)}
+.wqstate:empty{display:none}
+.wqnote{margin:0;font-size:12px;line-height:1.6;color:var(--muted)}
+.wlive{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:9px 14px;border-top:1px dashed var(--line);font-size:13px;color:var(--soft)}
+.wlive[hidden]{display:none}
+.wlive .wqk{font-size:11px;color:var(--bg);background:var(--ma20);border-radius:999px;padding:1px 8px;font-weight:600;align-self:center}
+.wlive .wqp{font-size:15px;font-weight:600;color:var(--ink)}
+.wlive .wqwhen{font-size:12px;color:var(--muted)}
+.wlive .wqext{flex-basis:100%;font-size:12.5px}
+.wlive .wqwarn{color:var(--ma5)}
+.wlive .up{color:var(--up)}.wlive .down{color:var(--down)}
+</style>
+<p class="lead" id="watchNote">불러오는 중</p>
+<form class="wadd" id="watchForm" autocomplete="off">
+  <label for="watchAdd">관심종목에 넣을 티커
+    <input id="watchAdd" type="text" maxlength="10" placeholder="예: NVDA" autocapitalize="characters" spellcheck="false" disabled>
+  </label>
+  <button type="submit" class="wbtn on" id="watchAddBtn" disabled>추가</button>
+</form>
+<div class="wbar">
+  <span class="wstore" id="watchStore">저장소 연결 중…</span>
+  <button type="button" class="wbtn" id="watchEdit" aria-pressed="false" disabled>목록 편집</button>
+</div>
+<p class="wmsg" id="watchMsg" role="status"></p>
+<div class="wqbar">
+  <button type="button" class="wbtn on" id="wqBtn">지금 가격 한 번에 받기</button>
+  <span class="wqstate" id="wqState" role="status"></span>
+</div>
+<ul class="wlist" id="watchList"></ul>
+<p class="wqnote" id="waNote"></p>
+<p class="wqnote" id="wqNote"></p>
+<p class="foot">줄을 누르면 그 종목의 차트가 열립니다. 미니 차트는 최근 30거래일 종가입니다. "목록 편집"을 누르면 순서 바꾸기·메모·묶음·빼기 버튼이 나옵니다. 종목에 "반도체"·"장기 보유" 같은 묶음 이름을 붙이면 목록 위 묶음 버튼으로 그 묶음만 골라 볼 수 있습니다. 시세가 없는 종목을 넣으면 매시간 자동 업데이트가 시세를 찾아 채웁니다(찾지 못하면 그렇게 표시됩니다). "분류"(섹터·산업)는 시장 탐색 목록에 분류가 실린 종목에만 보이며, 출처와 기준일은 시장 탐색 탭 아래에 적혀 있습니다.</p>
+</div>
+
+<!-- ───── 시장 탐색 탭: 수집된 종목 목록(data/universe.json)에서 찾기·거르기·정렬 ───── -->
+<div class="view" id="view-explore" hidden>
+<style>
+.soon{background:var(--panel);border-radius:16px;padding:18px 16px;display:flex;flex-direction:column;gap:8px}
+.soon p{margin:0;font-size:14px;color:var(--soft)}
+.soon .state{align-self:flex-start;font-size:12px;color:var(--ma5);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.xstate{align-self:flex-start;font-size:12px;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.xstate.warn{color:var(--ma5)}
+.xfind{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--soft)}
+.xfind input,.xsort select{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-width:0}
+.xfind input::placeholder{color:var(--muted)}
+.xfind input:focus-visible,.xsort select:focus-visible{outline:2px solid var(--ma20);outline-offset:1px}
+.xlabel{font-size:12px;color:var(--soft);margin:0 0 -8px}
+.xsort{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--soft)}
+.xsort label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.xsort select{width:auto;font-size:14px;padding:8px 10px}
+.xsec{display:grid;grid-template-columns:1fr;gap:8px}
+.xsec label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--soft);min-width:0}
+.xsec select{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-width:0}
+.xsec select:focus-visible{outline:2px solid var(--ma20);outline-offset:1px}
+@media (min-width:560px){.xsec{grid-template-columns:1fr 1fr}}
+.wname small.xcls{color:var(--muted);font-size:11.5px}
+.wmeta .wsec{flex-basis:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#xReset{align-self:flex-start}
+.xitem{background:var(--panel);border-radius:14px;overflow:hidden}
+.xhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center;padding:12px 14px 8px}
+.xcap{display:flex;flex-direction:column;align-items:flex-end;font-size:14px}
+.xcap b{font-weight:600;white-space:nowrap}
+.xcap small{font-family:var(--body);font-size:11px;color:var(--muted)}
+.xacts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;padding:0 14px 12px}
+.xin{font-size:13px;color:var(--up);padding:8px 2px}
+#xMore{align-self:center}
+#xMode{align-self:flex-start}
+#xMode[hidden]{display:none}
+.xpane{display:flex;flex-direction:column;gap:16px}
+.xpane[hidden]{display:none}
+.scard{background:var(--panel);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;gap:8px;padding-top:12px}
+.shead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:0 14px}
+.shead>b{font-size:16px;font-weight:600}
+.shead span{display:flex;align-items:baseline;gap:8px;white-space:nowrap;font-size:14px}
+.shead span b{font-weight:600}
+.shead small{font-size:12px;color:var(--soft)}
+.sbar{display:block;height:6px;border-radius:3px;background:var(--bg);margin:0 14px;overflow:hidden}
+.sbar i{display:block;height:100%;border-radius:3px;background:var(--ma20)}
+.smeta{display:flex;flex-wrap:wrap;gap:2px 14px;padding:0 14px;font-size:12px;color:var(--soft)}
+.smeta b{color:var(--ink);font-weight:500}
+.stop{display:flex;flex-wrap:wrap;gap:2px 12px;padding:0 14px;font-size:12px;color:var(--soft)}
+.stop small{flex-basis:100%;font-size:11.5px;color:var(--muted)}
+.stop b{color:var(--ink);font-weight:600}
+.sinds{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.sinds li{border-bottom:1px solid var(--line)}
+.sinds li:last-child{border-bottom:0}
+.sinds button{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:10px 14px;text-align:left;font-size:13px}
+.sinds .sin{overflow-wrap:anywhere}
+.sinds .sin small{color:var(--muted);font-size:12px;margin-left:6px;white-space:nowrap}
+.sinds .num{white-space:nowrap;font-size:12.5px}
+.sinds .sbar{grid-column:1/-1;margin:0;height:4px}
+</style>
+<span class="xstate" id="xState">종목 목록을 불러오는 중…</span>
+<p class="lead" id="xScope">관심종목에 없는 미국 주식을 티커나 회사명으로 찾아봅니다.</p>
+<div class="seg" id="xMode" role="group" aria-label="보기 방식" hidden>
+  <button type="button" data-mode="list" aria-pressed="true">종목 목록</button>
+  <button type="button" data-mode="sector" aria-pressed="false">섹터 비교</button>
+</div>
+<div class="xpane" id="xListView">
+<form class="xfind" id="xForm" autocomplete="off">
+  <label for="xQuery">티커·회사명(영문)·섹터·산업으로 찾기</label>
+  <input id="xQuery" type="search" maxlength="40" placeholder="예: NVDA, Micron, 금융, software" spellcheck="false" enterkeyhint="search">
+</form>
+<div class="xsec">
+  <label for="xSector">섹터
+    <select id="xSector"><option value="all">전체 섹터</option></select>
+  </label>
+  <label for="xInd" id="xIndWrap" hidden>산업 (출처의 영문 표기)
+    <select id="xInd"><option value="all">전체 산업</option></select>
+  </label>
+  <label for="xIdx" id="xIdxWrap" hidden>속한 지수
+    <select id="xIdx"><option value="all">전체</option></select>
+  </label>
+</div>
+<p class="xlabel">시가총액 구간</p>
+<div class="picks" id="xBand" role="group" aria-label="시가총액 구간"></div>
+<div class="xsort">
+  <span id="xCount"></span>
+  <label for="xSort">정렬
+    <select id="xSort">
+      <option value="cap-desc">시가총액 큰 순</option>
+      <option value="cap-asc">시가총액 작은 순</option>
+      <option value="sym">티커 가나다(ABC) 순</option>
+    </select>
+  </label>
+</div>
+<button type="button" class="wbtn" id="xReset" hidden>조건 모두 지우기</button>
+<p class="wmsg" id="xMsg" role="status"></p>
+<ul class="wlist" id="xList"></ul>
+<button type="button" class="wbtn" id="xMore" hidden>30개 더 보기</button>
+<p class="foot" id="xFoot"></p>
+</div>
+<!-- 기업 정보 화면(company.js): 한 종목의 기본 정보·저장된 시세 요약·같은 산업 종목 -->
+<style>
+.cohead{background:var(--panel);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.cohead .wname b{font-size:22px}
+.cohead .wname small{font-size:14px;white-space:normal}
+.cohead .xacts{padding:0;justify-content:flex-start}
+#xCoView>.wbtn{align-self:flex-start}
+#xCoView .dsh{margin:4px 0 -8px;font-size:15px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+#xCoView .dsh small{font-size:12px;font-weight:400;color:var(--muted)}
+.rfacts.cofacts{background:var(--panel);border-radius:14px;border-top:0;overflow:hidden}
+.cofacts dd small{font-size:12px;color:var(--muted)}
+.conone{color:var(--muted)}
+.coprice{background:var(--panel);border-radius:14px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.coprice span{display:flex;flex-direction:column;min-width:0}
+.coprice b{font-size:26px;font-weight:600;line-height:1.15}
+.coprice small{font-family:var(--body);font-size:12px;color:var(--soft)}
+.coprice svg{flex:0 0 auto}
+.cosoon{margin:0;background:var(--panel);border-radius:14px;padding:14px;font-size:14px;color:var(--soft)}
+.copeers{list-style:none;margin:0;padding:0;background:var(--panel);border-radius:14px;overflow:hidden}
+.copeers li{border-bottom:1px solid var(--line)}
+.copeers li:last-child{border-bottom:0}
+.copeers button{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:11px 14px;text-align:left;font-size:13px}
+.copeers button.me{background:rgba(127,178,255,.10);cursor:default}
+.copeers .cpn{display:flex;align-items:baseline;gap:8px;min-width:0}
+.copeers .cpn b{font-size:14px;font-weight:600;flex:0 0 auto}
+.copeers .cpn small{font-size:12px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copeers .num{white-space:nowrap}
+.copeers .sbar{grid-column:1/-1;margin:0;height:4px}
+.coacts{padding:0;justify-content:flex-start}
+</style>
+<div class="xpane" id="xCoView" hidden></div>
+<div class="xpane" id="xSecView" hidden>
+<p class="lead" id="sSum"></p>
+<div class="xsort">
+  <span>섹터를 누르면 그 안의 종목을 볼 수 있습니다.</span>
+  <label for="sSort">정렬
+    <select id="sSort">
+      <option value="cap">시가총액 합 큰 순</option>
+      <option value="n">종목 많은 순</option>
+      <option value="median">가운데 값 큰 순</option>
+    </select>
+  </label>
+</div>
+<ul class="wlist" id="sList"></ul>
+<p class="foot" id="sFoot"></p>
+</div>
+</div>
+
+<!-- ───── 보고서 탭: 내 브리핑 요약(data/report.json)을 그대로 옮겨 보여 준다 ───── -->
+<!-- ───── 뉴스 탭 ───── -->
+<div class="view" id="view-news" hidden>
+<style>
+/* 뉴스: 기사 제목(원문)·한국어 한 줄·매체와 시각·관련 종목. 차트 탭의 "관련 뉴스" 칸도 같은 줄 모양을 쓴다 */
+.nchips{display:flex;flex-wrap:wrap;gap:8px}
+.nchips .tog{min-height:36px}
+.nchips .tog[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.nlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.nitem{background:var(--panel);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ntitle{font-size:14.5px;font-weight:600;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+a.ntitle{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+a.ntitle:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}
+.nko{margin:0;font-size:13.5px;color:var(--soft);overflow-wrap:anywhere}
+.nmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:12px;color:var(--muted)}
+.ntick{font-size:12px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--ink);min-height:30px}
+.ntick.off{color:var(--muted);padding:3px 8px;min-height:0}
+.nout{flex-basis:100%;font-size:11.5px}
+.cnews{display:flex;flex-direction:column;gap:8px}
+.cnews[hidden]{display:none}
+.cnews .nhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.cnews .nhead b{font-size:15px;font-weight:600}
+.cnews .nhead span{font-size:12px;color:var(--muted)}
+.cnews .wbtn{align-self:flex-start}
+/* 뉴스 탭 맨 위: 지금 새로 찾기 버튼과 5분 자동 스위치 (newslive.js) */
+.nlive{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.nliverow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.nauto{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--soft);min-height:40px}
+.nauto input{width:20px;height:20px;accent-color:var(--up);margin:0}
+</style>
+<div class="nlive" id="newsLive">
+<div class="nliverow"><button type="button" class="wbtn on" id="newsNow">지금 뉴스 새로 찾기</button><label class="nauto"><input type="checkbox" id="newsAuto"> 5분마다 자동</label></div>
+<p class="foot" id="newsLiveNote" aria-live="polite"></p>
+</div>
+<div id="newsBody" style="display:flex;flex-direction:column;gap:14px"></div>
+</div>
+
+<div class="view" id="view-lens" hidden>
+<style>
+.lhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.lhead b{font-size:16px;font-weight:600}
+.lcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.lcard h3{margin:0;font-size:15px;font-weight:600}
+.lcard h3[role=button]{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;-webkit-tap-highlight-color:transparent}
+.lcard h3[role=button]::after{content:"접기";font-size:12px;font-weight:400;color:var(--muted);flex:0 0 auto;border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.lcard.shut h3[role=button]::after{content:"펼치기"}
+.lcard.shut>:not(h3):not(.lsum){display:none}
+.lsum{display:none;margin:0;font-size:13px;color:var(--soft)}
+.lsum b{font-weight:600;color:var(--ink)}
+.lsum b.warn{color:var(--ma5)}
+.lcard.shut>.lsum{display:block}
+.lsub{margin:0;font-size:12px;color:var(--muted)}
+.lrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;border-top:1px dashed var(--line);padding-top:8px}
+.lrow .lk{font-size:13px;color:var(--soft);flex:0 0 auto}
+.lrow b{font-size:15px;font-weight:600}
+.lrow b.warn{color:var(--ma5)}
+.lrow b.down{color:var(--down)}
+.lrow i{font-style:normal;font-size:12px;color:var(--muted);flex-basis:100%}
+.ltags{margin:0;padding-left:18px;font-size:12.5px;color:var(--soft);display:flex;flex-direction:column;gap:4px}
+.lform{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lform label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--soft)}
+.lform input{min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:15px;min-width:0}
+.lout{display:flex;flex-direction:column;gap:8px}
+</style>
+<div id="lensBody" style="display:flex;flex-direction:column;gap:12px"></div>
+</div>
+
+<div class="view" id="view-calendar" hidden>
+<style>
+.nsum{margin:0;font-size:13px;color:var(--ink);overflow-wrap:anywhere;border-left:2px solid var(--line);padding-left:8px}
+.nkw{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.nkw input{flex:1 1 180px;min-width:0;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:14px}
+.nkw .tog{min-height:36px}
+.calday{display:flex;align-items:baseline;gap:10px;margin-top:6px}
+.calday b{font-size:15px;font-weight:600}
+.calday span{font-size:12px;color:var(--muted)}
+.callist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.calitem{background:var(--panel);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:4px;border-left:3px solid var(--line)}
+.calitem.cal-econ{border-left-color:var(--ma20)}
+.calitem.cal-fed{border-left-color:var(--ma5)}
+.calitem.cal-earn{border-left-color:var(--up)}
+.caltop{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:12px;color:var(--soft)}
+.caltag{font-weight:600;color:var(--ink)}
+.caltitle{font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
+.calnote{margin:0;font-size:12.5px;color:var(--soft)}
+.calstar{letter-spacing:1px;font-size:13px;color:var(--muted)}
+.calstar.s5,.calstar.s4{color:var(--ma5)}
+.calstar.s3{color:var(--ink)}
+.calwhy{margin:0;font-size:12px;color:var(--muted)}
+.calrules{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--soft);display:flex;flex-direction:column;gap:4px}
+</style>
+<p class="lead">앞으로 예정된 경제 지표 발표, 연준 회의, 실적 발표, 휴장일입니다. 시각은 한국시간으로 바꿔 적었습니다.</p>
+<div id="calBody" style="display:flex;flex-direction:column;gap:10px"></div>
+</div>
+
+<div class="view" id="view-report" hidden>
+<style>
+.rbanner{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.rbanner b{font-size:15px;font-weight:600}
+.rbanner span{font-size:12px;color:var(--soft);overflow-wrap:anywhere}
+.rh{margin:4px 0 -6px;font-size:15px;font-weight:600;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.rh small{font-size:12px;font-weight:400;color:var(--muted)}
+.rlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.rtheme,.rstock{background:var(--panel);border-radius:14px;overflow:hidden}
+.rtheme{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.rhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;text-align:left}
+.rhead b{font-size:15px;font-weight:600;overflow-wrap:anywhere;flex:1 1 0;min-width:0}
+.rstock .rhead{padding:12px 14px;width:100%}
+.rstock .rhead b{flex:0 0 auto;font-size:16px}
+.rstock .rhead small{font-size:13px;color:var(--soft);flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rgo i{font-style:normal;font-size:13px;color:var(--ma20);flex:0 0 auto}
+.rrank{flex:0 0 auto;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:var(--soft)}
+.rrole{order:3;flex:1 1 100%;font-size:12px;color:var(--soft);padding-left:32px}
+.rtags{display:flex;flex-wrap:wrap;gap:6px}
+.rtags span{font-size:12px;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.rtags b{color:var(--ink);font-weight:600}
+.rdetail{margin:0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+.rfacts{margin:0;border-top:1px solid var(--line)}
+.rfacts div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);font-size:13px}
+.rfacts div:last-child{border-bottom:0}
+.rfacts dt{color:var(--muted)}
+.rfacts dd{margin:0;overflow-wrap:anywhere}
+.rfacts dd b{font-size:15px;font-weight:600}
+.rwhen{font-size:12px;color:var(--soft)}
+</style>
+<div id="reportBody" style="display:flex;flex-direction:column;gap:16px"><div class="soon"><p>브리핑을 불러오는 중…</p></div></div>
+</div>
+
+<p class="foot">본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.</p>
+
+</div>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0E1A2E"><link rel="apple-touch-icon" href="icon-192.png"><script src="standalone.js"></script><script src="indicators.js"></script>
+<script src="timeframe.js"></script>
+<script src="app.js"></script>
+<script src="tabs.js"></script>
+<script src="compare.js"></script>
+<script src="monthly.js"></script>
+<script src="updown.js"></script>
+<script src="movesize.js"></script>
+<script src="earnmove.js"></script>
+<script src="krwview.js"></script>
+<script src="dcaview.js"></script>
+<script src="streak.js"></script>
+<script src="weekday.js"></script>
+<script src="gap.js"></script>
+<script src="mav.js"></script>
+<script src="volspike.js"></script>
+<script src="hilo.js"></script>
+<script src="holdview.js"></script>
+<script src="avgcalc.js"></script>
+<script src="earncmp.js"></script>
+<script src="krwcmp.js"></script>
+<script src="dcacmp.js"></script>
+<script src="stkcmp.js"></script>
+<script src="wkdcmp.js"></script>
+<script src="gapcmp.js"></script>
+<script src="mavcmp.js"></script>
+<script src="volcmp.js"></script>
+<script src="hilocmp.js"></script>
+<script src="holdcmp.js"></script>
+<script src="mixcmp.js"></script>
+<script src="watch.js"></script>
+<script src="explore.js"></script>
+<script src="sectors.js"></script>
+<script src="company.js"></script>
+<script src="report.js"></script>
+<script src="glance.js"></script>
+<script src="news.js"></script>
+<script src="newslive.js"></script>
+<script src="newsfeed.js"></script>
+<script src="live.js"></script>
+<script src="intraday.js"></script>
+<script src="pricelines.js"></script>
+<script src="overnight.js"></script>
+<script src="calendar.js"></script>
+<script src="lens.js"></script>
+<script src="watchlive.js"></script>
+<script src="watchnow.js"></script>
+<script src="wrange.js"></script>
+<script src="watchmove.js"></script>
+<script src="watchfold.js"></script>
+<script src="watchsum.js"></script>
+<script src="holdsum.js"></script>
+<script src="holdrisk.js"></script>
+<script src="holddiv.js"></script>
+<script src="holdtax.js"></script>
+<script src="holdmix.js"></script>
+<script src="mybackup.js"></script>
+<script src="status.js"></script>
+<script src="ui.js"></script>
+<script src="cmpjump.js"></script>
+<script src="watchjump.js"></script>
+<script src="cardfold.js"></script>
+<script>if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script></body>
+</html>
+
+</body></html>

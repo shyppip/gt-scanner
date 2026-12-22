@@ -1,0 +1,722 @@
+{
+"updated_at_kst": "2026-12-18 18:00",
+"note": "날짜는 미국 동부 기준. 실적 날짜는 회사가 확정하기 전의 예정일이 섞여 있어 바뀔 수 있다. 날짜가 아직 안 잡힌 회사(엔비디아·브로드컴·오라클 등)는 목록에 없다.",
+"items": [
+{
+"date": "2026-12-18",
+"time_et": null,
+"when": "pre",
+"kind": "earn",
+"sym": "CCL",
+"title": "카니발 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2026-12-23",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "GDP 3분기 확정치 (3차 발표)",
+"note": "국내총생산 성장률 · 출처: 미국 경제분석국(BEA) 발표 일정표",
+"src": "미국 경제분석국(BEA) 발표 일정"
+},
+{
+"date": "2026-12-23",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "개인소득·지출, PCE 물가 (11월분)",
+"note": "연준이 눈여겨보는 물가 지표 · 출처: 미국 경제분석국(BEA) 발표 일정표",
+"src": "미국 경제분석국(BEA) 발표 일정"
+},
+{
+"date": "2026-12-24",
+"time_et": "13:00",
+"when": "",
+"kind": "holiday",
+"title": "성탄 전날 — 미국 증시 조기 폐장",
+"note": "정규장이 미국 동부 오후 1시(위 한국시간)에 끝남. 휴장은 아님",
+"src": "뉴욕증권거래소 휴장일"
+},
+{
+"date": "2026-12-25",
+"time_et": null,
+"when": "",
+"kind": "holiday",
+"title": "성탄절 — 미국 증시 휴장",
+"src": "뉴욕증권거래소 휴장일"
+},
+{
+"date": "2027-01-01",
+"time_et": null,
+"when": "",
+"kind": "holiday",
+"title": "새해 첫날 — 미국 증시 휴장",
+"src": "뉴욕증권거래소 휴장일"
+},
+{
+"date": "2027-01-06",
+"time_et": null,
+"when": "post",
+"kind": "earn",
+"sym": "STZ",
+"title": "컨스털레이션 브랜즈 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-07",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "무역수지 (11월분)",
+"note": "상품·서비스 수출입 · 출처: 미국 경제분석국(BEA) 발표 일정표",
+"src": "미국 경제분석국(BEA) 발표 일정"
+},
+{
+"date": "2027-01-08",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "고용보고서 (12월분)",
+"note": "비농업 일자리 수·실업률",
+"src": "미국 노동통계국(BLS) 발표 일정"
+},
+{
+"date": "2027-01-12",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "DAL",
+"title": "델타항공 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-13",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "소비자물가지수 CPI (12월분)",
+"note": "물가 상승률",
+"src": "미국 노동통계국(BLS) 발표 일정"
+},
+{
+"date": "2027-01-14",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "생산자물가지수 PPI (12월분)",
+"note": "",
+"src": "미국 노동통계국(BLS) 발표 일정"
+},
+{
+"date": "2027-01-14",
+"time_et": null,
+"when": "pre",
+"kind": "earn",
+"sym": "C",
+"title": "씨티그룹 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-14",
+"time_et": null,
+"when": "pre",
+"kind": "earn",
+"sym": "JPM",
+"title": "JP모건 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-14",
+"time_et": null,
+"when": "pre",
+"kind": "earn",
+"sym": "WFC",
+"title": "웰스파고 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-15",
+"time_et": null,
+"when": "pre",
+"kind": "earn",
+"sym": "BAC",
+"title": "뱅크오브아메리카 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-18",
+"time_et": null,
+"when": "",
+"kind": "holiday",
+"title": "마틴 루터 킹 데이 — 미국 증시 휴장",
+"src": "뉴욕증권거래소 휴장일"
+},
+{
+"date": "2027-01-20",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "JNJ",
+"title": "존슨앤드존슨 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-21",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "BLK",
+"title": "블랙록 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-21",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "GS",
+"title": "골드만삭스 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-21",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "MS",
+"title": "모건스탠리 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-21",
+"time_et": null,
+"when": "post",
+"kind": "earn",
+"sym": "NFLX",
+"title": "넷플릭스 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-21",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "TSM",
+"title": "TSMC 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-26",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "BA",
+"title": "보잉 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-26",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "STX",
+"title": "시게이트 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-26",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "TXN",
+"title": "텍사스 인스트루먼트 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-26",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "UNH",
+"title": "유나이티드헬스 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-27",
+"time_et": "14:00",
+"when": "",
+"kind": "fed",
+"title": "연준 FOMC 금리 결정 (1/26~27 회의)",
+"note": "발표 30분 뒤 의장 기자회견",
+"src": "연준 2027년 회의 일정(2026-11-12 수정 발표, 잠정)"
+},
+{
+"date": "2027-01-27",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "ASML",
+"title": "ASML 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-27",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "IBM",
+"title": "IBM 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-27",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "LRCX",
+"title": "램리서치 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-27",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "META",
+"title": "메타 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-27",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "MSFT",
+"title": "마이크로소프트 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-27",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "SBUX",
+"title": "스타벅스 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-27",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "TSLA",
+"title": "테슬라 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-28",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "GE",
+"title": "GE 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-28",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "INTC",
+"title": "인텔 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-28",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "PG",
+"title": "P&G 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-28",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "GDP 4분기 속보치 (1차 발표)",
+"note": "국내총생산 성장률 · 출처: 미국 경제분석국(BEA) 발표 일정표",
+"src": "미국 경제분석국(BEA) 발표 일정"
+},
+{
+"date": "2027-01-28",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "개인소득·지출, PCE 물가 (12월분)",
+"note": "연준이 눈여겨보는 물가 지표 · 출처: 미국 경제분석국(BEA) 발표 일정표",
+"src": "미국 경제분석국(BEA) 발표 일정"
+},
+{
+"date": "2027-01-29",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "고용비용지수 (4분기)",
+"note": "",
+"src": "미국 노동통계국(BLS) 발표 일정"
+},
+{
+"date": "2027-01-29",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "CVX",
+"title": "셰브론 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-01-29",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "XOM",
+"title": "엑슨모빌 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-01",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "DIS",
+"title": "디즈니 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-01",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "PLTR",
+"title": "팔란티어 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-02",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "AMD",
+"title": "AMD 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-02",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "MRK",
+"title": "머크 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-02",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "PEP",
+"title": "펩시코 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-02",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "PFE",
+"title": "화이자 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-02",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "PYPL",
+"title": "페이팔 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-02",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "SMCI",
+"title": "슈퍼마이크로 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-03",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "ABBV",
+"title": "애브비 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-03",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "ARM",
+"title": "Arm 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-03",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "GOOGL",
+"title": "알파벳(구글) 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-03",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "LLY",
+"title": "일라이 릴리 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-03",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "QCOM",
+"title": "퀄컴 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-03",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "UBER",
+"title": "우버 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-04",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "AAPL",
+"title": "애플 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-04",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "AMZN",
+"title": "아마존 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-04",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "CAT",
+"title": "캐터필러 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-04",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "KLAC",
+"title": "KLA 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-04",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "MA",
+"title": "마스터카드 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-04",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "MSTR",
+"title": "스트래티지 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-04",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "SNDK",
+"title": "샌디스크 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-04",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "V",
+"title": "비자 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-04",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "WDC",
+"title": "웨스턴디지털 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-05",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "고용보고서 (1월분)",
+"note": "비농업 일자리 수·실업률",
+"src": "미국 노동통계국(BLS) 발표 일정"
+},
+{
+"date": "2027-02-09",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "KO",
+"title": "코카콜라 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-09",
+"time_et": null,
+"when": "",
+"kind": "earn",
+"sym": "NET",
+"title": "클라우드플레어 실적 발표",
+"src": "Alpha Vantage 실적 일정"
+},
+{
+"date": "2027-02-11",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "소비자물가지수 CPI (1월분)",
+"note": "물가 상승률",
+"src": "미국 노동통계국(BLS) 발표 일정"
+},
+{
+"date": "2027-02-12",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "생산자물가지수 PPI (1월분)",
+"note": "",
+"src": "미국 노동통계국(BLS) 발표 일정"
+},
+{
+"date": "2027-02-15",
+"time_et": null,
+"when": "",
+"kind": "holiday",
+"title": "대통령의 날 — 미국 증시 휴장",
+"src": "뉴욕증권거래소 휴장일"
+},
+{
+"date": "2027-03-10",
+"time_et": "08:30",
+"when": "",
+"kind": "econ",
+"title": "소비자물가지수 CPI (2월분)",
+"note": "물가 상승률",
+"src": "미국 노동통계국(BLS) 발표 일정"
+},
+{
+"date": "2027-03-17",
+"time_et": "14:00",
+"when": "",
+"kind": "fed",
+"title": "연준 FOMC 금리 결정 (3/16~17 회의)",
+"note": "발표 30분 뒤 의장 기자회견",
+"src": "연준 2027년 회의 일정(2026-11-12 수정 발표, 잠정)"
+},
+{
+"date": "2027-04-28",
+"time_et": "14:00",
+"when": "",
+"kind": "fed",
+"title": "연준 FOMC 금리 결정 (4/27~28 회의)",
+"note": "발표 30분 뒤 의장 기자회견",
+"src": "연준 2027년 회의 일정(2026-11-12 수정 발표, 잠정)"
+},
+{
+"date": "2027-06-09",
+"time_et": "14:00",
+"when": "",
+"kind": "fed",
+"title": "연준 FOMC 금리 결정 (6/8~9 회의)",
+"note": "발표 30분 뒤 의장 기자회견",
+"src": "연준 2027년 회의 일정(2026-11-12 수정 발표, 잠정)"
+},
+{
+"date": "2027-07-28",
+"time_et": "14:00",
+"when": "",
+"kind": "fed",
+"title": "연준 FOMC 금리 결정 (7/27~28 회의)",
+"note": "발표 30분 뒤 의장 기자회견",
+"src": "연준 2027년 회의 일정(2026-11-12 수정 발표, 잠정)"
+},
+{
+"date": "2027-09-15",
+"time_et": "14:00",
+"when": "",
+"kind": "fed",
+"title": "연준 FOMC 금리 결정 (9/14~15 회의)",
+"note": "발표 30분 뒤 의장 기자회견",
+"src": "연준 2027년 회의 일정(2026-11-12 수정 발표, 잠정)"
+},
+{
+"date": "2027-10-27",
+"time_et": null,
+"when": "",
+"kind": "fed",
+"title": "연준 FOMC 회의 (10/26~27)",
+"note": "통화정책 전략을 논의하는 회의로, 평소 같은 금리 결정 발표는 예정돼 있지 않음",
+"src": "연준 2027년 회의 일정(2026-11-12 수정 발표, 잠정)"
+},
+{
+"date": "2027-11-17",
+"time_et": "14:00",
+"when": "",
+"kind": "fed",
+"title": "연준 FOMC 금리 결정 (11/16~17 회의)",
+"note": "발표 30분 뒤 의장 기자회견",
+"src": "연준 2027년 회의 일정(2026-11-12 수정 발표, 잠정)"
+}
+]
+}

@@ -1,0 +1,63 @@
+// 보고서 탭: Google Drive 의 "미국 증시 테마 모멘텀 브리핑" 요약 파일을 옮겨 둔 data/report.json 을 그대로 보여 준다.
+// 여기서는 브리핑에 적힌 내용만 옮긴다. 새 점수·순위·해석을 만들지 않는다.
+// 브리핑에 적힌 종목 기준가는 briefBase(app.js)에 넣어 차트 탭이 "브리핑 기준가" 점선으로 그린다.
+const R = { data: null, state: "loading" };   // state: loading | ok | empty | failed
+
+// "regular_close 2026-12-16 16:00 ET (stockanalysis.com)" → "2026-12-16 16:00 ET 정규장 종가 (stockanalysis.com)"
+function baselineLabel(text) {
+  const t = String(text || "").trim();
+  if (t.indexOf("regular_close ") === 0) return t.slice(14).replace(/ \(/, " 정규장 종가 (");
+  return t.indexOf("close ") === 0 ? t.slice(6).replace(/ \(/, " 종가 (") : t;   // "close 2026-12-17 (GuruFocus …)" → "2026-12-17 종가 (GuruFocus …)"
+}
+
+async function loadReport() {
+  try {
+    const res = await fetch("data/report.json");
+    if (res.status === 404) { R.state = "empty"; }
+    else if (!res.ok) { R.state = "failed"; }
+    else {
+      const d = await res.json();
+      if (!d || !Array.isArray(d.themes) || !Array.isArray(d.stocks) || !(d.themes.length + d.stocks.length)) R.state = "empty";
+      else { R.data = d; R.state = "ok"; }
+    }
+  } catch (e) { R.state = "failed"; }
+  if (R.state === "ok") {
+    R.data.stocks.forEach(s => { if (s.ticker && typeof s.baseline_price === "number" && s.baseline_price > 0) briefBase[s.ticker] = { price: s.baseline_price, when: baselineLabel(s.baseline_time), date: R.data.date_kst }; });
+    if (state.sym) render();   // 차트 탭에 기준가 점선과 버튼을 반영
+  }
+  renderReport();
+}
+
+function renderReport() {
+  const box = $("reportBody");
+  if (R.state === "loading") { box.innerHTML = '<div class="soon"><p>브리핑을 불러오는 중…</p></div>'; return; }
+  if (R.state === "failed") { box.innerHTML = '<div class="soon"><span class="state">읽기 실패</span><p>브리핑 요약 파일을 읽지 못했습니다. 페이지를 다시 열어 주세요.</p></div>'; return; }
+  if (R.state === "empty") { box.innerHTML = '<div class="soon"><span class="state">내용 없음</span><p>옮겨 둔 브리핑 요약이 아직 없습니다. 매시간 자동 업데이트가 Google Drive 의 최신 요약을 가져옵니다.</p></div>'; return; }
+  const d = R.data;
+  const themes = d.themes.map(t => `<li class="rtheme">
+      <div class="rhead"><span class="rrank num">${esc(t.rank)}</span><b>${esc(t.name)}</b></div>
+      <div class="rtags"><span>브리핑 점수 <b class="num">${esc(t.score)}</b></span><span>브리핑 판정 <b>${esc(t.rating)}</b></span><span>${esc(t.group)}</span></div>
+      <p class="rdetail">${esc(t.detail)}</p></li>`).join("");
+  const stocks = d.stocks.map(s => {
+    const has = !!books[s.ticker], b = has ? books[s.ticker].rows : null, last = has ? b[b.length - 1] : null;
+    const head = `<span class="rrank num">${esc(s.rank)}</span><b>${esc(s.ticker)}</b><small>${esc(s.name)}</small><span class="rrole">${esc(s.role)}</span>`;
+    return `<li class="rstock">
+      ${has ? `<button type="button" class="rhead rgo" data-sym="${esc(s.ticker)}" aria-label="${esc(s.ticker)} 차트 열기">${head}<i aria-hidden="true">차트 ›</i></button>` : `<div class="rhead">${head}</div>`}
+      <dl class="rfacts">
+        <div><dt>테마</dt><dd>${esc(s.theme)}</dd></div>
+        <div><dt>브리핑 기준가</dt><dd><b class="num">${money(s.baseline_price)}</b> <span class="rwhen">${esc(baselineLabel(s.baseline_time))}</span></dd></div>
+        ${has ? `<div><dt>이 화면의 시세</dt><dd><b class="num">${money(last.c)}</b> <span class="rwhen">${last.d} 종가 (저장된 일별 시세)</span></dd></div>` : `<div><dt>이 화면의 시세</dt><dd class="rwhen">이 종목의 시세는 아직 저장되어 있지 않습니다</dd></div>`}
+        <div><dt>핵심 촉매</dt><dd>${esc(s.catalyst)}</dd></div>
+        <div><dt>다음 일정</dt><dd>${esc(s.next_event)}</dd></div>
+      </dl></li>`; }).join("");
+  box.innerHTML = `<div class="rbanner"><b>내 브리핑 요약(${esc(d.date_kst)}) 그대로 옮긴 것</b>
+      <span>출처: 내 Google Drive 의 「${esc(d.title)}」 요약 파일 ${esc(d.source_file)} · 가져온 시각 ${esc(d.fetched_at_kst)} KST</span></div>
+    <h2 class="rh">테마 순위 <small>브리핑에 적힌 순서와 점수</small></h2><ol class="rlist">${themes}</ol>
+    <h2 class="rh">종목 후보 <small>브리핑에 적힌 순서</small></h2><ol class="rlist">${stocks}</ol>
+    <p class="foot">순위·점수·판정·촉매·일정은 모두 내 브리핑에 적힌 내용을 옮긴 것이며, 이 화면이 새로 계산하거나 보탠 것이 없습니다. "이 화면의 시세"만 저장된 일별 시세에서 가져온 값이고 브리핑 기준가와 기준일이 다를 수 있습니다. 브리핑의 무효화 조건·거시 지표·ETF 표는 옮기지 않았으니 원문에서 확인하세요.</p>`;
+}
+
+$("reportBody").addEventListener("click", e => { const go = e.target.closest(".rgo"); if (go) openChart(go.dataset.sym); });
+onShow.report = renderReport;
+document.addEventListener("books-ready", () => { loadReport(); });
+document.addEventListener("books-failed", () => { loadReport(); });

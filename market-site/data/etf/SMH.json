@@ -1,0 +1,132 @@
+{
+ "source": "Bigdata.com ETF 요약(원자료 FMP)",
+ "fetched_utc": "2026-12-19 15:51",
+ "collected_at_kst": "2026-12-20 00:51",
+ "asof_note": "구성 비중의 기준일은 출처에 따로 적혀 있지 않음(받은 시각만 표시)",
+ "nav_note": "NAV 기준일은 출처에 날짜 없이 실림(하루 이상 앞설 수 있음)",
+ "leverage": 1,
+ "kind": "index",
+ "sym": "SMH",
+ "name": "VanEck Semiconductor ETF",
+ "target": "MVIS US Listed Semiconductor 25 지수",
+ "target_note": "미국 상장 반도체 회사 주식을 직접 담는다(해외 회사는 미국 상장 주식예탁증서 ADR, 출처의 펀드 설명)",
+ "provider": "VanEck",
+ "inception": "2011-12-20",
+ "exchange": "NASDAQ",
+ "aum": 61950000000.0,
+ "nav": 470.06,
+ "expense_ratio": 0.35,
+ "holdings_count": 27,
+ "top": [
+  {
+   "rank": 1,
+   "name": "Nvidia Corp",
+   "mv": 9370000000.0,
+   "w": 15.18
+  },
+  {
+   "rank": 2,
+   "name": "Taiwan Semiconductor Manufacturing Co L",
+   "mv": 5800000000.0,
+   "w": 9.4
+  },
+  {
+   "rank": 3,
+   "name": "Broadcom Inc",
+   "mv": 4620000000.0,
+   "w": 7.49
+  },
+  {
+   "rank": 4,
+   "name": "Texas Instruments Inc",
+   "mv": 3800000000.0,
+   "w": 6.16
+  },
+  {
+   "rank": 5,
+   "name": "Advanced Micro Devices Inc",
+   "mv": 3700000000.0,
+   "w": 6.0
+  },
+  {
+   "rank": 6,
+   "name": "Micron Technology Inc",
+   "mv": 3180000000.0,
+   "w": 5.16
+  },
+  {
+   "rank": 7,
+   "name": "Analog Devices Inc",
+   "mv": 2970000000.0,
+   "w": 4.82
+  },
+  {
+   "rank": 8,
+   "name": "Kla Corp",
+   "mv": 2830000000.0,
+   "w": 4.58
+  },
+  {
+   "rank": 9,
+   "name": "Asml Holding Nv",
+   "mv": 2760000000.0,
+   "w": 4.48
+  },
+  {
+   "rank": 10,
+   "name": "Qualcomm Inc",
+   "mv": 2730000000.0,
+   "w": 4.42
+  }
+ ],
+ "top10_weight_src": 67.7,
+ "sectors": [
+  {
+   "name": "Technology",
+   "w": 99.99
+  }
+ ],
+ "countries": [
+  {
+   "name": "United States",
+   "w": 80.43
+  },
+  {
+   "name": "Taiwan",
+   "w": 9.56
+  },
+  {
+   "name": "Netherlands",
+   "w": 4.62
+  },
+  {
+   "name": "South Korea",
+   "w": 4.38
+  },
+  {
+   "name": "Singapore",
+   "w": 1.01
+  }
+ ],
+ "dividends": [
+  {
+   "ex": "2026-12-21",
+   "amt": 1.2419,
+   "pay": "2026-12-23",
+   "freq": "Annual"
+  },
+  {
+   "ex": "2025-12-22",
+   "amt": 1.1047,
+   "pay": "2025-12-26",
+   "freq": "Annual"
+  },
+  {
+   "ex": "2024-12-23",
+   "amt": 1.0713,
+   "pay": "2024-12-24",
+   "freq": "Annual"
+  }
+ ],
+ "checks": []
+}

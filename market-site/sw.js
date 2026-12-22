@@ -1,0 +1,9 @@
+const V="v-691d7896c8", SHELL=["./", "app.js", "avgcalc.js", "calendar.js", "cardfold.js", "cmpjump.js", "company.js", "compare.js", "dcacmp.js", "dcaview.js", "earncmp.js", "earnmove.js", "explore.js", "gap.js", "gapcmp.js", "glance.js", "hilo.js", "hilocmp.js", "holdcmp.js", "holddiv.js", "holdmix.js", "holdrisk.js", "holdsum.js", "holdtax.js", "holdview.js", "icon-192.png", "icon-512.png", "index.html", "indicators.js", "intraday.js", "krwcmp.js", "krwview.js", "lens.js", "lens2.js", "live.js", "manifest.webmanifest", "mav.js", "mavcmp.js", "mixcmp.js", "monthly.js", "movesize.js", "mybackup.js", "news.js", "newsfeed.js", "newslive.js", "odds.js", "overnight.js", "pricebasis.js", "pricelines.js", "report.js", "sectors.js", "standalone.js", "status.js", "stkcmp.js", "streak.js", "tabs.js", "timeframe.js", "ui.js", "updown.js", "volcmp.js", "volspike.js", "watch.js", "watchfold.js", "watchjump.js", "watchlive.js", "watchmove.js", "watchnow.js", "watchsum.js", "weekday.js", "wkdcmp.js", "wrange.js"];
+self.addEventListener("install",e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()));});
+self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener("fetch",e=>{const r=e.request,u=new URL(r.url);
+  if(r.method!=="GET"||u.origin!==location.origin)return;
+  const p=u.pathname;
+  if(p.includes("/data/")){e.respondWith(fetch(r).then(res=>{if(res.ok){const c=res.clone();caches.open(V).then(x=>x.put(r,c));}return res;}).catch(()=>caches.match(r,{ignoreSearch:true})));return;}
+  e.respondWith(caches.match(r,{ignoreSearch:true}).then(hit=>hit||fetch(r).then(res=>{if(res.ok){const c=res.clone();caches.open(V).then(x=>x.put(r,c));}return res;})));
+});

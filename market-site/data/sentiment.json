@@ -1,0 +1,639 @@
+{
+ "source": "Bigdata.com 감성 보고서(RavenPack, 최근 90일 뉴스) — https://bigdata.com",
+ "collected_at_kst": "2026-12-19 02:00",
+ "note": "cur=최근 하루이틀 분위기(-1~+1), base=최근 1주, mom=cur-base, att_z1m=보도량이 지난 1개월 평소 대비 얼마나 이례적인지(z, 2 넘으면 이례적). summary_ko 는 보고서 요약을 Claude 가 한국어로 줄여 쓴 것.",
+ "tickers": {
+  "ORCL": {
+   "id": "D6489C",
+   "name": "Oracle Corp.",
+   "updated_utc": "December 18, 2026 04:59 PM UTC",
+   "cur": -0.08,
+   "base": -0.21,
+   "mom": 0.13,
+   "att_mom": -3.1,
+   "att_z1m": 0.46,
+   "att_z1q": 1.23,
+   "n_docs": 42,
+   "news": [
+    {
+     "date": "Dec 17",
+     "src": "Zhitongcaijing",
+     "title": "US Stock Movement | Oracle (ORCL.US) rises over 5%…",
+     "sent": 0.78,
+     "contrib": 0.45,
+     "url": "https://www.zhitongcaijing.com/content/detail/1539578.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "MSN (International)",
+     "title": "Tech layoffs 2026: Oracle, Amazon, Meta and…",
+     "sent": -0.75,
+     "contrib": -0.45,
+     "url": "https://www.msn.com/en-in/money/general/tech-layoffs-2026-oracle-amazon-meta-and-microsoft-cut-thousands-of-jobs-as-ai-reshapes-the-industry/ar-AA2jQWdd?ocid=finance-verthp-feeds"
+    },
+    {
+     "date": "Dec 18",
+     "src": "TechJuice",
+     "title": "National CERT Warns of Critical Oracle Database…",
+     "sent": -0.77,
+     "contrib": -0.44,
+     "url": "https://www.techjuice.pk/national-cert-warns-of-critical-oracle-database-vulnerability-urges-immediate-patching/"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "Oracle Has Disappointed for a Year: Why DBS Still…",
+     "sent": -0.71,
+     "contrib": -0.43,
+     "url": "https://finance.yahoo.com/markets/stocks/articles/oracle-disappointed-why-dbs-still-111811619.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Tikr",
+     "title": "Oracle Has Disappointed for a Year: Why DBS Still…",
+     "sent": -0.71,
+     "contrib": -0.43,
+     "url": "https://www.tikr.com/blog/oracle-has-disappointed-for-a-year-why-dbs-still-sees-50-upside-after-a-target-cut?tlnk=rs-261218-33q99h37"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Cybersecurity-Now.co.uk",
+     "title": "Oracle patches a 9.8 severity authentication hole…",
+     "sent": -0.79,
+     "contrib": -0.42,
+     "url": "https://www.cybersecurity-now.co.uk/article/351914/oracle-patches-a-9.8-severity-authentication-hole-in-oracle-database-server"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "Oracle Will Refund $13.3 Billion in Customer…",
+     "sent": -0.66,
+     "contrib": -0.4,
+     "url": "https://finance.yahoo.com/technology/ai/articles/oracle-refund-13-3-billion-145727929.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "Oracle, Micron Results Boost AI Sentiment - Nvidia…",
+     "sent": 0.75,
+     "contrib": 0.4,
+     "url": "https://finance.yahoo.com/technology/articles/oracle-micron-results-boost-ai-090653101.html"
+    }
+   ],
+   "summary_ko": "2분기 실적 호조와 한 주 23% 반등으로 분위기가 부정에서 중립 쪽으로 올라왔어요. 다만 현금흐름 적자와 수출 규제에 따른 계약 취소·선수금 환불 보도가 함께 있어요."
+  },
+  "NET": {
+   "id": "E2866E",
+   "name": "Cloudflare Inc.",
+   "updated_utc": "December 18, 2026 04:59 PM UTC",
+   "cur": 0.23,
+   "base": -0.02,
+   "mom": 0.25,
+   "att_mom": -16.86,
+   "att_z1m": -0.08,
+   "att_z1q": 0.74,
+   "n_docs": 44,
+   "news": [
+    {
+     "date": "Dec 18",
+     "src": "SAMENA Telecommunications Council",
+     "title": "Cloudflare and Nebius partner to simplify, secure…",
+     "sent": 0.58,
+     "contrib": 0.6,
+     "url": "https://www.samenacouncil.org/samena_daily_news.php?news=113816"
+    },
+    {
+     "date": "Dec 18",
+     "src": "TradingKey.com",
+     "title": "Cloudflare Inc Stock (NET) Moved Up by 4.27% on Dec…",
+     "sent": 0.58,
+     "contrib": 0.6,
+     "url": "https://www.tradingkey.com/news/market-movers/262354695-market-movers-net-20261218"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Intelligent Tech Channels",
+     "title": "Cloudflare and Nebius partner to simplify and…",
+     "sent": 0.61,
+     "contrib": 0.56,
+     "url": "https://www.intelligenttechchannels.com/2026/12/18/cloudflare-and-nebius-partner-to-simplify-and-secure-enterprise-ai-deployments/"
+    },
+    {
+     "date": "Dec 17",
+     "src": "Benzinga",
+     "title": "What's Going On With Cloudflare Stock Thursday?",
+     "sent": 0.66,
+     "contrib": 0.53,
+     "url": "https://www.benzinga.com/node/64240387?utm_campaign=partner_feed&utm_medium=feed&utm_source=ravenpack"
+    },
+    {
+     "date": "Dec 18",
+     "src": "The Fly",
+     "title": "Cloudflare reinstated with a Buy at BofA",
+     "sent": 0.67,
+     "contrib": 0.44,
+     "url": ""
+    },
+    {
+     "date": "Dec 17",
+     "src": "Nasdaq",
+     "title": "Cloudflare CEO Thomas Seifert Just Delivered Great…",
+     "sent": 0.8,
+     "contrib": 0.39,
+     "url": "https://www.nasdaq.com/articles/cloudflare-ceo-thomas-seifert-just-delivered-great-news-intel-amd-and-arm"
+    },
+    {
+     "date": "Dec 17",
+     "src": "AOL.com",
+     "title": "Cloudflare CEO Thomas Seifert Just Delivered Great…",
+     "sent": 0.79,
+     "contrib": 0.39,
+     "url": "https://www.aol.com/articles/cloudflare-ceo-thomas-seifert-just-224401000.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Blue Tech Wave",
+     "title": "DNSSEC Has Algorithm 18. Cloudflare Still Isn't…",
+     "sent": -0.45,
+     "contrib": -0.37,
+     "url": "https://btw.media/en/governance/rir-watchdog/ripe-ncc/story/dnssec-hasnt-started-post-quantum-cloudflare-tests-algorithm-18-anyway"
+    }
+   ],
+   "summary_ko": "7년짜리 대형 AI 인프라 계약과 목표가 상향이 이어지며 분위기가 중립에서 긍정으로 바뀌었어요. 보도량 자체는 늘지 않아 몇 건의 큰 소식이 이끄는 모습이에요."
+  },
+  "LEN": {
+   "id": "91C82E",
+   "name": "Lennar Corp.",
+   "updated_utc": "December 18, 2026 04:59 PM UTC",
+   "cur": -0.61,
+   "base": -0.61,
+   "mom": 0,
+   "att_mom": 34.05,
+   "att_z1m": 1.31,
+   "att_z1q": 2.37,
+   "n_docs": 41,
+   "news": [
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "LEN Stock On Track For Biggest Weekly Loss In 4…",
+     "sent": -0.82,
+     "contrib": -0.84,
+     "url": "https://finance.yahoo.com/markets/stocks/articles/len-stock-track-biggest-weekly-134949365.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Nasdaq",
+     "title": "LEN's Q4 Earnings Call Highlights Demand & Margin…",
+     "sent": -0.71,
+     "contrib": -0.75,
+     "url": "https://www.nasdaq.com/articles/lens-q4-earnings-call-highlights-demand-margin-pressure"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Nasdaq",
+     "title": "Lennar Stock Looks Cheap, But Is It Worth the Wait?",
+     "sent": -0.78,
+     "contrib": -0.51,
+     "url": "https://www.nasdaq.com/articles/lennar-stock-looks-cheap-it-worth-wait"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Observer-Reporter",
+     "title": "LEN Shareholder Alert: Lennar Corporation…",
+     "sent": -0.8,
+     "contrib": -0.51,
+     "url": "https://stocks.observer-reporter.com/observerreporter/article/accwirecq-2026-12-18-len-shareholder-alert-lennar-corporation-securities-class-action-lawsuit-investors-with-losses-may-contact-levi-and-korsinsky"
+    },
+    {
+     "date": "Dec 18",
+     "src": "The Fly",
+     "title": "Lennar price target lowered to $48 from $58 at BofA",
+     "sent": -0.82,
+     "contrib": -0.5,
+     "url": ""
+    },
+    {
+     "date": "Dec 18",
+     "src": "The Registry",
+     "title": "Lennar's Land-Light Model Meets Its Stress Test as…",
+     "sent": -0.77,
+     "contrib": -0.49,
+     "url": "https://news.theregistrysf.com/lennars-land-light-model-meets-its-stress-test-as-163mm-in-impairments-hit-q4-results/"
+    },
+    {
+     "date": "Dec 18",
+     "src": "The Fly",
+     "title": "Lennar price target lowered to $60 from $75 at…",
+     "sent": -0.79,
+     "contrib": -0.49,
+     "url": ""
+    },
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "Lennar Stock Looks Cheap, But Is It Worth the Wait?",
+     "sent": -0.74,
+     "contrib": -0.48,
+     "url": "https://finance.yahoo.com/real-estate/articles/lennar-stock-looks-cheap-worth-160500376.html"
+    }
+   ],
+   "summary_ko": "4분기 실적 미달과 약한 다음 분기 전망 뒤로 목표가 하향 보도가 이어져 분위기가 크게 부정이에요. 보도량도 평소보다 많아요."
+  },
+  "TSLA": {
+   "id": "DD3BB1",
+   "name": "Tesla Inc.",
+   "updated_utc": "December 18, 2026 04:59 PM UTC",
+   "cur": -0.45,
+   "base": -0.4,
+   "mom": -0.05,
+   "att_mom": -8.95,
+   "att_z1m": -0.25,
+   "att_z1q": 0.2,
+   "n_docs": 46,
+   "news": [
+    {
+     "date": "Dec 18",
+     "src": "PubT",
+     "title": "Leverage Shares plc - Tesla SpaceX Merger Called…",
+     "sent": -0.67,
+     "contrib": -0.91,
+     "url": "https://leverageshares.com/en/insights/tesla-spacex-merger-called-off-what-happened-and-whats-next/"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Finbold",
+     "title": "Wall Street sets Tesla stock price target for 2027",
+     "sent": 0.8,
+     "contrib": 0.55,
+     "url": "https://finbold.com/wall-street-sets-tesla-stock-price-target-for-2027/"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Benzinga",
+     "title": "Tesla shares are trading higher after Seaport…",
+     "sent": 0.72,
+     "contrib": 0.5,
+     "url": "https://www.benzinga.com/node/64300404?utm_campaign=partner_feed&utm_medium=feed&utm_source=ravenpack"
+    },
+    {
+     "date": "Dec 18",
+     "src": "TradingKey.com",
+     "title": "Tesla Inc Stock (TSLA) Moved Up by 4.23% on Dec 18:…",
+     "sent": 0.73,
+     "contrib": 0.48,
+     "url": "https://www.tradingkey.com/news/market-movers/262354697-market-movers-tsla-20261218"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "Another Threat to Its Future, Tesla Robotaxi Crash",
+     "sent": -0.74,
+     "contrib": -0.47,
+     "url": "https://finance.yahoo.com/technology/ai/articles/another-threat-future-tesla-robotaxi-153837571.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "The Fly",
+     "title": "Tesla price target raised to $483 from $475 at…",
+     "sent": 0.69,
+     "contrib": 0.46,
+     "url": ""
+    },
+    {
+     "date": "Dec 18",
+     "src": "Newser",
+     "title": "Tesla Cybercab Makes 'Evasive' Move, Crashes Into…",
+     "sent": -0.7,
+     "contrib": -0.45,
+     "url": "https://www.newser.com/story/401889/tesla-cybercab-makes-evasive-move-crashes-into-barrier.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "AOL.com",
+     "title": "Florida Cyclist Blocks Driverless Tesla With His…",
+     "sent": -0.69,
+     "contrib": -0.43,
+     "url": "https://www.aol.com/articles/florida-cyclist-blocks-driverless-tesla-151952000.html"
+    }
+   ],
+   "summary_ko": "로보택시 사고 보도가 이어지며 분위기가 부정 쪽이에요. 증권사 목표가 상향과 12/18 주가 상승 보도가 일부를 상쇄하고 있어요."
+  },
+  "NVDA": {
+   "id": "E09E2B",
+   "name": "NVIDIA Corp.",
+   "updated_utc": "December 18, 2026 04:59 PM UTC",
+   "cur": -0.4,
+   "base": -0.43,
+   "mom": 0.03,
+   "att_mom": 9.19,
+   "att_z1m": -0.08,
+   "att_z1q": 0.86,
+   "n_docs": 41,
+   "news": [
+    {
+     "date": "Dec 18",
+     "src": "KEYT3",
+     "title": "The rise of Megaspeed, secret deals, and questions…",
+     "sent": -0.85,
+     "contrib": -0.58,
+     "url": "https://keyt.com/latino/cnn-spanish/2026/12/18/el-ascenso-de-megaspeed-los-negocios-secretos-y-las-interrogantes-sobre-nvidia-lo-que-revelan-los-documentos/"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Clubic",
+     "title": "NVIDIA: hundreds of AI chips stolen in Taiwan,…",
+     "sent": -0.84,
+     "contrib": -0.56,
+     "url": "https://www.clubic.com/actualite-645097-nvidia-une-centaines-de-puces-ia-volees-a-taiwan-les-autorites-en-alerte.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Livedoor",
+     "title": "Nvidia semiconductor chips stolen from Taiwanese…",
+     "sent": -0.82,
+     "contrib": -0.54,
+     "url": "https://news.livedoor.com/article/detail/33098082/"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Sina Finance (财经_手机新浪网)",
+     "title": "Documents show: NVIDIA is asking AI cloud service…",
+     "sent": -0.8,
+     "contrib": -0.53,
+     "url": "https://finance.sina.com.cn/stock/usstock/c/2026-12-18/doc-inkeqqiz1155308.shtml"
+    },
+    {
+     "date": "Dec 18",
+     "src": "News Channel 21",
+     "title": "The rise of Megaspeed, secret deals, and questions…",
+     "sent": -0.77,
+     "contrib": -0.53,
+     "url": "https://ktvz.com/cnn-spanish/2026/12/18/el-ascenso-de-megaspeed-los-negocios-secretos-y-las-interrogantes-sobre-nvidia-lo-que-revelan-los-documentos/"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Zhitongcaijing",
+     "title": "From AI Mania to a Crisis of Confidence, Five…",
+     "sent": -0.78,
+     "contrib": -0.51,
+     "url": "https://www.zhitongcaijing.com/content/detail/1540230.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "KCRA.com",
+     "title": "Here's what to expect ahead of Commerce Secretary's…",
+     "sent": -0.72,
+     "contrib": -0.5,
+     "url": "http://www.kcra.com/article/commerce-secretary-public-hearing-nvidia-scandal/74729754"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Epoch Times",
+     "title": "US Will Not Sell to China AI Chips More Advanced…",
+     "sent": -0.69,
+     "contrib": -0.46,
+     "url": "https://www.theepochtimes.com/us/us-will-not-sell-to-china-ai-chips-more-advanced-than-nvidias-h200-bessent-says-6138656"
+    }
+   ],
+   "summary_ko": "수출 통제·고객 확인(KYC) 의무·대만 칩 도난 등 규제·보안 관련 보도가 분위기를 끌어내리고 있어요. 12/17 주가 반등 보도도 함께 있어 방향 신호는 약해요."
+  },
+  "AVGO": {
+   "id": "09DE1F",
+   "name": "Broadcom Inc.",
+   "updated_utc": "December 18, 2026 04:59 PM UTC",
+   "cur": 0.04,
+   "base": -0.02,
+   "mom": 0.06,
+   "att_mom": -9.43,
+   "att_z1m": -0.14,
+   "att_z1q": 0.65,
+   "n_docs": 34,
+   "news": [
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "Prediction: Broadcom Will Become a $5 Trillion…",
+     "sent": 0.75,
+     "contrib": 0.7,
+     "url": "https://finance.yahoo.com/technology/ai/articles/prediction-broadcom-become-5-trillion-132002159.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Securities Times",
+     "title": "Broadcom's revenue growth rate has once again…",
+     "sent": 0.7,
+     "contrib": 0.67,
+     "url": "https://www.stcn.com/article/detail/4387956.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Eastmoney (东方财富网)",
+     "title": "Broadcom's revenue growth rate has once again…",
+     "sent": 0.69,
+     "contrib": 0.67,
+     "url": "https://finance.eastmoney.com/a/202612183959398088.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Flush Financial Services Network",
+     "title": "Broadcom's revenue growth rate overtakes NVIDIA for…",
+     "sent": 0.65,
+     "contrib": 0.61,
+     "url": "http://news.10jqka.com.cn/20261218/c683058108.shtml"
+    },
+    {
+     "date": "Dec 18",
+     "src": "News Break",
+     "title": "Why Is Broadcom Stock Trading Lower Friday?",
+     "sent": -0.83,
+     "contrib": -0.52,
+     "url": "https://www.newsbreak.com/benzinga-520061/5077888837885-why-is-broadcom-stock-trading-lower-friday"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Nasdaq",
+     "title": "Prediction: Broadcom Will Become a $5 Trillion…",
+     "sent": 0.78,
+     "contrib": 0.5,
+     "url": "https://www.nasdaq.com/articles/prediction-broadcom-will-become-5-trillion-company-2029-heres-math"
+    },
+    {
+     "date": "Dec 18",
+     "src": "MSN (International)",
+     "title": "Broadcom CEO Hock Tan just delivered terrible news…",
+     "sent": -0.88,
+     "contrib": -0.48,
+     "url": "https://www.msn.com/en-us/money/general/broadcom-ceo-hock-tan-just-delivered-terrible-news-for-nvidia-stock-investors/ar-AA2jQEiC?ocid=finance-verthp-feeds"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "Nvidia vs. Broadcom vs. Micron: Which Is the Best…",
+     "sent": -0.8,
+     "contrib": -0.45,
+     "url": "https://finance.yahoo.com/technology/articles/nvidia-vs-broadcom-vs-micron-114002617.html"
+    }
+   ],
+   "summary_ko": "맞춤형 AI 칩 매출 급증 보도와 고객 쏠림 우려·주가 하락 보도가 엇갈려 중립 수준이에요."
+  },
+  "MU": {
+   "id": "49BBBC",
+   "name": "Micron Technology Inc.",
+   "updated_utc": "December 18, 2026 04:59 PM UTC",
+   "cur": -0.03,
+   "base": -0.12,
+   "mom": 0.09,
+   "att_mom": 84.28,
+   "att_z1m": 3.39,
+   "att_z1q": 5.31,
+   "n_docs": 48,
+   "news": [
+    {
+     "date": "Dec 18",
+     "src": "Blocks & Files",
+     "title": "FLASH Tight DRAM and NAND supply powers strong…",
+     "sent": 0.86,
+     "contrib": 0.58,
+     "url": "https://www.blocksandfiles.com/flash/2026/12/18/tight-dram-and-nand-supply-powers-strong-micron-q1/5317680"
+    },
+    {
+     "date": "Dec 18",
+     "src": "IEN",
+     "title": "Micron's $1B Virginia Facility Expansion Will Meet…",
+     "sent": 0.82,
+     "contrib": 0.56,
+     "url": "https://www.ien.com/operations/news/22980355/microns-1b-virginia-facility-expansion-will-meet-apple-memory-demand"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Tikr",
+     "title": "Micron Buybacks? \"I Want to See Well Over 50…",
+     "sent": 0.79,
+     "contrib": 0.55,
+     "url": "https://www.tikr.com/blog/micron-buybacks-i-want-to-see-well-over-50-billion-buyback-its-free-cash-flow-should-cover-it?tlnk=rs-261218-658rj7qv"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "SanDisk slides as Micron flags weakness in NAND…",
+     "sent": -0.75,
+     "contrib": -0.52,
+     "url": "https://finance.yahoo.com/markets/stocks/articles/sandisk-slides-micron-flags-weakness-160200857.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "Micron, Samsung make multibillion-dollar US…",
+     "sent": 0.74,
+     "contrib": 0.51,
+     "url": "https://finance.yahoo.com/technology/articles/micron-samsung-multibillion-dollar-us-164813270.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Yahoo! Finance",
+     "title": "SanDisk Plunges 10% After Micron Says Export Curbs…",
+     "sent": -0.73,
+     "contrib": -0.5,
+     "url": "https://finance.yahoo.com/markets/stocks/articles/sandisk-plunges-10-micron-says-154315868.html"
+    },
+    {
+     "date": "Dec 18",
+     "src": "The Mecklenburg Times",
+     "title": "Micron slides as consumer market weakness, looming…",
+     "sent": -0.72,
+     "contrib": -0.5,
+     "url": "https://mecktimes.com/news/2026/12/18/micron-slides-as-consumer-market-weakness-looming-data-center-regulations-cloud-outlook/"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Liberty Times Net",
+     "title": "Opening plunge of 10%! Micron warns of cooling…",
+     "sent": -0.74,
+     "contrib": -0.49,
+     "url": "https://ec.ltn.com.tw/article/breakingnews/5677436"
+    }
+   ],
+   "summary_ko": "사상 최대 실적에도 메모리 호황이 이어질지 의심하는 보도가 많아요. 분위기는 중립이지만 보도량이 평소보다 매우 많아요."
+  },
+  "CRWD": {
+   "id": "36ECA4",
+   "name": "CrowdStrike Holdings Inc.",
+   "updated_utc": "December 18, 2026 04:59 PM UTC",
+   "cur": 0.07,
+   "base": -0.03,
+   "mom": 0.11,
+   "att_mom": -12.44,
+   "att_z1m": -0.57,
+   "att_z1q": 0.28,
+   "n_docs": 44,
+   "news": [
+    {
+     "date": "Dec 18",
+     "src": "News Break",
+     "title": "CrowdStrike Shares Rise as Investors Rotate Out of…",
+     "sent": -0.66,
+     "contrib": -0.72,
+     "url": "https://www.newsbreak.com/benzinga-520061/5078275567430-crowdstrike-shares-rise-as-investors-rotate-out-of-ai-hardware-cyber-breaches-mount"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Cyber Magazine",
+     "title": "ARTEX AI: CrowdStrike Research Reveals Hacking at…",
+     "sent": -0.75,
+     "contrib": -0.71,
+     "url": "https://cybermagazine.com/hacking-malware/artex-ai-crowdstrike-research-reveals-hacking-at-scale"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Today's Headlines (今日头条)",
+     "title": "AI triggers a cybersecurity \"Golden Age\"! Bank of…",
+     "sent": 0.61,
+     "contrib": 0.63,
+     "url": "https://www.toutiao.com/article/7720680858981564962/"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Benzinga",
+     "title": "CrowdStrike Shares Rise as Investors Rotate Out of…",
+     "sent": -0.76,
+     "contrib": -0.47,
+     "url": "https://www.benzinga.com/node/64299934?utm_campaign=partner_feed&utm_medium=feed&utm_source=ravenpack"
+    },
+    {
+     "date": "Dec 18",
+     "src": "Seeking Alpha",
+     "title": "CrowdStrike climbs 7% as Wells Fargo and Wedbush…",
+     "sent": 0.68,
+     "contrib": 0.46,
+     "url": "https://seekingalpha.com/news/4684487-crowdstrike-climbs-7-percent-as-wells-fargo-and-wedbush-name-it-a-top-pick"
+    },
+    {
+     "date": "Dec 18",
+     "src": "TradingKey.com",
+     "title": "CrowdStrike Holdings Inc Stock (CRWD) Opened Up by…",
+     "sent": 0.72,
+     "contrib": 0.44,
+     "url": "https://www.tradingkey.com/news/market-movers/262354605-market-movers-crwd-20261218"
+    },
+    {
+     "date": "Dec 18",
+     "src": "The Fly",
+     "title": "CrowdStrike reinstated with a Buy at BofA",
+     "sent": 0.66,
+     "contrib": 0.44,
+     "url": ""
+    },
+    {
+     "date": "Dec 18",
+     "src": "The Fly",
+     "title": "CrowdStrike price target raised to $280 from $265…",
+     "sent": 0.72,
+     "contrib": 0.42,
+     "url": ""
+    }
+   ],
+   "summary_ko": "여러 증권사의 목표가 상향·매수 의견과 12/18 주가 상승 보도가 많아요. 업계 해킹 사고 보도가 섞여 분위기는 아직 중립 수준이에요."
+  }
+ }
+}

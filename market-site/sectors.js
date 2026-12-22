@@ -1,0 +1,323 @@
+// 시장 탐색 탭의 "섹터 비교": 수집된 종목을 섹터별로 묶어 종목 수와 시가총액 합을 견준다.
+// 저장된 목록(data/universe.json)의 값만 쓴다. 크기 비교일 뿐 유망도나 추천 순위가 아니다.
+// 주식 종류가 둘인 회사(GOOGL·GOOG 처럼 회사명이 같은 티커)는 두 줄 모두 회사 전체 시가총액이 적혀 있어,
+// 합계에서는 회사명 기준으로 한 번만(큰 값) 센다. 종목 수는 티커 수 그대로다.
+// 계산만 하는 함수(uniqueCompanies, medianOf, sectorStats, sortSectors)는 node 로 따로 테스트할 수 있다.
+
+// 회사명이 같은 줄은 시가총액이 가장 큰 한 줄만 남긴다
+function uniqueCompanies(items) {
+  const best = {};
+  items.forEach(x => {
+    const k = x.name || x.sym, cur = best[k];
+    if (!cur || (x.cap_b || 0) > (cur.cap_b || 0)) best[k] = x;
+  });
+  return Object.keys(best).map(k => best[k]);
+}
+// 가운데 값 (짝수 개면 가운데 두 값의 평균). 빈 목록이면 null
+function medianOf(nums) {
+  const a = nums.filter(v => v != null && isFinite(v)).sort((p, q) => p - q);
+  if (!a.length) return null;
+  const m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+// 섹터별 통계: { total: 전체 시가총액 합(회사 한 번씩), companies: 회사 수, rows: [...] }
+// row = { id 섹터 코드("none"=분류 미확인), n 티커 수, firms 회사 수, cap 시가총액 합, share 전체에서 차지하는 비율(%),
+//         median 회사 시가총액 가운데 값, top [시가총액 큰 회사 3곳], inds [{id 산업, n 티커 수, cap 합}] 시가총액 합 큰 순 }
+function sectorStats(items) {
+  const groups = {};
+  items.forEach(x => { const k = x.sector || "none"; (groups[k] = groups[k] || []).push(x); });
+  const all = uniqueCompanies(items), total = all.reduce((s, x) => s + (x.cap_b || 0), 0);
+  const rows = Object.keys(groups).map(id => {
+    const list = groups[id], firms = uniqueCompanies(list), cap = firms.reduce((s, x) => s + (x.cap_b || 0), 0);
+    const byInd = {};
+    list.forEach(x => { if (!x.industry) return; const g = byInd[x.industry] = byInd[x.industry] || []; g.push(x); });
+    const inds = Object.keys(byInd).map(k => ({ id: k, n: byInd[k].length, cap: uniqueCompanies(byInd[k]).reduce((s, x) => s + (x.cap_b || 0), 0) }))
+      .sort((a, b) => b.cap - a.cap || (a.id < b.id ? -1 : 1));
+    const top = firms.slice().sort((a, b) => (b.cap_b || 0) - (a.cap_b || 0) || (a.sym < b.sym ? -1 : 1)).slice(0, 3);
+    return { id, n: list.length, firms: firms.length, cap, share: total ? cap / total * 100 : 0, median: medianOf(firms.map(x => x.cap_b)), top, inds };
+  });
+  return { total, companies: all.length, rows };
+}
+// ── 섹터별 기간 수익률 (2026-12-19 개발 작업 추가) ──
+// snapItems = data/market_snapshot.json 의 items(티커 → {r5, r21, check …}). key = "r5" | "r21" (5·21거래일 전 종가 대비 %).
+// 회사 한 번씩(uniqueCompanies) 센다. 40% 넘는 큰 변동이라 확인 중(check)인 종목과 값이 없는 종목은 뺀다(빠진 수를 따로 센다).
+// 결과 { n 센 회사 수, miss 뺀 수, median 가운데 값, wavg 시가총액 가중 평균(가중치 = universe.json 의 cap_b), up 오른 회사 수, down 내린 회사 수 }.
+// 셀 회사가 없으면 null. 과거 등락의 집계일 뿐 유망도·추천 순위가 아니다.
+function sectorReturn(items, snapItems, key) {
+  if (!snapItems) return null;
+  let n = 0, miss = 0, up = 0, down = 0, wsum = 0, wv = 0; const vals = [];
+  uniqueCompanies(items).forEach(x => {
+    const r = snapItems[x.sym], v = r && !r.check ? r[key] : null;
+    if (v == null || !isFinite(v)) { miss++; return; }
+    n++; vals.push(v); if (v > 0) up++; else if (v < 0) down++;
+    const w = x.cap_b > 0 ? x.cap_b : 0; wsum += w; wv += w * v;
+  });
+  if (!n) return null;
+  return { n, miss, median: medianOf(vals), wavg: wsum ? wv / wsum : null, up, down };
+}
+// 섹터 통계 줄마다 ret = { r5, r21 } 을 붙이고, 전체(수집된 주식 모두) 값도 돌려준다
+function sectorReturnsAll(items, snapItems) {
+  const groups = {};
+  items.forEach(x => { const k = x.sector || "none"; (groups[k] = groups[k] || []).push(x); });
+  const by = {}; Object.keys(groups).forEach(id => { by[id] = { r5: sectorReturn(groups[id], snapItems, "r5"), r21: sectorReturn(groups[id], snapItems, "r21") }; });
+  return { by, all: { r5: sectorReturn(items, snapItems, "r5"), r21: sectorReturn(items, snapItems, "r21") } };
+}
+// 정렬: "cap" 시가총액 합 큰 순, "n" 종목 많은 순, "median" 가운데 값 큰 순,
+// "r5w"/"r21w" 5·21거래일 시가총액 가중 수익률 높은 순("-asc" 가 붙으면 낮은 순, 값이 없으면 맨 뒤). 분류 미확인은 늘 맨 끝.
+function sortSectors(rows, by) {
+  const rk = /^(r5|r21)w(-asc)?$/.exec(by || "");
+  if (rk) {
+    const v = r => (r.ret && r.ret[rk[1]] && r.ret[rk[1]].wavg != null ? r.ret[rk[1]].wavg : null), dir = rk[2] ? 1 : -1;
+    return rows.slice().sort((a, b) => (a.id === "none") - (b.id === "none") || (v(a) == null) - (v(b) == null) || ((v(a) || 0) - (v(b) || 0)) * dir || (a.id < b.id ? -1 : 1));
+  }
+  const val = r => (by === "n" ? r.n : by === "median" ? (r.median || 0) : r.cap);
+  return rows.slice().sort((a, b) => (a.id === "none") - (b.id === "none") || val(b) - val(a) || (a.id < b.id ? -1 : 1));
+}
+// ── 테마별 묶음 (2026-12-19 09:40 개발 작업 추가, 로드맵 S) ──
+// 테마 = data/themes.json 에 적힌 "GICS 산업 이름 묶음". 종목을 하나씩 고르지 않고 universe.json 의 industry 값으로만 묶는다.
+// cleanThemes(d) → [{id, name, industries:[…]}] | null (형식이 틀린 줄은 버린다. 한 줄도 없으면 null)
+function cleanThemes(d) {
+  if (!d || !Array.isArray(d.themes)) return null;
+  const out = [], ids = {};
+  d.themes.forEach(t => {
+    if (!t || typeof t.id !== "string" || !/^[a-z0-9_-]{1,24}$/.test(t.id) || ids[t.id] || typeof t.name !== "string" || !t.name || !Array.isArray(t.industries)) return;
+    const inds = t.industries.filter((k, i, a) => typeof k === "string" && k && a.indexOf(k) === i);
+    if (!inds.length) return;
+    ids[t.id] = true; out.push({ id: t.id, name: t.name, industries: inds });
+  });
+  return out.length ? out : null;
+}
+// themeStats(items 주식 목록, snapItems 시세 요약(없으면 null), themes) → { all:{r5,r21}|null, covered 테마에 묶인 티커 수, rows:[…] }
+// row = { id, name, order 정의 순서, n 티커 수, firms 회사 수, cap 시가총액 합(회사 한 번씩), inds [{id 산업, n 티커 수}],
+//         ret {r5, r21}(sectorReturn 과 같은 꼴) | null, rel {r5, r21} = 테마 가중 수익률 − 수집 주식 전체 가중 수익률(%p, 못 구하면 null),
+//         top 시가총액 큰 회사 3곳, members 티커 전부(시가총액 큰 순) }
+function themeStats(items, snapItems, themes) {
+  const all = snapItems ? { r5: sectorReturn(items, snapItems, "r5"), r21: sectorReturn(items, snapItems, "r21") } : null;
+  const used = {};
+  const rows = (themes || []).map((t, i) => {
+    const set = {}; t.industries.forEach(k => { set[k] = 0; });
+    const list = items.filter(x => { if (!x.industry || !(x.industry in set)) return false; set[x.industry]++; used[x.sym] = true; return true; });
+    const firms = uniqueCompanies(list), cap = firms.reduce((s, x) => s + (x.cap_b || 0), 0);
+    const byCap = (a, b) => (b.cap_b || 0) - (a.cap_b || 0) || (a.sym < b.sym ? -1 : 1);
+    const ret = snapItems ? { r5: sectorReturn(list, snapItems, "r5"), r21: sectorReturn(list, snapItems, "r21") } : null;
+    const rel = k => (ret && ret[k] && ret[k].wavg != null && all && all[k] && all[k].wavg != null ? ret[k].wavg - all[k].wavg : null);
+    return { id: t.id, name: t.name, order: i, n: list.length, firms: firms.length, cap, inds: t.industries.map(k => ({ id: k, n: set[k] })),
+      ret, rel: { r5: rel("r5"), r21: rel("r21") }, top: firms.slice().sort(byCap).slice(0, 3), members: list.slice().sort(byCap) };
+  });
+  return { all, covered: Object.keys(used).length, rows };
+}
+// 테마에 들지 않은 종목(2026-12-19 21:15 개발 작업 추가) — themeLeftover(items 주식 목록, themes) →
+//   { inds:[{id 산업, sector 섹터 코드, n 티커 수, cap 시가총액 합}] (종목 많은 순), none:{n, top:[티커 3개]} 분류(산업) 없는 주식, n 모두 }
+function themeLeftover(items, themes) {
+  const inT = {}; (themes || []).forEach(t => t.industries.forEach(k => { inT[k] = true; }));
+  const m = {}, none = [];
+  items.forEach(x => {
+    if (!x.industry) { none.push(x); return; }
+    if (inT[x.industry]) return;
+    const r = m[x.industry] || (m[x.industry] = { id: x.industry, sector: x.sector || "none", n: 0, cap: 0 });
+    r.n++; r.cap += x.cap_b || 0;
+  });
+  const inds = Object.keys(m).map(k => m[k]).sort((a, b) => b.n - a.n || b.cap - a.cap || (a.id < b.id ? -1 : 1));
+  const byCap = (a, b) => (b.cap_b || 0) - (a.cap_b || 0) || (a.sym < b.sym ? -1 : 1);
+  return { inds, none: { n: none.length, top: none.slice().sort(byCap).slice(0, 3).map(x => x.sym) }, n: inds.reduce((s, r) => s + r.n, 0) + none.length };
+}
+// 정렬: "def" 정의 순서, "n" 종목 많은 순, "cap" 시가총액 합 큰 순, "r5w"/"r21w"(+"-asc") 가중 수익률 높은(낮은) 순 — 값이 없으면 맨 뒤
+function sortThemes(rows, by) {
+  const rk = /^(r5|r21)w(-asc)?$/.exec(by || "");
+  if (rk) {
+    const v = r => (r.ret && r.ret[rk[1]] && r.ret[rk[1]].wavg != null ? r.ret[rk[1]].wavg : null), dir = rk[2] ? 1 : -1;
+    return rows.slice().sort((a, b) => (v(a) == null) - (v(b) == null) || ((v(a) || 0) - (v(b) || 0)) * dir || a.order - b.order);
+  }
+  if (by === "n") return rows.slice().sort((a, b) => b.n - a.n || a.order - b.order);
+  if (by === "cap") return rows.slice().sort((a, b) => b.cap - a.cap || a.order - b.order);
+  return rows.slice().sort((a, b) => a.order - b.order);
+}
+if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover };
+const SEC_RET_SORTS = [["r5w", "5거래일 수익률(시가총액 가중) 높은 순"], ["r5w-asc", "5거래일 수익률(시가총액 가중) 낮은 순"], ["r21w", "21거래일 수익률(시가총액 가중) 높은 순"], ["r21w-asc", "21거래일 수익률(시가총액 가중) 낮은 순"]];
+
+const SEC = { sort: "cap", open: "" };   // open = 산업별 내역을 펼친 섹터 코드
+
+function sectorCard(r, maxCap) {
+  const name = r.id === "none" ? "분류 미확인" : (sectorName(r.id) || r.id), id = esc(r.id), opened = SEC.open === r.id;
+  const w = maxCap ? Math.max(1.5, r.cap / maxCap * 100) : 0;
+  const top = r.top.map(x => `<span><b>${esc(x.sym)}</b> ${capText(x.cap_b)}</span>`).join("");
+  const pc = v => (v == null ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%"), tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const retLine = (lab, q) => !q ? `<span>${lab} <b>값 없음</b></span>`
+    : `<span>${lab} <b class="num ${tone(q.wavg)}">${pc(q.wavg)}</b> <small>가중</small> · <b class="num ${tone(q.median)}">${pc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}${q.miss ? " · 값 없음 " + q.miss : ""}</small></span>`;
+  const ret = r.ret ? `<div class="sret">${retLine("5거래일", r.ret.r5)}${retLine("21거래일", r.ret.r21)}</div>` : "";
+  const maxInd = r.inds.length ? r.inds[0].cap : 0;
+  const inds = !opened ? "" : `<ul class="sinds">` + r.inds.map(v =>
+    `<li><button type="button" data-sind="${esc(v.id)}" data-ssec="${id}"><span class="sin">${esc(v.id)}<small>${v.n}개</small></span><span class="num">${capText(v.cap)}</span>
+      <i class="sbar"><i style="width:${(maxInd ? Math.max(1.5, v.cap / maxInd * 100) : 0).toFixed(1)}%"></i></i></button></li>`).join("") + `</ul>`;
+  return `<li class="scard">
+    <div class="shead"><b>${esc(name)}</b><span class="num"><b>${capText(r.cap)}</b><small>${r.share.toFixed(1)}%</small></span></div>
+    <i class="sbar"><i style="width:${w.toFixed(1)}%"></i></i>
+    <div class="smeta"><span>종목 <b>${r.n}개</b></span><span>회사 시가총액 가운데 값 <b class="num">${capText(r.median)}</b></span></div>
+    ${ret}
+    <div class="stop"><small>시가총액이 큰 회사</small>${top}</div>
+    <div class="xacts">${r.inds.length ? `<button type="button" class="wbtn" data-sopen="${id}" aria-expanded="${opened}">${opened ? "산업별 접기" : "산업별 보기 (" + r.inds.length + ")"}</button>` : ""}
+      <button type="button" class="wbtn" data-slist="${id}">이 섹터 종목 보기</button></div>
+    ${inds}</li>`;
+}
+function paintSectors() {
+  const box = $("sList"); if (!box || !X.data) return;
+  const stocks = typeof stocksOf === "function" ? stocksOf(X.data.items) : X.data.items, nEtf = X.data.items.length - stocks.length;   // ETF 는 섹터가 없어 뺀다
+  const st = sectorStats(stocks), snapOk = typeof X.snapState === "string" && X.snapState === "ok" && X.snap && X.snap.items;
+  fillSecSort(!!snapOk);
+  const rets = snapOk ? sectorReturnsAll(stocks, X.snap.items) : null;
+  if (rets) st.rows.forEach(r => { r.ret = rets.by[r.id] || null; });
+  const rows = sortSectors(st.rows, SEC.sort);
+  const maxCap = rows.reduce((m, r) => Math.max(m, r.cap), 0);
+  const allTxt = q => (q && q.wavg != null ? (q.wavg < 0 ? "\u2212" : "+") + Math.abs(q.wavg).toFixed(1) + "%" : "–");
+  $("sSum").textContent = "수집된 주식 " + stocks.length + "개(회사 " + st.companies + "곳)의 시가총액 합 " + capText(st.total) + " · 기준일 " + asOfText(X.data)
+    + (rets ? " · 전체 시가총액 가중 수익률 5거래일 " + allTxt(rets.all.r5) + ", 21거래일 " + allTxt(rets.all.r21) + " (" + X.snap.as_of.slice(5).replace("-", "/") + " 종가 기준)" : "");
+  box.innerHTML = rows.map(r => sectorCard(r, maxCap)).join("");
+  $("sFoot").textContent = "막대는 섹터별 시가총액 합의 크기를 견준 것이고, %는 수집된 종목 전체 합에서 차지하는 비율입니다. 주식 종류가 둘인 회사(GOOGL·GOOG 등)는 합계에서 한 번만 셉니다. "
+    + "저장된 값으로 크기를 견준 것일 뿐 유망도나 추천 순위가 아니며, 수집된 주식 " + stocks.length + "개 밖의 종목은 들어 있지 않습니다." + (nEtf ? " ETF " + nEtf + "개는 섹터 분류가 없어 이 비교에서 뺐습니다." : "")
+    + (rets ? " 기간 수익률: " + X.snap.as_of + " 종가를 5거래일·21거래일 전 종가와 견준 값(분할 조정, 배당 미반영)이며 출처는 시세 요약(" + (X.snap.source || "Alpaca") + ")입니다. "
+      + "'가중'은 회사마다 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값입니다. 주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다."
+      : (X.snapState === "failed" ? " 시세 요약 파일을 읽지 못해 섹터별 기간 수익률은 보이지 않습니다." : " 섹터별 기간 수익률은 시세 요약을 읽으면 함께 보입니다."));
+  paintThemes();   // 섹터별 / 테마별 전환(아래 "테마별 묶음 화면")
+}
+// 정렬 상자에 기간 수익률 정렬을 더하거나 뺀다 (index.html 은 그대로)
+function fillSecSort(ok) {
+  const sel = $("sSort"); if (!sel) return;
+  const have = sel.querySelector("option[data-sret]");
+  if (ok && !have) SEC_RET_SORTS.forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; o.dataset.sret = "1"; sel.appendChild(o); });
+  if (!ok) { sel.querySelectorAll("option[data-sret]").forEach(o => o.remove()); if (/^r(5|21)w/.test(SEC.sort)) SEC.sort = "cap"; }
+  if (sel.value !== SEC.sort) sel.value = SEC.sort;
+}
+if (typeof document !== "undefined") { const st = document.createElement("style");
+  st.textContent = ".sret{display:flex;flex-direction:column;gap:2px;padding:0 14px;font-size:12px;color:var(--soft)}.sret b{font-weight:600}.sret small{font-size:11.5px;color:var(--muted)}.sret .up{color:var(--up)}.sret .down{color:var(--down)}";
+  document.head.appendChild(st); }
+
+if (typeof document !== "undefined") {
+  $("sSort").addEventListener("change", e => { SEC.sort = e.target.value; paintSectors(); });
+  $("sList").addEventListener("click", e => {
+    const open = e.target.closest("button[data-sopen]");
+    if (open) { SEC.open = SEC.open === open.dataset.sopen ? "" : open.dataset.sopen; paintSectors(); return; }
+    const ind = e.target.closest("button[data-sind]");
+    if (ind) { exploreShow(ind.dataset.ssec, ind.dataset.sind); return; }
+    const list = e.target.closest("button[data-slist]");
+    if (list) exploreShow(list.dataset.slist, "all");
+  });
+}
+
+// ── 테마별 묶음 화면 (2026-12-19 09:40 개발 작업 추가) ── "섹터 비교" 보기 맨 위의 "섹터별 / 테마별" 버튼. index.html 은 그대로 두고 칸을 여기서 만든다.
+const THEME = { state: "idle", list: null, meta: null, sort: "def", open: "", view: "sector" };   // view = "sector" | "theme"
+const THEME_SORTS = [["def", "기본 순서"], ["n", "종목 많은 순"], ["cap", "시가총액 합 큰 순"]];
+async function loadThemes() {
+  if (THEME.state !== "idle") return;
+  THEME.state = "loading";
+  try {
+    const res = await fetch("data/themes.json"); if (!res.ok) throw new Error("no file");
+    const d = await res.json(); THEME.list = cleanThemes(d); THEME.meta = d; THEME.state = THEME.list ? "ok" : "failed";
+  } catch (e) { THEME.state = "failed"; THEME.list = null; }
+  if (typeof X !== "undefined" && X.mode === "sector") paintSectors();
+}
+function ensureThemeBox() {
+  const pane = $("xSecView"); if (!pane || $("tBox")) return;
+  const seg = document.createElement("div"); seg.className = "seg"; seg.id = "sView"; seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "묶는 기준");
+  [["sector", "섹터별"], ["theme", "테마별"]].forEach(([v, t]) => { const b = document.createElement("button"); b.type = "button"; b.dataset.sview = v; b.textContent = t; seg.appendChild(b); });
+  pane.insertBefore(seg, pane.firstChild);
+  const box = document.createElement("div"); box.className = "xpane"; box.id = "tBox"; box.hidden = true;
+  box.innerHTML = `<p class="lead" id="tSum"></p>
+    <div class="xsort" id="tSortRow"><span>테마는 비슷한 산업을 묶은 것입니다.</span><label for="tSort">정렬 <select id="tSort"></select></label></div>
+    <ul class="wlist" id="tList"></ul><p class="foot" id="tFoot"></p>`;
+  pane.appendChild(box);
+  seg.addEventListener("click", e => { const b = e.target.closest("button[data-sview]"); if (!b) return; THEME.view = b.dataset.sview === "theme" ? "theme" : "sector"; paintSectors(); });
+  $("tSort").addEventListener("change", e => { THEME.sort = e.target.value; paintThemes(); });
+  $("tList").addEventListener("click", e => {
+    const open = e.target.closest("button[data-topen]");
+    if (open) { THEME.open = THEME.open === open.dataset.topen ? "" : open.dataset.topen; paintThemes(); return; }
+    const go = e.target.closest("button[data-tlist]");   // 종목 목록(거르기·정렬·관심종목 추가)으로 — explore.js 의 exploreShowTheme
+    if (go) { const t = (THEME.list || []).find(v => v.id === go.dataset.tlist); if (t && typeof exploreShowTheme === "function") exploreShowTheme(t); return; }
+    const li = e.target.closest("button[data-tind]");   // 테마에 들지 않은 산업 → 그 섹터·산업으로 거른 종목 목록
+    if (li) { if (typeof exploreShow === "function") exploreShow(li.dataset.tsec || "all", li.dataset.tind === "*none" ? "all" : li.dataset.tind); return; }
+    const co = e.target.closest("button[data-tco]");
+    if (co && typeof openCompany === "function") openCompany(co.dataset.tco);
+  });
+}
+function themeCard(r, snapItems, inWatch) {
+  const id = esc(r.id), opened = THEME.open === r.id;
+  const pc = v => (v == null ? "–" : (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v).toFixed(1) + "%"), tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const pp = v => (v == null ? "–" : (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v).toFixed(1) + "%p");
+  const retLine = (lab, q) => !q ? `<span>${lab} <b>값 없음</b></span>`
+    : `<span>${lab} <b class="num ${tone(q.wavg)}">${pc(q.wavg)}</b> <small>가중</small> · <b class="num ${tone(q.median)}">${pc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}${q.miss ? " · 값 없음 " + q.miss : ""}</small></span>`;
+  const ret = r.ret ? `<div class="sret">${retLine("5거래일", r.ret.r5)}${retLine("21거래일", r.ret.r21)}
+      <span>수집 주식 전체 대비 <small>5거래일</small> <b class="num ${tone(r.rel.r5)}">${pp(r.rel.r5)}</b> · <small>21거래일</small> <b class="num ${tone(r.rel.r21)}">${pp(r.rel.r21)}</b></span></div>` : "";
+  const inds = r.inds.map(v => `<span>${esc(v.id)} <b>${v.n}</b></span>`).join("");
+  const top = r.top.map(x => `<span><b>${esc(x.sym)}</b> ${capText(x.cap_b)}</span>`).join("");
+  const mine = r.members.filter(x => inWatch.has(x.sym)).map(x => `<span><b>${esc(x.sym)}</b></span>`).join("");
+  const mem = !opened ? "" : `<ul class="sinds tmem">` + r.members.map(x => {
+    const q = snapItems ? snapItems[x.sym] : null, chk = q && q.check;
+    const nums = !snapItems ? capText(x.cap_b) : !q ? "시세 요약 없음" : chk ? "큰 변동이라 확인 중"
+      : `5일 <b class="${tone(q.r5)}">${pc(q.r5)}</b> · 21일 <b class="${tone(q.r21)}">${pc(q.r21)}</b>`;
+    return `<li><button type="button" data-tco="${esc(x.sym)}"><span class="sin"><b>${esc(x.sym)}</b><small>${esc(x.name || "")}</small></span><span class="num">${nums}</span></button></li>`;
+  }).join("") + `</ul>`;
+  return `<li class="scard">
+    <div class="shead"><b>${esc(r.name)}</b><span class="num"><b>${capText(r.cap)}</b><small>종목 ${r.n}개</small></span></div>
+    ${ret}
+    <div class="stop"><small>묶은 산업 (출처의 영문 표기 · 숫자는 종목 수)</small>${inds}</div>
+    <div class="stop"><small>시가총액이 큰 회사</small>${top}</div>
+    ${mine ? `<div class="stop"><small>이 테마에 든 내 관심종목</small>${mine}</div>` : ""}
+    <div class="xacts"><button type="button" class="wbtn" data-topen="${id}" aria-expanded="${opened}">${opened ? "종목 접기" : "종목 펼치기 (" + r.n + ")"}</button>
+      <button type="button" class="wbtn" data-tlist="${id}">종목 목록에서 보기</button></div>
+    ${mem}</li>`;
+}
+// 맨 아래 "테마에 들지 않은 종목" 칸: 묶이지 않은 산업(누르면 그 산업 종목 목록)과 분류 미확인 주식 수
+function themeLeftCard(lo, total) {
+  if (!lo || !lo.n) return "";
+  const pct = total ? Math.round(lo.n / total * 1000) / 10 : 0;
+  const rows = lo.inds.map(r => `<li><button type="button" data-tind="${esc(r.id)}" data-tsec="${esc(r.sector)}"><span class="sin">${esc(r.id)}<small>${esc(r.sector === "none" ? "분류 미확인" : (typeof sectorName === "function" && sectorName(r.sector)) || r.sector)}</small></span><span class="num">${r.n}개 · ${capText(r.cap)}</span></button></li>`).join("")
+    + (lo.none.n ? `<li><button type="button" data-tind="*none" data-tsec="none"><span class="sin">산업 분류가 없는 주식<small>${esc(lo.none.top.join(" · "))}${lo.none.n > 3 ? " 등" : ""}</small></span><span class="num">${lo.none.n}개</span></button></li>` : "");
+  return `<li class="scard tleft">
+    <div class="shead"><b>테마에 들지 않은 종목</b><span class="num"><b>${lo.n}개</b><small>${pct}%</small></span></div>
+    <div class="stop"><small>어느 테마에도 넣지 않은 산업과, 출처 표에 산업이 적혀 있지 않은 주식(나스닥 100 에만 있는 종목·최근 편입 종목 등)입니다. 줄을 누르면 그 종목 목록이 열립니다.</small></div>
+    <ul class="sinds">${rows}</ul></li>`;
+}
+function paintThemes() {
+  ensureThemeBox();
+  const theme = THEME.view === "theme", pane = $("xSecView"); if (!pane) return;
+  pane.querySelectorAll("#sView button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sview === THEME.view)));
+  ["sSum", "sList", "sFoot"].forEach(k => { $(k).hidden = theme; });
+  const srow = $("sSort").closest(".xsort"); if (srow) srow.hidden = theme;
+  $("tBox").hidden = !theme;
+  if (!theme || !X.data) return;
+  if (THEME.state === "idle") loadThemes();
+  const sum = $("tSum"), box = $("tList"), foot = $("tFoot"), row = $("tSortRow");
+  if (THEME.state !== "ok") {
+    row.hidden = true; box.innerHTML = ""; foot.textContent = "";
+    sum.textContent = THEME.state === "failed" ? "테마 묶음 정의 파일(data/themes.json)을 읽지 못했습니다. 잠시 뒤 탭을 다시 열어 주세요." : "테마 묶음을 읽는 중…";
+    return;
+  }
+  const stocks = typeof stocksOf === "function" ? stocksOf(X.data.items) : X.data.items;
+  const snapOk = X.snapState === "ok" && X.snap && X.snap.items, snapItems = snapOk ? X.snap.items : null;
+  const st = themeStats(stocks, snapItems, THEME.list), shown = st.rows.filter(r => r.n > 0);
+  const lo = themeLeftover(stocks, THEME.list);   // 테마에 들지 않은 종목(맨 아래 칸)
+  // 정렬 상자: 시세 요약이 있을 때만 수익률 정렬을 보인다
+  const sel = $("tSort"), opts = THEME_SORTS.concat(snapOk ? SEC_RET_SORTS : []);
+  if (sel.options.length !== opts.length) { sel.textContent = ""; opts.forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); }); }
+  if (!opts.some(o => o[0] === THEME.sort)) THEME.sort = "def";
+  sel.value = THEME.sort; row.hidden = false;
+  let inWatch = new Set();
+  try { if (typeof watchItems === "function" && typeof order !== "undefined" && typeof W !== "undefined") inWatch = new Set(watchItems(order, W.docs).map(v => v.sym)); } catch (e) { inWatch = new Set(); }
+  const allTxt = q => (q && q.wavg != null ? (q.wavg < 0 ? "\u2212" : "+") + Math.abs(q.wavg).toFixed(1) + "%" : "–");
+  sum.textContent = "수집된 주식 " + stocks.length + "개 가운데 " + st.covered + "개를 테마 " + shown.length + "개로 묶었습니다(산업 이름 기준 · 분류 기준일 " + (X.data.sector_as_of || "미표시") + ")" + (lo.n ? " · 테마에 들지 않은 주식 " + lo.n + "개는 맨 아래 칸" : "")
+    + (st.all ? " · 수집 주식 전체 시가총액 가중 수익률 5거래일 " + allTxt(st.all.r5) + ", 21거래일 " + allTxt(st.all.r21) + " (" + X.snap.as_of.slice(5).replace("-", "/") + " 종가 기준)" : "");
+  box.innerHTML = sortThemes(shown, THEME.sort).map(r => themeCard(r, snapItems, inWatch)).join("") + themeLeftCard(lo, stocks.length);
+  const m = THEME.meta || {};
+  foot.textContent = (typeof m.basis === "string" ? m.basis + " " : "") + (typeof m.note === "string" ? m.note + " " : "")
+    + (st.all ? "기간 수익률: " + X.snap.as_of + " 종가를 5거래일·21거래일 전 종가와 견준 값(분할 조정, 배당 미반영), 출처는 시세 요약(" + (X.snap.source || "Alpaca") + "). "
+      + "'가중'은 회사 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값, '전체 대비'는 테마의 가중 수익률에서 수집 주식 전체의 가중 수익률을 뺀 값(%p)입니다. "
+      + "주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다."
+      : (X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 기간 수익률은 보이지 않습니다." : "기간 수익률은 시세 요약을 읽으면 함께 보입니다."))
+    + " 종목을 누르면 기업 정보 화면이 열립니다. '종목 목록에서 보기'를 누르면 그 테마의 산업으로 거른 종목 목록(정렬·시가총액 구간·관심종목에 추가)이 열립니다.";
+}
+if (typeof document !== "undefined") { const st = document.createElement("style");
+  st.textContent = "#xSecView [hidden]{display:none!important}#sView{align-self:flex-start}#tList .stop span{overflow-wrap:anywhere}"
+    + ".tmem button{min-height:44px}.tmem .sin{display:block;min-width:0;overflow:hidden}.tmem .sin b{display:block;font-weight:600}.tmem .sin small{display:block;margin-left:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+    + ".tmem .num b{font-weight:600}.tmem .up{color:var(--up)}.tmem .down{color:var(--down)}"
+    + "#tList .tleft{border:1px dashed var(--line)}#tList .tleft .sinds button{min-height:44px}"
+    + "@media (min-width:820px){#tList .tleft{grid-column:1/-1}#tList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;align-items:start}}";
+  document.head.appendChild(st); }

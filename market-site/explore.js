@@ -1,0 +1,415 @@
+// 시장 탐색 탭: 관심종목에 없는 미국 주식을 티커·회사명으로 찾고, 섹터·산업·지수와 시가총액으로 거르고 정렬한다.
+// "섹터 비교" 보기(sectors.js)는 같은 목록을 섹터별로 묶어 보여 준다. X.mode 가 "list" 면 종목 목록, "sector" 면 섹터 비교, "company" 면 한 종목의 기업 정보(company.js).
+// 종목 목록은 data/universe.json (자동 업데이트가 공개 목록 페이지에서 확인한 것만 한 묶음씩 채운다).
+// 여기 보이는 것은 "수집된 종목"뿐이며 미국 시장 전체가 아니다. 정렬은 시가총액·티커 같은 객관적인 값으로만 한다(추천 순위가 아니다).
+// 섹터·산업은 universe.json 의 sector(코드)·industry(출처 영문 표기)를 그대로 보여 준다. 분류가 없는 종목은 "분류 미확인".
+// 계산만 하는 함수(capText, exploreFilter, sectorCounts, industryCounts)는 화면을 건드리지 않아 node 로 따로 테스트할 수 있다.
+const EXPLORE_PAGE = 30;
+const CAP_BANDS = [   // 시가총액 구간 (단위: 10억 달러). 1조 달러 = 1000, 1,000억 달러 = 100
+  { id: "all", label: "전체", min: 0, max: Infinity },
+  { id: "t1", label: "1조 달러 이상", min: 1000, max: Infinity },
+  { id: "b200", label: "2,000억~1조", min: 200, max: 1000 },
+  { id: "b100", label: "1,000억~2,000억", min: 100, max: 200 },
+  { id: "low", label: "1,000억 미만", min: 0, max: 100 }
+];
+const X = { data: null, failed: false, loading: false, q: "", band: "all", sector: "all", ind: "all", idx: "all", mode: "list", sort: "cap-desc", shown: EXPLORE_PAGE, msg: "",
+  snap: null, snapState: "idle", price: "all", dv: "all", vr: "all",
+  theme: null };   // theme = 섹터 비교 "테마별"에서 고른 테마 {id, name, industries} — 종목 목록을 그 산업들로 거른다(2026-12-19 13:30 개발 작업)   // snap = data/market_snapshot.json (같은 거래일의 종가·거래량 요약)
+
+// ── 시세 요약(data/market_snapshot.json)으로 거르고 정렬하기 ──
+// 자동 업데이트가 하루 한 번 수집된 종목 전체의 같은 거래일 확정 일봉을 Alpaca(Stock Relay)에서 받아 계산해 둔다.
+// 종목 값: c 종가, pc 전일 종가, chg 전일 대비 %, v 거래량, dv_m 거래대금(종가×거래량, 백만 달러), v20 직전 20거래일 평균 거래량,
+//          vr 거래량 배수(v÷v20), r5 5거래일 등락률 %, r21 21거래일 등락률 %. 값이 없는 종목은 거르기에서 빠지고 정렬에서는 맨 뒤.
+const PRICE_BANDS = [
+  { id: "all", label: "전체 주가", min: 0, max: Infinity },
+  { id: "p10", label: "10달러 미만", min: 0, max: 10 },
+  { id: "p50", label: "10~50달러", min: 10, max: 50 },
+  { id: "p200", label: "50~200달러", min: 50, max: 200 },
+  { id: "p1000", label: "200~1,000달러", min: 200, max: 1000 },
+  { id: "pbig", label: "1,000달러 이상", min: 1000, max: Infinity }
+];
+const DV_MINS = [   // 그날 거래대금 최소값 (백만 달러)
+  { id: "all", label: "거래대금 전체", min: 0 },
+  { id: "d100", label: "1억 달러 이상", min: 100 },
+  { id: "d500", label: "5억 달러 이상", min: 500 },
+  { id: "d1000", label: "10억 달러 이상", min: 1000 },
+  { id: "d5000", label: "50억 달러 이상", min: 5000 }
+];
+const VR_MINS = [   // 거래량 배수(그날 거래량 ÷ 직전 20거래일 평균) 최소값
+  { id: "all", label: "거래량 변화 전체", min: 0 },
+  { id: "v15", label: "평균의 1.5배 이상", min: 1.5 },
+  { id: "v2", label: "평균의 2배 이상", min: 2 },
+  { id: "v3", label: "평균의 3배 이상", min: 3 }
+];
+const SNAP_SORTS = [   // 시세 요약이 있어야 쓸 수 있는 정렬 (객관적인 숫자 순서일 뿐 추천 순위가 아니다)
+  { id: "chg-desc", label: "전일 대비 많이 오른 순", key: "chg", dir: -1 },
+  { id: "chg-asc", label: "전일 대비 많이 내린 순", key: "chg", dir: 1 },
+  { id: "vr-desc", label: "거래량 배수 큰 순", key: "vr", dir: -1 },
+  { id: "dv-desc", label: "거래대금 큰 순", key: "dv_m", dir: -1 },
+  { id: "v-desc", label: "거래량 많은 순", key: "v", dir: -1 },
+  { id: "r21-desc", label: "21거래일 등락률 높은 순", key: "r21", dir: -1 },
+  { id: "r21-asc", label: "21거래일 등락률 낮은 순", key: "r21", dir: 1 }
+];
+// 한 종목이 주가·거래대금·거래량 배수 조건을 모두 만족하는지. 조건이 모두 "all" 이면 시세 요약이 없어도 통과.
+function snapPass(r, f) {
+  if (!f) return true;
+  const pb = PRICE_BANDS.find(b => b.id === f.price) || PRICE_BANDS[0];
+  const dm = DV_MINS.find(b => b.id === f.dv) || DV_MINS[0];
+  const vm = VR_MINS.find(b => b.id === f.vr) || VR_MINS[0];
+  if (pb.id === "all" && dm.id === "all" && vm.id === "all") return true;
+  if (!r || !isFinite(r.c)) return false;
+  if (pb.id !== "all" && (r.c < pb.min || r.c >= pb.max)) return false;
+  if (dm.id !== "all" && !(isFinite(r.dv_m) && r.dv_m >= dm.min)) return false;
+  if (vm.id !== "all" && !(isFinite(r.vr) && r.vr >= vm.min)) return false;
+  return true;
+}
+// 시세 요약 정렬 비교 함수 (값이 없거나 따로 확인이 필요한 종목(check)은 맨 뒤). 시세 요약 정렬이 아니면 null.
+function snapCompare(sortId, items) {
+  const s = SNAP_SORTS.find(v => v.id === sortId); if (!s) return null;
+  const val = sym => { const r = items && items[sym]; const v = r && !r.check ? r[s.key] : null; return v == null || !isFinite(v) ? null : v; };
+  return (a, b) => { const x = val(a.sym), y = val(b.sym); if (x == null || y == null) return (x == null) - (y == null); return (x - y) * s.dir; };
+}
+// 숫자 글자: 등락률 "+7.24%", 거래대금 "454억 달러"·"1.2조 달러"·"3,500만 달러", 거래량 "5,281만 주"
+function snapPct(v) { return v == null || !isFinite(v) ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2) + "%"; }
+function snapDv(m) {
+  if (m == null || !isFinite(m)) return "–";
+  if (m >= 1e6) return (m / 1e6).toFixed(2) + "조 달러";
+  if (m >= 100) return Math.round(m / 100).toLocaleString("en-US") + "억 달러";
+  return Math.round(m * 100).toLocaleString("en-US") + "만 달러";
+}
+function snapVol(v) {
+  if (v == null || !isFinite(v)) return "–";
+  if (v >= 1e8) return (v / 1e8).toFixed(2) + "억 주";
+  if (v >= 1e4) return Math.round(v / 1e4).toLocaleString("en-US") + "만 주";
+  return Math.round(v).toLocaleString("en-US") + "주";
+}
+
+// 시가총액(10억 달러 단위 숫자)을 "5.00조 달러", "8,221억 달러"처럼 적는다
+function capText(capB) {
+  if (capB == null || !isFinite(capB)) return "–";
+  if (capB >= 1000) return (capB / 1000).toFixed(2) + "조 달러";
+  return Math.round(capB * 10).toLocaleString("en-US") + "억 달러";
+}
+// 검색어·시가총액 구간·정렬을 적용한 목록을 돌려준다. 검색은 티커 앞부분 일치를 먼저, 그다음 회사명에 들어 있는 것.
+// sector: "all" | 섹터 코드 | "none"(분류 미확인), ind: "all" | 산업 이름. names: {코드: 한글 섹터 이름} (한글로도 찾을 수 있게)
+// idx: "all" | "stock"(주식만) | "etf"(ETF 만) | "sp500" | "ndx" (종류 또는 속한 지수)
+// ETF 는 섹터·산업 분류가 없으므로 섹터를 고르면(분류 미확인 포함) 빠진다.
+const isEtf = x => !!x && x.type === "etf";
+const stocksOf = items => items.filter(x => !isEtf(x));
+// snap(선택): {items: 시세 요약의 종목별 값, price, dv, vr} — 주가·거래대금·거래량 배수 거르기와 시세 요약 정렬에 쓴다
+function exploreFilter(items, q, bandId, sort, sector, ind, names, idx, snap) {
+  const band = CAP_BANDS.find(b => b.id === bandId) || CAP_BANDS[0], key = String(q || "").trim().toUpperCase();
+  const out = items.filter(x => {
+    if (band.id !== "all" && (x.cap_b == null || x.cap_b < band.min || x.cap_b >= band.max)) return false;
+    if (sector && sector !== "all" && (isEtf(x) || (sector === "none" ? !!x.sector : x.sector !== sector))) return false;
+    if (ind && ind !== "all" && x.industry !== ind) return false;
+    if (idx === "etf" ? !isEtf(x) : idx === "stock" ? isEtf(x) : idx && idx !== "all" && !(x.idx || []).includes(idx)) return false;
+    if (snap && !snapPass(snap.items && snap.items[x.sym], snap)) return false;
+    if (!key) return true;
+    const h = exploreHay(x, names);   // 대문자로 바꿔 둔 찾기용 글자(종목마다 한 번만 만든다 — 로드맵 U)
+    return h.sym.includes(key) || h.name.includes(key) || h.ind.includes(key) || h.sec.includes(key);
+  });
+  const rank = x => { if (!key) return 0; const u = exploreHay(x, names).sym; return u === key ? 0 : u.startsWith(key) ? 1 : 2; };
+  const cap = x => (x.cap_b == null ? -1 : x.cap_b);
+  const bySnap = snapCompare(sort, snap && snap.items);
+  return out.sort((a, b) => rank(a) - rank(b)
+    || (bySnap ? bySnap(a, b) : sort === "cap-asc" ? cap(a) - cap(b) : sort === "sym" ? 0 : cap(b) - cap(a))
+    || (a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : 0));
+}
+// ── 로드맵 U 시장 검색 속도 개선 (2026-12-19 20:50 개발 작업) ──
+// 찾기용 대문자 글자를 종목 객체마다 한 번만 만들어 둔다(WeakMap — 목록 파일을 다시 읽으면 새 객체라 저절로 새로 만든다).
+// 섹터 이름표(names)가 바뀌면 그 종목의 sec 만 다시 만든다. 결과는 예전 식(매번 toUpperCase)과 같다 — node 로 대조함.
+const EXPLORE_HAY = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+function exploreHay(x, names) {
+  const secName = String((names && names[x.sector]) || "");
+  let h = EXPLORE_HAY && EXPLORE_HAY.get(x);
+  if (!h) { h = { sym: String(x.sym || "").toUpperCase(), name: String(x.name || "").toUpperCase(), ind: String(x.industry || "").toUpperCase(), secName: null, sec: "" }; if (EXPLORE_HAY) EXPLORE_HAY.set(x, h); }
+  if (h.secName !== secName) { h.secName = secName; h.sec = secName.toUpperCase(); }
+  return h;
+}
+// 종목 줄 다시 쓰기: 종목마다 만든 줄(li)을 기억해 두고, 글자가 같은 줄은 새로 만들지 않고 그대로 옮겨 쓴다.
+// 찾는 글자를 한 자씩 칠 때 매번 30줄을 통째로 다시 만들던 것을 바뀐 줄만 만들게 한다. 순서·내용은 예전 innerHTML 결과와 같다.
+// 반환: {made: 새로 만든 줄 수, kept: 다시 쓴 줄 수}
+const xRowKeep = new Map();   // sym -> {html, el}
+function xPaintRows(box, rows) {   // rows: [{sym, html}]
+  const want = [], out = { made: 0, kept: 0 };
+  rows.forEach(r => {
+    let k = xRowKeep.get(r.sym);
+    if (!k || k.html !== r.html) {
+      const t = document.createElement("template"); t.innerHTML = r.html.trim();
+      const el = t.content.firstElementChild; if (!el) return;
+      el.dataset.xsym = r.sym; k = { html: r.html, el }; xRowKeep.set(r.sym, k); out.made++;
+    } else out.kept++;
+    want.push(k.el);
+  });
+  [...box.children].forEach(c => { if (!c.dataset || !c.dataset.xsym || want.indexOf(c) < 0) c.remove(); });   // 빈 결과 안내 줄·이번에 빠진 줄
+  want.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+  if (xRowKeep.size > 400) xRowKeep.forEach((k, sym) => { if (!k.el.isConnected) xRowKeep.delete(sym); });   // 너무 쌓이면 화면에 없는 줄은 잊는다
+  return out;
+}
+// 글자가 같으면 다시 쓰지 않는다(쓰면 화면 전체 점검이 다시 돈다)
+function xSetText(el, text) { if (el && el.textContent !== text) el.textContent = text; }
+function xHide(el, v) { if (el && el.hidden !== !!v) el.hidden = !!v; }
+// 테마 거르기: 이미 거른 목록(list)에서 industry 가 테마의 산업 목록(industries)에 든 종목만 남긴다. 순서는 그대로.
+// industries 가 비었거나 배열이 아니면 아무것도 거르지 않는다(원래 목록). ETF 는 industry 가 없어 빠진다 — 테마 카드의 종목 수와 같은 기준.
+function exploreThemeFilter(list, industries) {
+  if (!Array.isArray(industries) || !industries.length) return list.slice();
+  const set = new Set(industries.filter(k => typeof k === "string" && k));
+  return list.filter(x => !!x && typeof x.industry === "string" && set.has(x.industry));
+}
+// 섹터별 종목 수: [{id, n}] — 종목 많은 순, 분류 미확인("none")은 맨 끝
+function sectorCounts(items) {
+  const m = {}; items.forEach(x => { const k = x.sector || "none"; m[k] = (m[k] || 0) + 1; });
+  return Object.keys(m).map(id => ({ id, n: m[id] })).sort((a, b) => (a.id === "none") - (b.id === "none") || b.n - a.n || (a.id < b.id ? -1 : 1));
+}
+// 한 섹터 안의 산업별 종목 수: [{id, n}] — 종목 많은 순
+function industryCounts(items, sector) {
+  const m = {}; items.forEach(x => { if (x.sector === sector && x.industry) m[x.industry] = (m[x.industry] || 0) + 1; });
+  return Object.keys(m).map(id => ({ id, n: m[id] })).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
+}
+// 기준일 글자: 종목마다 기준일이 다르면 "2026-12-10 ~ 12-11 (종목마다 다름)"
+function asOfText(u) {
+  const a = u.as_of_from || u.as_of, b = u.as_of_to || u.as_of;
+  if (!a) return "미확인";
+  return a === b || !b ? a : a + " ~ " + (b.slice(0, 5) === a.slice(0, 5) ? b.slice(5) : b) + " (종목마다 다름)";
+}
+// 지수별 종목 수: {sp500: 503, ndx: 101}
+function indexCounts(items) {
+  const m = {}; items.forEach(x => (x.idx || []).forEach(k => { m[k] = (m[k] || 0) + 1; }));
+  return m;
+}
+// 시세 요약 파일이 쓸 만한지 확인하고 정리한다: 형식이 틀리거나 숫자가 아닌 값은 그 칸만 버린다(짐작해 채우지 않는다).
+function cleanSnapshot(s) {
+  if (!s || typeof s !== "object" || !s.items || typeof s.items !== "object" || !/^\d{4}-\d\d-\d\d$/.test(String(s.as_of || ""))) return null;
+  const items = {};
+  Object.keys(s.items).forEach(sym => {
+    const r = s.items[sym]; if (!r || !isFinite(r.c) || r.c <= 0) return;
+    const o = {};
+    ["c", "pc", "chg", "v", "dv_m", "v20", "vr", "r5", "r21"].forEach(k => { if (r[k] != null && isFinite(r[k])) o[k] = +r[k]; });
+    if (r.check) o.check = true;
+    if (typeof r.r21_from === "string") o.r21_from = r.r21_from;
+    items[sym] = o;
+  });
+  return Object.assign({}, s, { items, n: Object.keys(items).length });
+}
+if (typeof module !== "undefined") module.exports = { capText, exploreFilter, exploreThemeFilter, sectorCounts, industryCounts, asOfText, indexCounts, CAP_BANDS, isEtf, stocksOf,
+  PRICE_BANDS, DV_MINS, VR_MINS, SNAP_SORTS, snapPass, snapCompare, snapPct, snapDv, snapVol, cleanSnapshot, exploreHay };
+
+// 종목의 섹터·산업을 글로: "정보기술 · Semiconductors". 목록에 없거나 분류가 없으면 빈 글자.
+const sectorName = code => (X.data && X.data.sectors && X.data.sectors[code]) || "";
+function sectorText(sym, withIndustry) {
+  if (!X.data) return "";
+  const x = X.data.items.find(v => v.sym === sym); if (!x || !x.sector) return "";
+  return sectorName(x.sector) + (withIndustry && x.industry ? " · " + x.industry : "");
+}
+
+// 시세 요약(data/market_snapshot.json)을 한 번 읽는다. 없거나 읽지 못하면 시세 조건·정렬만 숨기고 목록은 그대로 쓴다.
+async function loadSnapshot() {
+  if (X.snapState !== "idle") return;
+  X.snapState = "loading";
+  try {
+    const res = await fetch("data/market_snapshot.json"); if (!res.ok) throw new Error("no file");
+    X.snap = cleanSnapshot(await res.json()); X.snapState = X.snap && X.snap.n ? "ok" : "failed";
+  } catch (e) { X.snapState = "failed"; X.snap = null; }
+  fillSnapPick(); paintExplore();
+  if (typeof paintStatus === "function") try { paintStatus(); } catch (e) {}
+}
+// 데이터 상태 패널(status.js)의 "다른 자료" 줄
+function snapStatusText() {
+  if (X.snapState === "ok") return "종목 " + X.snap.n + "개 · " + X.snap.as_of + " 종가 기준 · 계산 " + (X.snap.collected_at_kst || "–") + " (한국시간) · 출처 " + (X.snap.source || "–");
+  if (X.snapState === "failed") return "시세 요약 파일을 읽지 못했습니다";
+  return X.snapState === "loading" ? "읽는 중…" : "시장 탐색 탭을 열면 읽습니다";
+}
+// 기준일이 최신 확정 거래일보다 며칠 늦은지 (status.js 가 있을 때만)
+function snapLag() {
+  try { return X.snap && typeof marketNow === "function" && typeof tradingDaysBetween === "function" ? tradingDaysBetween(X.snap.as_of, marketNow().target) : null; } catch (e) { return null; }
+}
+// 주가·거래대금·거래량 배수 고르기 상자를 섹터 고르기 칸 안에 만들고, 시세 요약 정렬을 정렬 상자에 더한다 (index.html 은 그대로)
+function fillSnapPick() {
+  const box = document.querySelector("#xListView .xsec"); if (!box) return;
+  const ok = X.snapState === "ok";
+  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  [["xPrice", "주가 (" + (ok ? X.snap.as_of.slice(5).replace("-", "/") + " 종가" : "시세 요약 없음") + ")", PRICE_BANDS, "price"],
+   ["xDv", "그날 거래대금", DV_MINS, "dv"], ["xVr", "거래량 변화 (직전 20거래일 평균 대비)", VR_MINS, "vr"]].forEach(([id, label, list, key]) => {
+    let sel = $(id);
+    if (!sel) {
+      const lab = document.createElement("label"); lab.htmlFor = id; lab.id = id + "Wrap";
+      lab.appendChild(document.createTextNode(label + " "));
+      sel = document.createElement("select"); sel.id = id; lab.appendChild(sel); box.appendChild(lab);
+      sel.addEventListener("change", e => { X[key] = e.target.value; X.shown = EXPLORE_PAGE; X.msg = ""; paintExplore(); });
+    } else sel.parentNode.firstChild.textContent = label + " ";
+    sel.innerHTML = list.map(b => opt(b.id, b.label)).join(""); sel.value = X[key];
+    sel.parentNode.hidden = !ok;
+  });
+  const sort = $("xSort");
+  if (sort) {
+    sort.querySelectorAll("option[data-snap]").forEach(o => o.remove());
+    if (ok) SNAP_SORTS.forEach(v => { const o = document.createElement("option"); o.value = v.id; o.textContent = v.label; o.dataset.snap = "1"; sort.appendChild(o); });
+    if (!ok && SNAP_SORTS.some(v => v.id === X.sort)) X.sort = "cap-desc";
+    sort.value = X.sort;
+  }
+}
+const snapArg = () => (X.snapState === "ok" ? { items: X.snap.items, price: X.price, dv: X.dv, vr: X.vr } : null);
+
+async function loadUniverse() {
+  if (X.data || X.loading) return;
+  X.loading = true; X.failed = false; paintExplore();
+  loadSnapshot();   // 기다리지 않는다 — 다 읽히면 다시 그린다
+  try {
+    const res = await fetch("data/universe.json"); if (!res.ok) throw new Error("no file");
+    const u = await res.json(); if (!u || !Array.isArray(u.items)) throw new Error("bad file");
+    u.items = u.items.filter(x => x && typeof x.sym === "string" && x.sym);
+    X.data = u; fillSectorPick();
+  } catch (e) { X.failed = true; }
+  X.loading = false; paintExplore();
+  if (currentTab === "watch") renderWatch();   // 관심종목 탭의 섹터 표시를 채운다
+}
+// 섹터 고르기 상자와, 섹터를 골랐을 때만 보이는 산업 고르기 상자를 채운다
+function fillSectorPick() {
+  const u = X.data; if (!u) return;
+  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  const stocks = stocksOf(u.items), nEtf = u.items.length - stocks.length;   // 섹터 분류는 주식에만 있다
+  $("xSector").innerHTML = opt("all", "전체 섹터 (주식 " + stocks.length + ")")
+    + sectorCounts(stocks).map(c => opt(c.id, (c.id === "none" ? "분류 미확인" : sectorName(c.id) || c.id) + " (" + c.n + ")")).join("");
+  $("xSector").value = X.sector;
+  const inds = X.sector === "all" || X.sector === "none" ? [] : industryCounts(u.items, X.sector);
+  $("xIndWrap").hidden = !inds.length;
+  $("xInd").innerHTML = opt("all", "전체 산업") + inds.map(c => opt(c.id, c.id + " (" + c.n + ")")).join("");
+  $("xInd").value = X.ind;
+  const ic = indexCounts(u.items), inames = u.indexes || {};
+  $("xIdxWrap").hidden = Object.keys(ic).length < 2 && !nEtf;
+  if (nEtf && $("xIdxWrap").firstChild && $("xIdxWrap").firstChild.nodeType === 3) $("xIdxWrap").firstChild.textContent = "종류 · 속한 지수 ";
+  $("xIdx").innerHTML = opt("all", "전체 (" + u.items.length + ")")
+    + (nEtf ? opt("stock", "주식만 (" + stocks.length + ")") + opt("etf", "ETF 만 (" + nEtf + ")") : "") + Object.keys(inames).filter(k => ic[k]).map(k => opt(k, inames[k] + " (" + ic[k] + ")")).join("");
+  $("xIdx").value = X.idx;
+}
+// 종목이 속한 지수 이름: "S&P 500 · 나스닥 100"
+function indexText(x) {
+  const names = (X.data && X.data.indexes) || {};
+  return (x.idx || []).map(k => names[k] || k).join(" · ");
+}
+// 목록 보기 / 섹터 비교 보기 전환
+function exploreMode(mode) {
+  X.mode = mode === "sector" ? "sector" : mode === "company" ? "company" : "list";   // "company" = 기업 정보 화면(company.js)
+  document.querySelectorAll("#xMode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === X.mode)));
+  $("xListView").hidden = X.mode !== "list"; $("xSecView").hidden = X.mode !== "sector"; $("xCoView").hidden = X.mode !== "company";
+  $("xScope").hidden = X.mode === "company"; $("xMode").hidden = X.mode === "company" || !X.data;
+  if (X.mode === "sector") paintSectors(); else paintExplore();
+}
+// 섹터 비교에서 섹터·산업을 누르면 그 조건으로 종목 목록을 보여 준다
+function exploreShow(sector, ind) {
+  X.theme = null; X.q = ""; $("xQuery").value = ""; X.band = "all"; X.idx = "all"; X.sector = sector; X.ind = ind || "all"; X.price = "all"; X.dv = "all"; X.vr = "all"; X.shown = EXPLORE_PAGE; X.msg = "";
+  fillSectorPick(); fillSnapPick(); exploreMode("list");
+  $("xMode").scrollIntoView({ block: "start" });
+}
+// 테마 카드(sectors.js)의 "이 테마 종목 목록에서 보기": 다른 조건을 모두 지우고 그 테마의 산업들로 거른 종목 목록을 연다
+function exploreShowTheme(theme) {
+  if (!theme || !Array.isArray(theme.industries) || !theme.industries.length) return;
+  exploreShow("all", "all");
+  X.theme = { id: String(theme.id || ""), name: String(theme.name || ""), industries: theme.industries.slice() };
+  X.sort = "cap-desc"; if ($("xSort")) $("xSort").value = X.sort;
+  paintExplore();
+  $("xMode").scrollIntoView({ block: "start" });
+}
+// 목록 위 "테마로 거름" 줄 (칸은 처음 그릴 때 #xReset 바로 앞에 만든다. index.html 은 그대로)
+function paintThemeBar(n) {
+  let bar = $("xThemeBar");
+  if (!bar) {
+    const at = $("xReset"); if (!at) return;
+    bar = document.createElement("div"); bar.id = "xThemeBar"; bar.className = "xtbar"; bar.setAttribute("role", "status");
+    bar.innerHTML = `<p class="xtline"><b class="xttag">테마</b><span id="xThemeTxt"></span></p><div class="xacts xtacts">`
+      + `<button type="button" class="wbtn" id="xThemeBack">테마 보기로 돌아가기</button><button type="button" class="wbtn" id="xThemeOff">테마 거르기 끄기</button></div>`;
+    at.parentNode.insertBefore(bar, at);
+    $("xThemeOff").addEventListener("click", () => { X.theme = null; X.shown = EXPLORE_PAGE; X.msg = ""; paintExplore(); });
+    $("xThemeBack").addEventListener("click", () => { if (typeof THEME !== "undefined") THEME.view = "theme"; exploreMode("sector"); $("xMode").scrollIntoView({ block: "start" }); });
+  }
+  if (typeof xHide === "function") xHide(bar, !X.theme); else bar.hidden = !X.theme;
+  if (!X.theme) return;
+  xSetText($("xThemeTxt"), X.theme.name + " — 산업 " + X.theme.industries.length + "개(" + X.theme.industries.join(" · ") + ")에 든 주식만 보입니다"
+    + (n != null ? " · 이 조건에서 " + n + "개" : "") + ". 테마 묶음은 이 화면이 정한 것이며 공식 분류가 아닙니다. 다른 조건(섹터·시가총액 구간·찾기)과 함께 걸립니다.");
+}
+function exploreRow(x, inWatch) {
+  const has = !!books[x.sym], listed = inWatch.has(x.sym), s = esc(x.sym);
+  const kind = x.type === "etf" ? "<em>ETF</em>" : "";
+  const etf = isEtf(x);
+  const cls = etf ? "상장지수펀드 · 종류는 확인 전" : x.sector ? esc(sectorName(x.sector) || x.sector) + (x.industry ? " · " + esc(x.industry) : "") : "분류 미확인";
+  const idx = indexText(x), day = x.asof ? " · " + x.asof.slice(5).replace("-", "/") : etf ? " · 기준일 미표시" : "";
+  const act = listed ? `<span class="xin">관심종목에 있음</span>`
+    : `<button type="button" class="wbtn" data-xadd="${s}"${canEdit() && !W.busy ? "" : " disabled"}>관심종목에 추가</button>`;
+  const open = has ? `<button type="button" class="wbtn" data-xopen="${s}">차트 열기</button>` : "";
+  const r = X.snapState === "ok" ? X.snap.items[x.sym] : null;
+  const quote = r ? X.snap.as_of.slice(5).replace("-", "/") + " 종가 $" + r.c.toFixed(2) + " · 전일 대비 " + snapPct(r.chg)
+      + (r.r21 != null ? " · 21거래일 " + snapPct(r.r21) : "") + " · 거래대금 " + snapDv(r.dv_m)
+      + (r.vr != null ? " · 거래량 평균의 " + r.vr.toFixed(2) + "배" : "") + (r.check ? " · 큰 변동이라 확인 중" : "")
+    : X.snapState === "ok" ? "시세 요약 없음" : "";
+  return `<li class="xitem"><div class="xhead"><span class="wname"><b>${s}</b>${kind}<small>${esc(x.name || "")}</small><small class="xcls">${cls}</small>${idx ? `<small class="xcls">${esc(idx)}</small>` : ""}${quote ? `<small class="xcls num" style="white-space:normal;overflow:visible">${esc(quote)}</small>` : ""}</span>
+    <span class="xcap num"><b>${capText(x.cap_b)}</b><small>${etf ? "운용자산" : "시가총액"}${day}</small></span></div>
+    <div class="xacts"><button type="button" class="wbtn" data-xco="${s}">${etf ? "종목 정보" : "기업 정보"}</button>${open}${act}</div></li>`;
+}
+function paintExplore() {
+  const box = $("xList"); if (!box) return;
+  const st = $("xState"), u = X.data;
+  if (X.mode === "company") paintCompany();   // 기업 정보 화면은 목록을 다 읽기 전에도 아는 만큼 먼저 그린다
+  if (X.loading) { st.textContent = "종목 목록을 불러오는 중…"; st.className = "xstate"; box.innerHTML = ""; $("xMore").hidden = true; $("xCount").textContent = ""; return; }
+  if (X.failed) { st.textContent = "종목 목록 파일을 읽지 못했습니다. 탭을 다시 눌러 주세요."; st.className = "xstate warn"; box.innerHTML = ""; $("xMore").hidden = true; $("xCount").textContent = ""; return; }
+  if (!u) return;
+  if (!u.items.length) { st.textContent = "수집된 종목 0개 · 아직 보여 줄 목록이 없습니다."; st.className = "xstate warn"; box.innerHTML = ""; $("xMore").hidden = true; return; }
+  if (st.className !== "xstate") st.className = "xstate";
+  const nEtf = u.items.length - stocksOf(u.items).length;
+  const lag = snapLag();
+  xSetText(st, "수집된 종목 " + u.items.length + "개 기준" + (nEtf ? "(주식 " + (u.items.length - nEtf) + " · ETF " + nEtf + ", 주식 기준일 " : "(기준일 ") + asOfText(u) + ") · 실시간 아님"
+    + (X.snapState === "ok" ? " · 주가·거래량 요약 " + X.snap.n + "개(" + X.snap.as_of + " 종가" + (lag > 0 ? ", 최신 확정 거래일보다 " + lag + "거래일 전" : "") + ")" : ""));
+  xSetText($("xScope"), (u.scope || "") + " 시가총액은 출처 페이지 저장본에 적힌 값이며 종목 줄마다 기준일을 적었습니다."
+    + (nEtf ? " ETF 는 시가총액 대신 운용자산을 적었고, 아래 시가총액 구간과 정렬에서는 그 운용자산으로 견줍니다." : "")
+    + (u.sector_as_of ? " 섹터·산업 분류 기준일은 " + u.sector_as_of + " 입니다." : ""));
+  xHide($("xMode"), X.mode === "company");
+  if (X.mode === "company") return;
+  if (X.mode === "sector") { paintSectors(); return; }
+  document.querySelectorAll("#xBand button").forEach(b => { const v = String(b.dataset.band === X.band); if (b.getAttribute("aria-pressed") !== v) b.setAttribute("aria-pressed", v); });
+  let list = exploreFilter(u.items, X.q, X.band, X.sort, X.sector, X.ind, u.sectors, X.idx, snapArg());
+  if (X.theme) list = exploreThemeFilter(list, X.theme.industries);
+  paintThemeBar(list.length);
+  const inWatch = new Set(watchItems(order, W.docs).map(v => v.sym));
+  xSetText($("xCount"), list.length ? "찾은 종목 " + list.length + "개" + (list.length > X.shown ? " · 위에서 " + X.shown + "개 표시" : "") : "");
+  xSetText($("xMsg"), X.msg);
+  xHide($("xReset"), !(X.q.trim() || X.band !== "all" || X.sector !== "all" || X.ind !== "all" || X.idx !== "all" || X.price !== "all" || X.dv !== "all" || X.vr !== "all" || !!X.theme));
+  if (list.length) xPaintRows(box, list.slice(0, X.shown).map(x => ({ sym: x.sym, html: exploreRow(x, inWatch) })));
+  else box.innerHTML = `<li class="xitem wempty">${X.idx === "etf" && X.sector !== "all" ? "ETF 는 섹터 분류가 없어 섹터를 고르면 나오지 않습니다. 섹터를 \"전체 섹터\"로 바꿔 주세요. " : ""}조건에 맞는 종목이 수집된 ${u.items.length}개 안에 없습니다. 아직 수집하지 않은 종목일 수 있습니다. 관심종목 탭에서 티커를 직접 넣으면 자동 업데이트가 시세를 찾아봅니다.</li>`;
+  xHide($("xMore"), list.length <= X.shown);
+  xSetText($("xFoot"), "출처: " + (u.source || "") + ". " + (u.sector_source ? "섹터·산업 출처: " + u.sector_source + ". " + (u.sector_note || "") + " " : "") + (u.as_of_note ? "시가총액 기준 시점: " + u.as_of_note + " " : "") + (u.etf_source ? "ETF 출처: " + u.etf_source + ". " + (u.etf_note || "") + " " : "") + (u.not_covered || "") + (X.snapState === "ok" ? " 주가·거래량 요약 출처: " + (X.snap.source || "") + ". " + (X.snap.as_of_note || "") + " " + (X.snap.note || "") : "")
+    + " 목록의 순서는 고른 정렬 기준(시가총액·티커·등락률·거래량 같은 숫자)일 뿐 추천 순위가 아니며, 과거 등락률은 앞으로의 성과를 뜻하지 않습니다.");
+}
+
+if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부분 (node 테스트에서는 건너뜀)
+  $("xBand").innerHTML = CAP_BANDS.map(b => `<button type="button" class="pick" data-band="${b.id}" aria-pressed="${b.id === X.band}">${b.label}</button>`).join("");
+  let xQueryRaf = 0;   // 빠르게 칠 때는 한 화면 그리기(프레임)에 한 번만 다시 그린다 — 마지막 글자는 늘 반영(로드맵 U)
+  $("xQuery").addEventListener("input", e => { X.q = e.target.value; X.shown = EXPLORE_PAGE; X.msg = "";
+    if (xQueryRaf) return; const go = () => { xQueryRaf = 0; paintExplore(); };
+    xQueryRaf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(go) : setTimeout(go, 16); });
+  $("xForm").addEventListener("submit", e => { e.preventDefault(); $("xQuery").blur(); });
+  $("xSector").addEventListener("change", e => { X.sector = e.target.value; X.ind = "all"; X.shown = EXPLORE_PAGE; X.msg = ""; fillSectorPick(); paintExplore(); });
+  $("xInd").addEventListener("change", e => { X.ind = e.target.value; X.shown = EXPLORE_PAGE; X.msg = ""; paintExplore(); });
+  $("xReset").addEventListener("click", () => { X.theme = null; X.q = ""; X.band = "all"; X.sector = "all"; X.ind = "all"; X.idx = "all"; X.price = "all"; X.dv = "all"; X.vr = "all"; X.shown = EXPLORE_PAGE; X.msg = ""; $("xQuery").value = ""; fillSectorPick(); fillSnapPick(); paintExplore(); });
+  $("xIdx").addEventListener("change", e => { X.idx = e.target.value; X.shown = EXPLORE_PAGE; X.msg = ""; paintExplore(); });
+  $("xMode").addEventListener("click", e => { const b = e.target.closest("button[data-mode]"); if (b && X.data) exploreMode(b.dataset.mode); });
+  $("xSort").addEventListener("change", e => { X.sort = e.target.value; X.shown = EXPLORE_PAGE; paintExplore(); });
+  $("xBand").addEventListener("click", e => { const b = e.target.closest("button[data-band]"); if (!b) return; X.band = b.dataset.band; X.shown = EXPLORE_PAGE; X.msg = ""; paintExplore(); });
+  $("xMore").addEventListener("click", () => { X.shown += EXPLORE_PAGE; paintExplore(); });
+  $("xList").addEventListener("click", e => {
+    const open = e.target.closest("button[data-xopen]"); if (open) { openChart(open.dataset.xopen); return; }
+    const co = e.target.closest("button[data-xco]"); if (co) { X.msg = ""; openCompany(co.dataset.xco); return; }
+    const add = e.target.closest("button[data-xadd]"); if (!add) return;
+    if (!canEdit()) { X.msg = "관심종목 저장소가 아직 준비되지 않았습니다. 잠시 뒤 다시 눌러 주세요."; paintExplore(); return; }
+    const keep = $("watchAdd").value;   // 관심종목 탭에 쓰던 입력은 건드리지 않는다
+    Promise.resolve(watchAdd(add.dataset.xadd)).then(() => { $("watchAdd").value = keep; X.msg = W.msg; paintExplore(); });
+  });
+  { const st = document.createElement("style");   // 테마 거르기 줄
+    st.textContent = "#xList>.xitem{content-visibility:auto;contain-intrinsic-size:auto 150px}"   // 화면 밖 종목 줄은 배치 계산을 미룬다(로드맵 U — 휴대폰에서 찾기 빠르게)
+      + ".xtbar{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--ma20);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}.xtbar[hidden]{display:none}"
+      + ".xtline{margin:0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}.xttag{display:inline-block;margin-right:6px;font-size:11px;font-weight:600;color:var(--bg);background:var(--ma20);border-radius:999px;padding:1px 8px}"
+      + ".xtbar .xtacts{padding:0;justify-content:flex-start}";
+    document.head.appendChild(st); }
+  onShow.explore = () => { if (!X.data) loadUniverse(); else paintExplore(); };
+  const showWatch = onShow.watch;   // 관심종목 탭도 섹터를 보여 주므로, 그 탭을 열 때 종목 목록을 읽어 둔다
+  onShow.watch = () => { if (!X.data && !X.loading && !X.failed) loadUniverse(); showWatch(); };
+}
