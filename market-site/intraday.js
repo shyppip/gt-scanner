@@ -4,6 +4,7 @@
 // 무료 한도: 1분에 8번, 하루 800번(UTC 자정 = 한국시간 09:00 에 초기화). 장중에는 1분마다 2번(봉 + 시세), 장이 닫혀 있으면 5분마다 1번(시세)만 부른다.
 // 커넥터에서 온 글자는 textContent 로만 넣는다. 예측·매수·매도 신호는 만들지 않는다. live.js 다음에 불러온다.
 // 계산만 하는 rtParseSeries·rtParseQuote·rtEtMs·rtSession·rtView·rtSma·rtVwap·rtDayStats 는 node 로 require 해서 테스트할 수 있다.
+// 2026-12-26 13:50: 봉을 받지 못하면(커넥터 없음 · 한도 · 연결 끊김) 빈 칸 대신 저장 일봉을 그린다(rtSaved · savedNow · paintSaved, #rtSaved 안내 줄). R.rows 에는 넣지 않으므로 봉이 오면 저절로 바뀐다.
 // 2026-12-18 15:40: 차트 위 평균선 20(봉 20개 종가 평균)·VWAP 선(켜고 끄기, localStorage "rt-lines")과 마지막 거래일 요약 칸(#rtStats)을 더했다. 커넥터 호출 수는 그대로다.
 const RT_SIZES = { "1min": 390, "5min": 156, "15min": 130 }, RT_DAYS = { "1min": 1, "5min": 2, "15min": 5 }, RT_DAY_CAP = 760;
 
@@ -129,6 +130,14 @@ function rtSesStats(rows) {
   for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]; if (rtSesOf(r.t.slice(11, 16)) !== name) break; hi = Math.max(hi, r.h); lo = Math.min(lo, r.l); vol += r.v; n++; }
   return { name, high: hi, low: lo, vol, bars: n, from: rows[rows.length - n].t };
 }
+// 봉을 받지 못했을 때 대신 그릴 저장 일봉(2026-12-26). rows = books 의 [{d,o,h,l,c,v}](오래된 것부터), iv = 고른 기간 단추
+// → {all 저장된 전부, n 보일 봉 수, name 기간 이름, to 마지막 날}. 1개월 21 · 1년 252 · 5년은 저장된 전부 · 나머지(분봉 · 5일 · 3개월)는 63거래일. 봉이 2개 미만이면 null
+function rtSaved(rows, iv) {
+  const all = (rows || []).filter(r => r && /^\d{4}-\d{2}-\d{2}$/.test(r.d) && [r.o, r.h, r.l, r.c].every(v => v > 0)).map(r => ({ t: r.d + " 00:00:00", o: r.o, h: r.h, l: r.l, c: r.c, v: r.v || 0 }));
+  if (all.length < 2) return null;
+  const want = iv === "1mo" ? 21 : iv === "1y" ? 252 : iv === "5y" ? all.length : 63, n = Math.min(want, all.length);
+  return { all, n, name: n < want || iv === "5y" ? n + "거래일 전부" : iv === "1mo" ? "1개월" : iv === "1y" ? "1년" : "3개월", to: all[all.length - 1].t.slice(0, 10) };
+}
 // 차트 이름표 자리(2026-12-25 15:3x). boxes = 이미 자리를 잡은 네모 [{x0,y0,x1,y1}], 이름표 왼쪽 끝 x · 가운데 y · 폭 w · 높이 h, B = {left, top, bottom}
 // 원래 자리가 비었으면 그대로 돌려준다. 겹치면 겹친 네모 바로 위 · 아래 · 왼쪽 가운데 가장 가까운 빈자리(왼쪽으로 가는 것은 0.35 로 셈), 빈자리가 없으면 원래 자리
 function rtPlace(boxes, x, y, w, h, B) {
@@ -141,7 +150,7 @@ function rtPlace(boxes, x, y, w, h, B) {
 function rtTagY(a, b, h, top, bottom) {
   if (b == null || Math.abs(a - b) >= h) return a; const s = a > b ? 1 : -1, y = b + s * h; return y - h / 2 < top || y + h / 2 > bottom ? b - s * h : y;
 }
-if (typeof module !== "undefined") module.exports = { rtPlace, rtTagY, rtParseSeries, rtParseQuote, rtEtMs, rtSession, rtView, rtSma, rtVwap, rtDayStats, rtEtStr, rtParseAlpaca, rtNextToken, rtJoinBars, rtSpan, rtSplitNote, rtSesOf, rtSesStats };
+if (typeof module !== "undefined") module.exports = { rtSaved, rtPlace, rtTagY, rtParseSeries, rtParseQuote, rtEtMs, rtSession, rtView, rtSma, rtVwap, rtDayStats, rtEtStr, rtParseAlpaca, rtNextToken, rtJoinBars, rtSpan, rtSplitNote, rtSesOf, rtSesStats };
 
 if (typeof document !== "undefined") (function () {
   const $id = id => document.getElementById(id), box = $id("rtBox"), cv = $id("rtCv"); if (!box || !cv) return;
@@ -149,7 +158,7 @@ if (typeof document !== "undefined") (function () {
     AL_BACK = { "1min": 12, "5min": 12, "15min": 12, "5d": 9, "1mo": 31, "3mo": 100, "1y": 372, "5y": 1840 }, AL_PAGES = 6, LONG = { "5d": 1, "1mo": 1, "3mo": 1, "1y": 1, "5y": 1 }, DAILY = { "3mo": 1, "1y": 1, "5y": 1 };   // 기간 버튼(5일·1개월·3개월·1년·5년)은 Stock Relay 봉으로만 그린다
   const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  const R = { sym: null, iv: AL_TF[read(KEY_IV, "5min")] ? read(KEY_IV, "5min") : "5min", rows: [], q: null, at: 0, seriesAt: 0, busy: false, stop: "", hover: -1, short: "", moAt: 0, started: false, mode: read(KEY_MODE, "all") === "reg" ? "reg" : "all", src: "", alFail: "", lines: Object.assign({ ma5: false, ma10: false, ma: true, vwap: true }, read(KEY_LINES, {})) };
+  const R = { sym: null, iv: AL_TF[read(KEY_IV, "5min")] ? read(KEY_IV, "5min") : "5min", rows: [], q: null, at: 0, seriesAt: 0, busy: false, stop: "", hover: -1, short: "", moAt: 0, started: false, mode: read(KEY_MODE, "all") === "reg" ? "reg" : "all", src: "", alFail: "", fail: "", why: "", said: "", lines: Object.assign({ ma5: false, ma10: false, ma: true, vwap: true }, read(KEY_LINES, {})) };
   if (LONG[R.iv]) R.mode = "all";
   const kst = (ms, withDay) => { const k = new Date(ms + 9 * 3600000), p = n => String(n).padStart(2, "0"); return (withDay ? p(k.getUTCMonth() + 1) + "/" + p(k.getUTCDate()) + " " : "") + p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); };
   const money = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -159,6 +168,7 @@ if (typeof document !== "undefined") (function () {
   const auto = $id("rtAuto"); if (auto) { auto.checked = read(KEY_AUTO, true) !== false; auto.addEventListener("change", () => { write(KEY_AUTO, auto.checked); note(); if (auto.checked) tick(); }); }
 
   function note(extra) {
+    if (extra) R.said = extra;
     if (R.mode === "all" && R.src === "al") { text("rtNote", (extra ? extra + " " : "") + (DAILY[R.iv] ? "긴 기간 차트는 같은 티커를 예전에 다른 회사가 썼다면 옛 구간이 그 회사 값일 수 있습니다. " : "") + "24시간 봉(프리·정규·애프터·야간) 출처: 직접 만든 Stock Relay 커넥터(Alpaca 무료 자료). 봉은 15분 늦게 옵니다. 옅게 칠한 곳이 정규장 밖입니다. 주식 분할이 있었으면 그 앞 가격도 지금 1주 기준으로 바꿔 보입니다. 주황 점선은 지금 가격(정규장: Twelve Data 실시간, 야간: 참고 호가, 프리·애프터: 시간외 가격)이고, 없으면 봉의 마지막 값(15분 전)이 가장 최근 값입니다. "
       + (auto && auto.checked ? "거래가 있는 동안 1분마다 새로 받습니다." : "자동 갱신이 꺼져 있습니다.") + " 매수·매도 추천이 아닙니다."); return; }
     const n = calls(0), every = R.q && R.q.open ? "장중이라 1분마다 새로 받습니다." : "정규장이 닫혀 있어 봉은 그대로이고, 시간외 가격만 5분마다 확인합니다.";
@@ -196,20 +206,31 @@ if (typeof document !== "undefined") (function () {
     text("rtState", (q.open ? "장중" : "정규장 마감" + (q.day ? " (" + q.day.slice(5).replace("-", "/") + " 종가)" : "")) + " · " + kst(R.at) + " 받음");
   }
 
+  // 봉을 받지 못한 종목이면 저장 일봉(books — 분할 조정, 배당 미반영, 확정분). 한 번 실패한 뒤에는 다시 받는 동안에도 그대로 보여 깜빡이지 않게 한다. 봉이 오면 저절로 사라진다
+  function savedNow() { return !R.rows.length && R.fail && R.fail === R.sym && typeof books !== "undefined" && books[R.sym] ? rtSaved(books[R.sym].rows, R.iv) : null; }
+  function paintSaved(sv) {
+    let el = $id("rtSaved"); cv.setAttribute("aria-label", sv ? "저장된 일봉 캔들 차트(실시간 아님)" : "실시간 봉 캔들 차트");
+    if (!el) { if (!sv) return; el = document.createElement("p"); el.id = "rtSaved"; el.setAttribute("role", "status"); el.style.cssText = "margin:0;padding:8px 10px;border-left:3px solid var(--ma5);background:var(--bg);border-radius:0 8px 8px 0;font-size:12.5px;line-height:1.5;color:var(--soft);overflow-wrap:anywhere"; el.appendChild(document.createElement("b")).style.cssText = "display:block;color:var(--ink);font-weight:600"; el.appendChild(document.createElement("span")); cv.before(el); }
+    el.hidden = !sv; if (!sv) return;
+    const a = "실시간 아님 · 저장된 일봉 " + sv.name + " (" + sv.to.slice(2).replace(/-/g, "/") + " 종가까지)", b = R.busy ? "실시간 봉을 다시 받는 중입니다…" : (R.why || "실시간 봉을 받지 못했습니다.") + (/새로 고침|열면/.test(R.why) ? "" : " 새로 고침을 누르면 다시 받습니다.");
+    if (el.firstChild.textContent !== a) el.firstChild.textContent = a; if (el.lastChild.textContent !== b) el.lastChild.textContent = b;
+  }
   function draw() {
     const dpr = window.devicePixelRatio || 1, w = Math.max(240, cv.clientWidth || 340), tz = window.tszK || 1, h = 300, g = cv.getContext("2d"), css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue(k).trim() || "#888";
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); g.font = 11 * tz + "px system-ui, sans-serif"; g.textBaseline = "middle";
-    const base = R.src === "al" ? R.rows : rtView(R.rows, RT_DAYS[R.iv]), q = R.q, ov = window.rtOvernight;
+    // 받은 봉이 없고 받기가 실패했으면 저장 일봉을 대신 그린다(savedNow). al = 24시간 봉 또는 저장 일봉, day = 봉 하나가 하루(또는 한 주), ivv = 옆 파일에 알려 줄 봉 종류
+    const sv = savedNow(), full = sv ? sv.all : R.rows, al = R.src === "al" || !!sv, day = !!sv || R.src === "al" && !!DAILY[R.iv], ivv = sv ? "1y" : R.iv; paintSaved(sv);
+    const base = sv ? full.slice(-sv.n) : R.src === "al" ? R.rows : rtView(R.rows, RT_DAYS[R.iv]), q = R.q, ov = window.rtOvernight;
     // 확대·이동: R.zoom = 보여 줄 봉 수(0 이면 전부), R.pan = 오른쪽 끝에서 몇 봉 과거로 옮겼는지
     const zn = R.zoom && R.zoom < base.length ? R.zoom : base.length; R.pan = Math.max(0, Math.min(R.pan || 0, base.length - zn));
     const vEnd = base.length - R.pan, vStart = Math.max(0, vEnd - zn), rows = base.slice(vStart, vEnd); paintZoom(base.length, zn);
     // 지금 가격(실시간) 이름표: 24시간 봉은 15분 늦으므로, 정규장이면 Twelve Data 가격, 야간이면 참고 호가, 프리·애프터면 시간외 가격을 따로 그린다
-    const livePx = R.src === "al" ? (q && q.open ? q.price : ov && ov.price > 0 && Date.now() - ov.at < 300000 ? ov.price : q && q.ext && Date.now() / 1000 - q.extAt < 1200 ? q.ext : null) : (q && q.ext ? q.ext : null);
+    const livePx = al ? (q && q.open ? q.price : ov && ov.price > 0 && Date.now() - ov.at < 300000 ? ov.price : q && q.ext && Date.now() / 1000 - q.extAt < 1200 ? q.ext : sv && q ? q.price : null) : (q && q.ext ? q.ext : null);
     if (!rows.length) { g.fillStyle = col("--muted"); g.textAlign = "center";   // 긴 안내(connWhy·connNone)는 캔버스 폭에 맞춰 줄을 나눠 가운데에 쓴다(2026-12-19 14:10)
       const msg = R.stop || (R.busy ? "불러오는 중…" : "아직 받은 봉이 없습니다"), lines = [], maxW = Math.max(60, w - 24); let cur = "";
       String(msg).split(" ").forEach(word => { const t = cur ? cur + " " + word : word; if (cur && g.measureText(t).width > maxW) { lines.push(cur); cur = word; } else cur = t; }); if (cur) lines.push(cur);
-      const lh = 18 * tz, y0 = h / 2 - (lines.length - 1) * lh / 2; lines.slice(0, 8).forEach((ln, i) => g.fillText(ln, w / 2, y0 + i * lh)); return; }
+      const lh = 18 * tz, y0 = h / 2 - (lines.length - 1) * lh / 2; lines.slice(0, 8).forEach((ln, i) => g.fillText(ln, w / 2, y0 + i * lh)); R.geom = null; return; }
     const padR = Math.round(58 * tz), padT = 12, volH = 40, axisH = Math.round(18 * tz), plotH = h - padT - volH - axisH - 8, plotW = w - padR, n = rows.length, bw = plotW / n;
     let lo = Math.min(...rows.map(r => r.l)), hi = Math.max(...rows.map(r => r.h));
     if (livePx) { lo = Math.min(lo, livePx); hi = Math.max(hi, livePx); }
@@ -221,11 +242,11 @@ if (typeof document !== "undefined") (function () {
     g.strokeStyle = line; g.lineWidth = 1; g.fillStyle = muted; g.textAlign = "left";
     for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, yy = Math.round(y(v)) + 0.5; g.globalAlpha = 0.6; g.beginPath(); g.moveTo(0, yy); g.lineTo(plotW, yy); g.stroke(); g.globalAlpha = 1; if (!tagYs.some(t => Math.abs(t - yy) < 14 * tz)) g.fillText(v >= 1000 ? v.toFixed(0) : v.toFixed(2), plotW + 6, yy); }
     // 24시간 봉일 때 정규장(뉴욕 09:30~16:00) 밖은 옅게 칠한다
-    if (R.src === "al" && !DAILY[R.iv]) { g.fillStyle = muted; g.globalAlpha = 0.08; rows.forEach((r, i) => { const hm = r.t.slice(11, 16); if (hm < "09:30" || hm >= "16:00") g.fillRect(i * bw, padT, bw + 0.5, plotH); }); g.globalAlpha = 1; }
+    if (al && !day) { g.fillStyle = muted; g.globalAlpha = 0.08; rows.forEach((r, i) => { const hm = r.t.slice(11, 16); if (hm < "09:30" || hm >= "16:00") g.fillRect(i * bw, padT, bw + 0.5, plotH); }); g.globalAlpha = 1; }
     if (typeof stbBand === "function") { try { stbBand(g, { sym: R.sym, y, lo, hi, plotW, padT, plotH, livePx, lastPx: lastC, days: rows.map(r => r.t.slice(0, 10)), bw }); } catch (e) { g.globalAlpha = 1; /* 멈췄던 가격대 띠(stopband.js)가 실패해도 차트는 그린다 */ } }
     // 날짜가 바뀌는 곳
     g.textAlign = "left";
-    if (!(R.src === "al" && (DAILY[R.iv] || R.iv === "1mo"))) rows.forEach((r, i) => { if (i && r.t.slice(0, 10) !== rows[i - 1].t.slice(0, 10)) { const xx = Math.round(i * bw) + 0.5; g.setLineDash([3, 4]); g.strokeStyle = muted; g.beginPath(); g.moveTo(xx, padT); g.lineTo(xx, padT + plotH + volH + 4); g.stroke(); g.setLineDash([]); } });
+    if (!day && !(al && R.iv === "1mo")) rows.forEach((r, i) => { if (i && r.t.slice(0, 10) !== rows[i - 1].t.slice(0, 10)) { const xx = Math.round(i * bw) + 0.5; g.setLineDash([3, 4]); g.strokeStyle = muted; g.beginPath(); g.moveTo(xx, padT); g.lineTo(xx, padT + plotH + volH + 4); g.stroke(); g.setLineDash([]); } });
     // 거래량
     const maxV = Math.max(1, ...rows.map(r => r.v)), vTop = padT + plotH + 6;
     rows.forEach((r, i) => { const vh = r.v / maxV * volH; g.fillStyle = r.c >= r.o ? up : down; g.globalAlpha = 0.45; g.fillRect(x(i) - Math.max(0.5, bw * 0.35), vTop + volH - vh, Math.max(1, bw * 0.7), vh); }); g.globalAlpha = 1;
@@ -234,21 +255,21 @@ if (typeof document !== "undefined") (function () {
       g.beginPath(); g.moveTo(Math.round(xx) + 0.5, y(r.h)); g.lineTo(Math.round(xx) + 0.5, y(r.l)); g.stroke();
       const top = y(Math.max(r.o, r.c)), bot = y(Math.min(r.o, r.c)); g.fillRect(xx - bwid / 2, top, bwid, Math.max(1, bot - top)); });
     // 이동평균선(봉 20개)과 VWAP — 받은 봉 전체로 계산한 뒤 보이는 구간만 그린다
-    const skip = R.rows.length - base.length + vStart, ma = R.lines.ma ? rtSma(R.rows, MA_N).slice(skip, skip + n) : null, vw = R.lines.vwap ? rtVwap(R.rows).slice(skip, skip + n) : null;
+    const skip = full.length - base.length + vStart, ma = R.lines.ma ? rtSma(full, MA_N).slice(skip, skip + n) : null, vw = R.lines.vwap && !sv ? rtVwap(R.rows).slice(skip, skip + n) : null;
     const path = (vals, color, dash) => { g.save(); g.beginPath(); g.rect(0, padT - 2, plotW, plotH + 4); g.clip(); g.strokeStyle = color; g.lineWidth = 1.5; g.setLineDash(dash || []); g.beginPath(); let pen = false;
       vals.forEach((v, i) => { const brk = i && rows[i].t.slice(0, 10) !== rows[i - 1].t.slice(0, 10) && dash; if (v == null) { pen = false; return; } if (pen && !brk) g.lineTo(x(i), y(v)); else { g.moveTo(x(i), y(v)); pen = true; } });
       g.stroke(); g.restore(); };
-    if (R.lines.ma5) path(rtSma(R.rows, 5).slice(skip, skip + n), col("--ma5"));
-    if (R.lines.ma10) path(rtSma(R.rows, 10).slice(skip, skip + n), "#C9A2FF");
+    if (R.lines.ma5) path(rtSma(full, 5).slice(skip, skip + n), col("--ma5"));
+    if (R.lines.ma10) path(rtSma(full, 10).slice(skip, skip + n), "#C9A2FF");
     if (ma) path(ma, col("--ma20"));
-    if (typeof avlLine === "function") { try { avlLine(g, { sym: R.sym, days: rows.map(r => r.t.slice(0, 10)), mode: R.src === "al" && R.iv === "5y" ? "week" : R.src === "al" && DAILY[R.iv] ? "day" : "intra", x, y, lo, hi, plotW, padT, plotH, livePx, lastPx: lastC }); } catch (e) { g.setLineDash([]); /* 그날부터 평균 가격 선(avgline.js)이 실패해도 차트는 그린다 */ } }
+    if (typeof avlLine === "function") { try { avlLine(g, { sym: R.sym, days: rows.map(r => r.t.slice(0, 10)), mode: !sv && al && R.iv === "5y" ? "week" : day ? "day" : "intra", x, y, lo, hi, plotW, padT, plotH, livePx, lastPx: lastC }); } catch (e) { g.setLineDash([]); /* 그날부터 평균 가격 선(avgline.js)이 실패해도 차트는 그린다 */ } }
     // 기준 가격 대비 등락률(맨 위·맨 아래): 기준 = 정규장이 열려 있으면 전일 종가, 닫혀 있으면 마지막 정규장 종가
     const refPx = q ? (q.open ? q.prev : q.price) : 0;
     if (refPx > 0) { const pc = v => { const p = (v / refPx - 1) * 100; return (p < 0 ? "\u2212" : "+") + Math.abs(p).toFixed(2) + "%"; }; g.textAlign = "left"; g.fillStyle = hi >= refPx ? up : down; g.fillText(pc(hi), 4, padT + 7 * tz); g.fillStyle = lo >= refPx ? up : down; g.fillText(pc(lo), 4, padT + plotH - 7 * tz); }
     if (vw) path(vw, col("--vwap"), [6, 3]);   // VWAP 은 날마다 새로 시작하므로 날짜가 바뀌는 곳에서 선을 끊는다
     // 시각(한국시간)
     g.fillStyle = muted; g.textAlign = "center"; const marks = Math.min(tz > 1 && w < 420 ? 3 : 4, n), yy = h - axisH / 2;   // 큰 글자일 때 휴대폰에서는 시각이 서로 붙지 않게 3곳만
-    for (let k = 0; k < marks; k++) { const i = Math.round((n - 1) * (k + 0.5) / marks), ms = rtEtMs(rows[i].t); if (R.src === "al" && DAILY[R.iv]) g.fillText(R.iv === "3mo" ? rows[i].t.slice(5, 10).replace("-", "/") : rows[i].t.slice(2, 7).replace("-", "/"), x(i), yy); else if (isFinite(ms)) g.fillText(kst(ms, R.src === "al" ? R.iv !== "1min" : RT_DAYS[R.iv] > 1), x(i), yy); }
+    for (let k = 0; k < marks; k++) { const i = Math.round((n - 1) * (k + 0.5) / marks), ms = rtEtMs(rows[i].t); if (day) g.fillText((sv ? sv.n <= 63 : R.iv === "3mo") ? rows[i].t.slice(5, 10).replace("-", "/") : rows[i].t.slice(2, 7).replace("-", "/"), x(i), yy); else if (isFinite(ms)) g.fillText(kst(ms, R.src === "al" ? R.iv !== "1min" : RT_DAYS[R.iv] > 1), x(i), yy); }
     // 가로선과 이름표: 전일 종가(회색 점선), 지금 가격, 시간외 가격
     const tag = (v, color, label, dash, ty) => { if (!(v > lo && v < hi)) return; const yv = Math.round(y(v)) + 0.5; g.setLineDash(dash || []); g.strokeStyle = color; g.beginPath(); g.moveTo(0, yv); g.lineTo(plotW, yv); g.stroke(); g.setLineDash([]);
       if (label) { const yt = ty == null ? yv : ty; g.fillStyle = color; g.fillRect(plotW + 2, yt - 9 * tz, padR - 4, 18 * tz); g.fillStyle = col("--bg"); g.textAlign = "left"; g.fillText(label, plotW + 6, yt); } };
@@ -258,23 +279,23 @@ if (typeof document !== "undefined") (function () {
     if (livePx) tag(livePx, col("--ma5"), livePx >= 1000 ? livePx.toFixed(0) : livePx.toFixed(2), [5, 4]);
     // 이름표 자리: 산 날 · 판 날 표시와 왼쪽 위 · 아래 % 글자를 먼저 자리로 잡아 두고, "내 가격선" → "평단" 이름표가 빈자리를 찾는다(rtPlace)
     const spots = refPx > 0 ? [{ x0: 0, y0: padT, x1: 60 * tz, y1: padT + 14 * tz }, { x0: 0, y0: padT + plotH - 14 * tz, x1: 60 * tz, y1: padT + plotH }] : [];
-    if (typeof tmkSpots === "function") { try { spots.push(...tmkSpots(g, { sym: R.sym, iv: R.iv, al: R.src === "al", rows, x, y, lo, hi, plotW, padT, plotH })); } catch (e) { /* 표시 자리를 몰라도 이름표는 그린다 */ } }
+    if (typeof tmkSpots === "function") { try { spots.push(...tmkSpots(g, { sym: R.sym, iv: ivv, al, rows, x, y, lo, hi, plotW, padT, plotH })); } catch (e) { /* 표시 자리를 몰라도 이름표는 그린다 */ } }
     const put = (tx, ty, tw, th) => { const s = rtPlace(spots, tx, ty, tw, th, { left: 2, top: padT, bottom: padT + plotH }); spots.push({ x0: s.x, y0: s.y - th / 2, x1: s.x + tw, y1: s.y + th / 2 }); return s; };
     if (typeof plDraw === "function") { try { plDraw(g, { put, y, lo, hi, plotW, padT, plotH, sym: R.sym, livePx, lastPx: last.c }); } catch (e) { /* 내 가격선(pricelines.js)이 실패해도 차트는 그린다 */ } }
-    if (typeof evtDraw === "function") { try { evtDraw(g, { sym: R.sym, iv: R.iv, al: R.src === "al", all: base, from: vStart, n, x, plotW, padT, plotH, bottom: vTop + volH }); } catch (e) { /* 실적·배당·분할 표시(evtmarks.js)가 실패해도 차트는 그린다 */ } }
-    if (typeof tmkDraw === "function") { try { tmkDraw(g, { put, sym: R.sym, iv: R.iv, al: R.src === "al", rows, x, y, lo, hi, plotW, padT, plotH }); } catch (e) { /* 산 날·판 날 표시(mytrades.js)가 실패해도 차트는 그린다 */ } }
+    if (typeof evtDraw === "function") { try { evtDraw(g, { sym: R.sym, iv: ivv, al, all: base, from: vStart, n, x, plotW, padT, plotH, bottom: vTop + volH }); } catch (e) { /* 실적·배당·분할 표시(evtmarks.js)가 실패해도 차트는 그린다 */ } }
+    if (typeof tmkDraw === "function") { try { tmkDraw(g, { put, sym: R.sym, iv: ivv, al, rows, x, y, lo, hi, plotW, padT, plotH }); } catch (e) { /* 산 날·판 날 표시(mytrades.js)가 실패해도 차트는 그린다 */ } }
     if (typeof stbTag === "function") { try { stbTag(g, { put, plotW, padT, plotH }); } catch (e) { /* 띠 이름표가 실패해도 차트는 그린다 */ } }
     if (typeof avlTag === "function") { try { avlTag(g, { put, x, y, lo, hi, plotW, padT, plotH }); } catch (e) { /* 선 이름표가 실패해도 차트는 그린다 */ } }
     // 손가락으로 짚은 봉
     if (R.hover >= 0 && R.hover < n) { const xx = Math.round(x(R.hover)) + 0.5; g.strokeStyle = col("--soft"); g.globalAlpha = 0.7; g.beginPath(); g.moveTo(xx, padT); g.lineTo(xx, padT + plotH + volH + 6); g.stroke(); g.globalAlpha = 1; }
-    R.geom = { bw, n, rows, ma, vw, total: base.length };
+    R.geom = { bw, n, rows, ma, vw, total: base.length, sv: !!sv };
   }
   function readout() {
     const G = R.geom, el = $id("rtRead"); if (!el) return;
     if (!G || R.hover < 0 || R.hover >= G.n) { el.textContent = G && G.n ? "차트를 짚으면 그 봉의 시가·고가·저가·종가가 보입니다." : ""; return; }
     const r = G.rows[R.hover], ms = rtEtMs(r.t), f = v => v.toFixed(2), vol = r.v >= 1e6 ? (r.v / 1e6).toFixed(2) + "M" : r.v >= 1e3 ? (r.v / 1e3).toFixed(0) + "K" : String(r.v);
     const mv = G.ma && G.ma[R.hover], vv = G.vw && G.vw[R.hover];
-    el.textContent = (R.src === "al" && DAILY[R.iv] ? r.t.slice(0, 10) + (R.iv === "5y" ? " 주" : "") + " (미국 날짜)" : isFinite(ms) ? kst(ms, true) + " 한국시간" : r.t) + " · 시 " + f(r.o) + " 고 " + f(r.h) + " 저 " + f(r.l) + " 종 " + f(r.c) + " · 거래량 " + vol
+    el.textContent = (G.sv ? r.t.slice(0, 10) + " (미국 날짜)" : R.src === "al" && DAILY[R.iv] ? r.t.slice(0, 10) + (R.iv === "5y" ? " 주" : "") + " (미국 날짜)" : isFinite(ms) ? kst(ms, true) + " 한국시간" : r.t) + " · 시 " + f(r.o) + " 고 " + f(r.h) + " 저 " + f(r.l) + " 종 " + f(r.c) + " · 거래량 " + vol
       + (mv != null ? " · 평균선 " + f(mv) : "") + (vv != null ? " · VWAP " + f(vv) : "") + (typeof avlRead === "function" ? avlRead(R.hover) : "") + (typeof evtRead === "function" ? evtRead(R.hover) : "") + (typeof tmkRead === "function" ? tmkRead(R.hover) : "");
   }
   // 마지막 거래일 요약(받은 봉으로 계산한 값만). 칸은 textContent 로 채운다
@@ -295,11 +316,11 @@ if (typeof document !== "undefined") (function () {
   // 지금 시간대(야간·프리·정규·애프터)의 고가·저가·거래량 한 줄 — 24시간 분봉일 때만
   function sesLine() {
     const el = $id("rtSess"); if (!el) return;
-    const M = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === R.sym) : null, sn = R.src === "al" && M ? rtSplitNote(R.rows, M.splits, R.iv === "5y") : "", spl = sn ? sn + " · " : "";
+    const sv = savedNow(), M = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === R.sym) : null, sn = M && (sv || R.src === "al") ? rtSplitNote(sv ? sv.all.slice(-sv.n) : R.rows, M.splits, !sv && R.iv === "5y") : "", spl = sn ? sn + " · " : "";
     const s = R.src === "al" && !LONG[R.iv] ? rtSesStats(R.rows) : null; el.hidden = false;
-    const sp = R.src === "al" && LONG[R.iv] ? rtSpan(R.rows) : null;   // 긴 기간: 이 차트가 실제로 담은 날짜와 등락 (2026-12-24)
-    if (sp) { const m = v => v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : v.toFixed(2), wk = R.iv === "5y" ? " 주" : "", d = t => (R.iv === "5y" || R.iv === "1y" ? t.slice(2) : t.slice(5)).replace(/-/g, "/") + wk;
-      el.textContent = spl + "이 차트 " + d(sp.from) + " ~ " + d(sp.to) + " (미국 날짜) · " + (sp.pct == null ? "중간에 40% 넘게 벌어진 곳이 있어 등락은 셈하지 않음" : "첫 봉 시가 대비 " + signed(sp.pct)) + " · 최고 " + m(sp.high) + " (" + d(sp.highDay) + ") · 최저 " + m(sp.low) + " (" + d(sp.lowDay) + ") · 받은 봉 기준, 배당 미반영"; return; }
+    const sp = sv ? rtSpan(sv.all.slice(-sv.n)) : R.src === "al" && LONG[R.iv] ? rtSpan(R.rows) : null, y5 = !sv && R.iv === "5y";   // 긴 기간: 이 차트가 실제로 담은 날짜와 등락 (2026-12-24)
+    if (sp) { const m = v => v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : v.toFixed(2), wk = y5 ? " 주" : "", d = t => (y5 || (sv ? sv.n > 63 : R.iv === "1y") ? t.slice(2) : t.slice(5)).replace(/-/g, "/") + wk;
+      el.textContent = spl + "이 차트 " + d(sp.from) + " ~ " + d(sp.to) + " (미국 날짜) · " + (sp.pct == null ? "중간에 40% 넘게 벌어진 곳이 있어 등락은 셈하지 않음" : "첫 봉 시가 대비 " + signed(sp.pct)) + " · 최고 " + m(sp.high) + " (" + d(sp.highDay) + ") · 최저 " + m(sp.low) + " (" + d(sp.lowDay) + ") · " + (sv ? "저장 일봉" : "받은 봉") + " 기준, 배당 미반영"; return; }
     if (!s || !(s.high > 0)) { el.textContent = R.rows.length ? "시간대별 고가·저가는 24시간 1분·5분·15분 봉에서 보입니다." : "\u00a0"; return; }
     const f = v => v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : v.toFixed(v < 10 ? 3 : 2), vol = s.vol >= 1e6 ? (s.vol / 1e6).toFixed(2) + "M" : s.vol >= 1e3 ? (s.vol / 1e3).toFixed(1) + "K" : String(s.vol), ms = rtEtMs(s.from);
     el.hidden = false; el.textContent = spl + s.name + " 고가 " + f(s.high) + " · 저가 " + f(s.low) + " · 거래량 " + vol + (isFinite(ms) ? " (" + kst(ms, false) + " 부터, 받은 봉 기준·15분 늦음)" : "");
@@ -312,11 +333,12 @@ if (typeof document !== "undefined") (function () {
   cv.addEventListener("pointerdown", point); cv.addEventListener("pointermove", e => { if (e.pointerType === "mouse" || e.buttons) point(e); });
   window.rtRedraw = () => { try { draw(); } catch (e) {} };   // 2026-12-20 02:32: 내 가격선(pricelines.js)을 바꾸면 차트를 다시 그린다
 
+  function swap(sym) { R.sym = sym; R.rows = []; R.src = ""; R.q = null; R.hover = -1; R.zoom = 0; R.pan = 0; R.fail = ""; dayStats(); }   // 종목이 바뀌면 앞 종목 값을 비운다
   // 시세를 받는다. full: 봉도 다시 받는다(아니면 시세 한 줄만)
   async function load(full, byHand) {
     if (R.busy || typeof state === "undefined" || !state.sym) return;
-    if (R.mode !== "all" && calls(0) >= RT_DAY_CAP && !byHand) { R.stop = "오늘 무료 한도에 가까워 자동 갱신을 멈췄습니다."; note(R.stop); return; }
-    const sym = state.sym, iv = R.iv, mode0 = R.mode; R.busy = true; R.tryAt = Date.now(); R.started = true; if (R.sym !== sym) { R.sym = sym; R.rows = []; R.src = ""; R.q = null; R.hover = -1; R.zoom = 0; R.pan = 0; dayStats(); } paintHead(); if (!R.rows.length) draw();
+    if (R.mode !== "all" && calls(0) >= RT_DAY_CAP && !byHand) { R.stop = "오늘 무료 한도에 가까워 자동 갱신을 멈췄습니다."; note(R.stop); if (R.sym !== state.sym) swap(state.sym); if (!R.rows.length && (R.fail !== R.sym || R.why !== R.stop)) { R.fail = R.sym; R.why = R.stop; paintHead(); draw(); readout(); dayStats(); } return; }
+    const sym = state.sym, iv = R.iv, mode0 = R.mode; R.busy = true; R.tryAt = Date.now(); R.started = true; R.said = ""; if (R.sym !== sym) swap(sym); paintHead(); if (!R.rows.length) draw();
     const btn = $id("rtNow"); if (btn) btn.disabled = true;
     try {
       const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null;
@@ -370,6 +392,7 @@ if (typeof document !== "undefined") (function () {
       paintHead(); draw(); readout(); dayStats(); if (R.rows.length) note(R.mode === "all" ? R.alFail || (R.src === "al" && R.short) || "" : "");
     } catch (e) { const msg = reason(e); if (e && (/consent|denied|cancel|not_granted|policy|not_connected|reauth/.test(String(e.code || "")) || (typeof connStop === "function" && connStop(e)))) R.stop = msg; note(msg); if (!R.rows.length) draw(); }
     finally { R.busy = false; if (btn) btn.disabled = false; paintHead();
+      if (R.rows.length) R.fail = ""; else if (state.sym === sym && R.sym === sym) { R.fail = sym; R.why = R.said.replace(/^24시간 봉을 받지 못해 [^.]*\. /, ""); draw(); readout(); dayStats(); }   // 봉이 하나도 없으면 저장 일봉으로 채운다
       if (state.sym === sym && (R.iv !== iv || R.mode !== mode0)) setTimeout(() => load(true, true), 0); }   // 받는 사이에 기간·방식 단추를 눌렀으면 그 누름이 버려지지 않게 곧바로 다시 받는다(2026-12-24)
   }
   function tick() {
@@ -401,7 +424,7 @@ if (typeof document !== "undefined") (function () {
   function paintZoom(total, shown) { const set = (k, off) => { const b = box.querySelector('button[data-rz="' + k + '"]'); if (b) b.disabled = off; };
     set("in", shown <= 20); set("out", shown >= total); set("older", (R.pan || 0) + shown >= total); set("newer", !(R.pan > 0)); set("home", shown >= total && !(R.pan > 0)); }
   function paintMode() { box.querySelectorAll("button[data-rtmode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rtmode === R.mode))); }
-  paintMode(); addEventListener("rt-overnight", () => { if (R.src === "al") draw(); });
+  paintMode(); addEventListener("rt-overnight", () => { if (R.src === "al" || R.fail) draw(); }); document.addEventListener("books-ready", () => { if (savedNow()) { draw(); readout(); dayStats(); } });   // "빠진 거래일 이어 보기"가 일봉을 이으면 저장 차트도 그날까지
   paintIv(); paintLines(); note(); readout(); dayStats(); draw();
   setInterval(tick, 3000);
   document.addEventListener("visibilitychange", tick);

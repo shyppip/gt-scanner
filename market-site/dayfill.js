@@ -5,6 +5,7 @@
 //   하나라도 다르면 그 종목은 저장본 그대로 두고 까닭을 적는다. 끝나지 않은 날은 넣지 않고, 중간에 빈 거래일이 있으면 그 앞까지만 붙인다. 추정해서 채우는 값은 없다.
 // 정규장이 끝나고 30분이 지난 날만 받는다(SIP 는 15분 늦음). 한 번 켜 두면 다음에 열 때도 스스로 이어 붙인다. "저장본만 보기"로 언제든 되돌린다.
 // 이 기기에만 남는 것(localStorage): "day-fill-on" = "1", "day-fill" = 받은 봉. 다시 열 때도 저장본과 다시 대조한 뒤에만 붙인다.
+// 한 번에 모두(2026-12-26 14:11 회차): "시장 탐색까지 모두" 단추는 빠진 날을 이은 뒤 시장 탐색 · 시장 폭 · 섹터 폭도 받는다(xfresh.js 의 xfrShare). 데이터를 3~4MB 쓰므로 누를 때만 한다. 거꾸로 시장 탐색의 "종가 받기"는 dyfShare 로 이 칸을 잇는다.
 // pricebasis.js · status.js · app.js 다음, index.html 맨 끝에 불러온다. dyfAsk·dyfRead·dyfPlan·dyfDone·dyfSpan 은 node 로 테스트한다.
 const DYF_WAIT_MIN = 30, DYF_BACK = 12, DYF_KEY = "day-fill", DYF_ON = "day-fill-on";
 // 부를 주소. lasts = 저장본 마지막 날들, nowMs = 지금
@@ -55,11 +56,11 @@ if (typeof document !== "undefined") (function () {
   window.dyfGot = s => (F.on && F.got && Array.isArray(F.got[s]) ? F.got[s] : null);   // 이어 보는 동안 함께 받은 봉(없으면 null) — movesize.js 가 "반도체 몫"의 기준 SOXX 를 읽는다(2026-12-25)
   window.dyfBaseDay = s => (F.base[s] ? lastDay(F.base[s]) : null);   // 이어 붙인 종목의 저장본 마지막 날(없으면 null) — cmpexport.js 가 읽는다
   const css0 = document.createElement("style");
-  css0.textContent = "#dyfBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:-6px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;font-size:13px;line-height:1.5}#dyfBar[hidden]{display:none}#dyfBar span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}#dyfBar button{flex:0 0 auto;min-height:40px;padding:6px 14px;border:1px solid var(--line);border-radius:10px;font-size:13px;font-weight:600}#dyfBar button:disabled{opacity:.6}#dyfBar small{flex:1 1 100%;font-size:12px;color:var(--soft);overflow-wrap:anywhere}#dyfBar small.bad{color:var(--ma5)}#dyfBar small:empty{display:none}";
+  css0.textContent = "#dyfBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:-6px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;font-size:13px;line-height:1.5}#dyfBar[hidden]{display:none}#dyfBar span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}#dyfBar button{flex:0 0 auto;min-height:40px;padding:6px 14px;border:1px solid var(--line);border-radius:10px;font-size:13px;font-weight:600}#dyfBar button[hidden]{display:none}#dyfBar button:disabled{opacity:.6}#dyfBar small{flex:1 1 100%;font-size:12px;color:var(--soft);overflow-wrap:anywhere}#dyfBar small.bad{color:var(--ma5)}#dyfBar small:empty{display:none}";
   document.head.appendChild(css0);
   const bar = document.createElement("section"); bar.id = "dyfBar"; bar.hidden = true; bar.setAttribute("aria-label", "빠진 거래일 이어 보기");
-  const say = document.createElement("span"), btn = document.createElement("button"), sub = document.createElement("small"), warn = document.createElement("small");
-  btn.type = "button"; btn.id = "dyfBtn"; say.setAttribute("role", "status"); warn.className = "bad"; bar.append(say, btn, sub, warn);
+  const say = document.createElement("span"), btn = document.createElement("button"), allBtn = document.createElement("button"), sub = document.createElement("small"), warn = document.createElement("small");
+  btn.type = allBtn.type = "button"; btn.id = "dyfBtn"; allBtn.id = "dyfAll"; allBtn.hidden = true; say.setAttribute("role", "status"); warn.className = "bad"; bar.append(say, btn, allBtn, sub, warn);
   const panel = document.getElementById("dsPanel"); panel.parentNode.insertBefore(bar, panel.nextSibling);
 
   function put(s, rows) { Object.assign(books[s], seriesOf(rows), { w: seriesOf(weeklyOf(rows)) }); }
@@ -94,6 +95,14 @@ if (typeof document !== "undefined") (function () {
     } catch (e) { F.err = connWhy("Stock Relay", e, { again: "버튼을 누르면", tail: connStop(e) ? "" : "그때 버튼을 다시 눌러 주세요." }); }
     finally { F.busy = false; paint(); }
   }
+  // 관심종목 가운데 아직 늦은 종목이 있나(까닭이 있어 붙이지 못한 종목은 뺀다)
+  const lateNow = () => { const tg = target(), bad = F.res ? F.res.bad.map(x => x.s) : []; return order.filter(s => lastDay(books[s].rows) < tg && !bad.includes(s)).length; };
+  async function all() {
+    const M = window.xfrShare; if (F.busy || F.all || !M) return; F.all = 1; paint();
+    try { if (lateNow()) { await fetchBars(); if (F.err) return; } await M.run(); }
+    catch (e) { F.err = "시장 탐색 값을 받지 못했습니다. 단추를 다시 눌러 주세요."; } finally { F.all = 0; paint(); }
+  }
+  window.dyfShare = { late: () => order.length > 0 && !F.busy && lateNow() > 0, fill: async () => { await fetchBars(); return { ok: F.on && !F.err, left: lateNow() + (F.res ? F.res.bad.length + F.res.part.length : 0), day: F.on ? F.res.days[F.res.days.length - 1] : "" }; } };
   function paint() {
     if (!order.length) return;
     const tg = target(), late = order.filter(s => lastDay(books[s].rows) < tg), stale = order.filter(s => lastDay(baseOf(s)) < tg), md = d => d.slice(5).replace("-", "/");
@@ -103,7 +112,7 @@ if (typeof document !== "undefined") (function () {
     if (F.on) {
       const k = zoneParts(new Date(F.at), "Asia/Seoul"), et = zoneParts(new Date(F.at), "America/New_York"), end = R0.days[R0.days.length - 1];
       say.textContent = dyfSpan(R0.days) + " " + R0.days.length + "거래일을 이어 붙여 보는 중 · " + R0.ok.length + "종목";
-      sub.textContent = "이 화면에서만 붙인 값 — Alpaca SIP 일봉(Stock Relay, 분할 조정 · 배당 미조정) · 한국시간 " + clockText(k) + " 받음 · 저장본과 겹치는 3거래일 종가가 같은 종목만." + (dyfDone(end, et) ? "" : " " + md(end) + " 거래량은 시간외 거래가 끝나면 조금 늘 수 있습니다.") + " 뉴스 · 보고서는 저장본 그대로이고, 시장 탐색은 그 탭의 단추로 따로 받습니다.";
+      sub.textContent = "이 화면에서만 붙인 값 — Alpaca SIP 일봉(Stock Relay, 분할 조정 · 배당 미조정) · 한국시간 " + clockText(k) + " 받음 · 저장본과 겹치는 3거래일 종가가 같은 종목만." + (dyfDone(end, et) ? "" : " " + md(end) + " 거래량은 시간외 거래가 끝나면 조금 늘 수 있습니다.") + " 뉴스 · 보고서는 저장본 그대로입니다.";
     } else {
       say.textContent = stale.length ? "저장 일봉에 최근 " + n + "거래일이 빠져 있습니다(최신 확정 " + md(tg) + ")." : "";
       sub.textContent = stale.length ? "누르면 빠진 날을 받아 차트 · 비교 · 관심종목 탭을 " + md(tg) + " 종가까지로 다시 계산합니다." : "";
@@ -111,12 +120,18 @@ if (typeof document !== "undefined") (function () {
     const more = F.on && late.some(s => !R0.bad.some(x => x.s === s));
     btn.dataset.do = F.on && !more ? "undo" : "get";
     btn.textContent = F.busy ? "받는 중…" : F.on && !more ? "저장본만 보기" : "이어 보기";
-    const w = []; if (F.err) w.push(F.err);
+    // 시장 탐색: 아직 늦었거나 모르면 단추를 보이고, 이미 최신이면 글로만 알린다
+    const M = window.xfrShare, ms = M ? M.state() : null, ma = M ? M.asOf() : "", mLate = !!M && !(ma >= tg);
+    allBtn.hidden = !M || !(mLate || ms.busy || F.all); allBtn.disabled = F.busy || !!F.all || !!(ms && ms.busy); btn.disabled = F.busy || !!F.all;
+    allBtn.textContent = F.busy && F.all ? "차례를 기다리는 중…" : ms && ms.busy ? (ms.pct >= 100 ? "시장 폭 잇는 중…" : "시장 탐색 받는 중… " + ms.pct + "%") : F.on && !more ? "시장 탐색도 받기" : "시장 탐색까지 모두";
+    if (M && sub.textContent) sub.textContent += mLate ? (ms.busy ? "" : " \"" + allBtn.textContent + "\"를 누르면 시장 탐색 · 시장 폭 · 섹터 폭도 " + md(tg) + " 종가로 바꿉니다(데이터 3~4MB).") : " 시장 탐색은 " + md(ma) + " 종가입니다.";
+    const w = []; if (F.err) w.push(F.err); if (ms && ms.err) w.push(ms.err);
     if (R0 && R0.bad.length) w.push("붙이지 않은 종목(저장본 그대로): " + R0.bad.map(x => x.s + " — " + x.why).join(" / "));
     if (R0 && R0.part.length) w.push("중간에 빈 거래일이 있어 그 앞까지만 붙임: " + R0.part.join(", "));
     warn.textContent = w.join(" ");
   }
   btn.addEventListener("click", () => { if (btn.dataset.do === "undo") undo(); else fetchBars(); });
+  allBtn.addEventListener("click", all); document.addEventListener("xfrpaint", paint);
   // 종목마다 차트 위 알림 줄에도 어디부터가 이어 붙인 값인지 적는다(그 줄은 늦은 날이 없으면 비어 있다)
   const lag0 = paintLag;
   paintLag = function () {

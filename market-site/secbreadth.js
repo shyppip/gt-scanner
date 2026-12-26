@@ -6,6 +6,9 @@
 // 잇기(2026-12-26 12:31 회차): 저장 자료가 최신 확정 거래일보다 늦으면 "…종가까지 잇기" 단추가 나온다. 누를 때만 data/breadth_tail.json(종목별 마지막 종가 · 50 · 200일 합, 센트 단위 정수)을 읽고,
 //   Stock Relay 에서 ① 새 날 ② 50일 창에서 빠질 날 ③ 200일 창에서 빠질 날의 짧은 세 토막만 받아 합을 굴린다(sbwRoll). 새로 받은 같은 날 종가가 저장한 마지막 종가와 다르면(분할 · 값 고침) 그 종목만 200일을 통째로 다시 받는다.
 //   이은 값은 기기(localStorage "breadth-sec-fresh-v1")에만 남고 저장 파일이 새로워지면 지운다. breadth_sec.json 을 다시 만들 때는 breadth_tail.json 도 같은 날짜로 함께 만들 것(sbwTail) — 날짜가 다르면 단추가 잇지 않고 안내만 한다.
+// 함께 잇기(2026-12-26 13:10 회차): 같은 날짜 자료를 쓰는 "시장 폭"(breadth.js)이 늦어 있으면, 이미 받은 일봉에 SPY 하나만 더해 그 칸의 값도 셈해(sbwMarket) 넘긴다(window.brdShare). 어느 칸의 단추를 눌러도 두 칸이 함께 이어진다.
+//   sbwMarket 의 결과는 breadth.js 의 brdBuild 로 셈한 것과 같아야 한다. 한쪽 셈 규칙을 바꾸면 다른 쪽도 바꿀 것. 밑값이 맞지 않는 등 자료 문제로 못 이으면 "시장 폭"은 예전 방식(50일치를 통째로 받기)으로 스스로 잇는다.
+// 한 번에 받기(2026-12-26 13:51 회차): 시장 탐색 맨 위 "종가 받기"(xfresh.js)가 끝나면 sbwShare.load · late · go(seed) 로 이 칸도 이어 준다. seed = {from, to, got: {티커: [{d, c}]}} 는 그 단추가 이미 받은 일봉이라, 새 날 토막은 다시 받지 않고 50 · 200일 창에서 빠질 두 토막만 받는다.
 // db 는 부르지 않는다. secturn.js 다음(index.html 맨 끝)에 불러온다. sbwBuild · sbwPack · sbwOpen · sbwStat · sbwRow · sbwTail · sbwRoll · sbwTally · sbwJoin 은 node 로 테스트한다.
 const SBW_MAS = [50, 200], SBW_FEW = 10, SBW_AGO = 21, SBW_SHOW = 11, SBW_KEY = "breadth-sec-fresh-v1", SBW_CHUNK = 100, SBW_GAP = 40, SBW_REDO = 40, SBW_MIN = 0.9;
 // close = {티커: Map(날짜 → 종가)}, days = 거래일(오래된 것 먼저), from = 첫 결과 날의 번호, groups = {이름: [티커]}
@@ -75,11 +78,21 @@ function sbwJoin(D, m) {
   const one = (a, b) => { const o = {}; SBW_MAS.forEach(w => { if (!b || !good(b[w])) bad = true; else o[w] = a[w].concat(b[w]); }); return o; }, many = (a, b) => { const o = {}; Object.keys(a).forEach(k => { o[k] = one(a[k], b && b[k]); }); return o; };
   const r = Object.assign({}, D, { days: D.days.concat(m.days), as_of: m.days[n - 1], all: one(D.all, m.all), sector: many(D.sector, m.sector), theme: many(D.theme, m.theme) }); return bad ? null : r;
 }
-if (typeof module !== "undefined") module.exports = { sbwBuild, sbwPack, sbwOpen, sbwClean, sbwPct, sbwStat, sbwCent, sbwRow, sbwTail, sbwRoll, sbwTally, sbwJoin, SBW_FEW };
+// 같은 일봉으로 "시장 폭"(breadth.js)이 이을 값을 만든다. s = 밑값 파일의 s, got = {티커: Map(날짜 → 종가), SPY 포함}, days = 새 거래일, t = sbwTally 결과, D = 이은 뒤의 자료(sbwJoin)
+// 오름 · 내림 = 그날 종가와 바로 앞 거래일 종가를 센트로 견줌. 값이 비면(종목 10% 넘게 · SPY) null
+function sbwMarket(s, got, was, days, t, D) {
+  const S = Object.keys(s), L = [was].concat(days), w = SBW_MAS[0], ai = D.days.length - 1 - SBW_AGO; if (ai < 0) return null;
+  const rows = days.map((d, i) => { const c = got.SPY && got.SPY.get(d), q = t.all[w][i]; return [d, 0, 0, 0, q[1], q[0], c > 0 ? c : null]; });
+  S.forEach(x => { const m = got[x]; if (!m) return; const v = L.map(d => sbwCent(m.get(d))); rows.forEach((r, i) => { const a = v[i], b = v[i + 1]; if (a != null && b != null) r[b > a ? 1 : b < a ? 2 : 3]++; }); });
+  if (rows.some(r => r[1] + r[2] + r[3] < S.length * SBW_MIN || r[4] < S.length * SBW_MIN || r[6] == null)) return null;
+  const at = i => { const o = {}; Object.keys(D.sector).forEach(k => { const q = D.sector[k][w][i]; if (q[1]) o[k] = q.slice(); }); return o; };
+  return { was, as_of: D.as_of, rows, sec: at(D.days.length - 1), sec_ago: at(ai), ago: D.days[ai] };
+}
+if (typeof module !== "undefined") module.exports = { sbwMarket, sbwBuild, sbwPack, sbwOpen, sbwClean, sbwPct, sbwStat, sbwCent, sbwRow, sbwTail, sbwRoll, sbwTally, sbwJoin, SBW_FEW };
 
 if (typeof document !== "undefined") (function () {
   const pane = document.getElementById("xSecView"); if (!pane || typeof X === "undefined" || typeof window.paintSectors !== "function") return;
-  const S = { D: null, base: null, fresh: null, busy: 0, part: 0, of: 1, err: "", state: "idle", by: "sector", ma: 50, open: "", pick: -1, more: false }, B = "#sbwBox", NS = "http://www.w3.org/2000/svg";
+  const S = { D: null, base: null, fresh: null, busy: 0, part: 0, of: 1, err: "", state: "idle", by: "sector", ma: 50, open: "", pick: -1, more: false, hid: false, ready: null }, B = "#sbwBox", NS = "http://www.w3.org/2000/svg";
   const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10), p0 = v => (v == null ? "–" : Math.round(v) + "%"), sg = v => (v == null ? "–" : (Math.round(v) ? (v < 0 ? "\u2212" : "+") : "") + Math.abs(Math.round(v)) + "%p");
   const css = document.createElement("style"); css.textContent = B + "{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:13px;min-width:0}" + B + " p{margin:0;color:var(--soft);overflow-wrap:anywhere}" + B + " .sbwt{font-size:16px;font-weight:600;color:var(--ink)}" + B + " .sbwt small{display:block;font-size:12px;font-weight:400;color:var(--muted)}"
     + B + " .sbws{display:flex;flex-wrap:wrap;gap:8px}" + B + " .seg{background:var(--bg)}" + B + " .seg button{min-height:40px;padding:6px 14px}" + B + " .sbwl{display:grid;grid-template-columns:minmax(0,1fr)}"
@@ -115,14 +128,18 @@ if (typeof document !== "undefined") (function () {
       + (s.gap ? " 지금은 전체(" + p0(sbwPct(all[all.length - 1])) + ")보다 " + (Math.abs(s.gap) < 0.5 ? "0.5%p 안쪽으로 조금 " : Math.round(Math.abs(s.gap)) + "%p ") + (s.gap > 0 ? "높고" : "낮고") + ", " + (s.run >= q.rows.length ? "이 기간 내내 그랬습니다." : s.run > 1 ? s.run + "거래일째 이어졌습니다." : "하루째입니다.") : " 지금은 전체와 같습니다."));
     const o = S.ma === 50 ? 200 : 50, z = sbwStat(q.g[o], D.all[o]); add(d, "p", o + "일선 위는 " + p0(z.v) + " (" + z.n[0] + "/" + z.n[1] + "종목)입니다."); btn(d, "이 " + kind + " 종목 보기", "go").className = "wbtn";
   }
+  const mb = tg => Math.max(1, Math.ceil((tradingDaysBetween(S.base.as_of, tg) * 3 + 1) * S.base.total * 125 / 1e6));
+  // "시장 폭" 칸이 같은 날짜 · 같은 종목 수의 자료로 늦어 있나(그러면 함께 잇는다)
+  const withBrd = () => !!(window.brdShare && S.base && window.brdShare.need(S.base.as_of, target(), S.base.total));
   function seat() { const b = document.getElementById("brdBox"), at = b && b.parentNode === pane ? b.nextElementSibling : pane.firstChild; if (box.parentNode !== pane || (b && box.previousElementSibling !== b)) pane.insertBefore(box, at === box ? box.nextElementSibling : at); }
-  function paint() { draw(); if (!S.busy) document.dispatchEvent(new CustomEvent("sbwpaint")); }
+  let told = false;
+  function paint() { draw(); S.hid = !box.offsetWidth; told = withBrd(); if (!S.busy) document.dispatchEvent(new CustomEvent("sbwpaint")); }
   function draw() {
     seat(); box.textContent = ""; const T = add(box, "p", "섹터 · 테마별 폭 · 어디가 넓게 버티나", "sbwt"), D = S.D;
     if (S.state !== "ok") { add(box, "p", S.state === "failed" ? "섹터별 폭 자료를 읽지 못했습니다. 다른 칸은 그대로 쓸 수 있습니다." : "섹터별 폭 자료를 불러오는 중…"); return; }
     const tg = target(), late = D.as_of < tg ? tradingDaysBetween(D.as_of, tg) : 0; add(T, "small", md(D.as_of) + " 종가 기준 · 수집된 주식 " + D.total + "개 · 실시간 아님" + (late ? " · " + late + "거래일 늦음" : ""));
     if (S.busy) { const b = btn(box, "받는 중… " + Math.min(99, Math.floor(S.part / S.of * 100)) + "%", "get"); b.className = "wbtn"; b.disabled = true; }
-    else if (late && tradingDaysBetween(S.base.as_of, tg) <= SBW_GAP) { btn(box, md(tg) + " 종가까지 잇기 (" + late + "거래일)", "get").className = "wbtn"; add(box, "p", "누르면 이 기기에서만 뒤의 날을 이어 셈합니다(데이터 " + Math.max(1, Math.ceil((tradingDaysBetween(S.base.as_of, tg) * 3 + 1) * S.base.total * 125 / 1e6)) + "MB 안팎). 위 \"시장 폭\" 칸은 그 칸의 단추로 따로 잇습니다.", "sbwf"); }
+    else if (late && tradingDaysBetween(S.base.as_of, tg) <= SBW_GAP) { btn(box, md(tg) + " 종가까지 잇기 (" + late + "거래일)", "get").className = "wbtn"; add(box, "p", "누르면 이 기기에서만 뒤의 날을 이어 셈합니다(데이터 " + mb(tg) + "MB 안팎)." + (withBrd() ? " 위 \"시장 폭\" 칸도 함께 이어집니다." : ""), "sbwf"); }
     else if (late) add(box, "p", "저장된 값이 " + tradingDaysBetween(S.base.as_of, tg) + "거래일 늦어 이 화면에서 이을 수 없습니다.", "bad");
     if (S.err) { const q = add(box, "p", S.err, "bad"); q.setAttribute("role", "status"); }
     const s = add(box, "div", null, "sbws"), g1 = add(s, "div", null, "seg"), g2 = add(s, "div", null, "seg"); g1.setAttribute("role", "group"); g1.setAttribute("aria-label", "묶는 기준"); g2.setAttribute("role", "group"); g2.setAttribute("aria-label", "평균선");
@@ -144,28 +161,36 @@ if (typeof document !== "undefined") (function () {
   const drop = () => { S.fresh = null; S.D = S.base; try { localStorage.removeItem(SBW_KEY); } catch (e) { /* 기억만 못 함 */ } };
   // 기준일 day 에서 끝나는 거래일 n개(오래된 것 먼저)
   const back = (day, n) => { const o = [day]; let d = day; while (o.length < n) { d = shiftDay(d, -1); if (isTradingDay(d)) o.push(d); } return o.reverse(); };
-  async function get() {
+  // "시장 폭" 칸이 부른다: 이 칸이 함께 이어 줄 수 있으면 받을 양(MB), 아니면 0
+  window.sbwShare = { can: (was, tg, total) => (S.state === "ok" && !S.busy && S.base.as_of === was && S.base.total === total && tradingDaysBetween(was, tg) <= SBW_GAP ? mb(tg) : 0), go: seed => get(seed), load: ready, late: tg => S.state === "ok" && S.D.as_of < tg && tradingDaysBetween(S.base.as_of, tg) <= SBW_GAP, err: () => S.err };
+  function ready() { return S.ready || (S.ready = load()); }
+  document.addEventListener("brdpaint", () => { if (S.state === "ok" && !S.busy && withBrd() !== told) draw(), told = withBrd(); });
+  async function get(seed) {
     if (S.busy || !S.base) return; const was = S.base.as_of, tg = target(), n = was < tg ? tradingDaysBetween(was, tg) : 0; if (!n || n > SBW_GAP) return;
     const again = "단추를 누르면", W = back(was, 200), days = back(tg, n), out = {}, got = {}; SBW_MAS.forEach(w => { out[w] = W.slice(200 - w, 200 - w + n); });
-    let halt = false; const stop = t => { S.err = t; halt = true; }; S.busy = 1; S.err = ""; S.part = 0; S.of = 1; paint();
+    const brd = withBrd() ? window.brdShare : null; let mkt = null, own = false;   // own = 자료 문제라 "시장 폭"은 스스로 이어 볼 만함(연결 문제면 아님)
+    let halt = false; const stop = (t, data) => { S.err = t; halt = true; own = !!data; }, step = () => { paint(); if (brd) brd.busy(S.part, S.of, mb(tg)); }; S.busy = 1; S.err = ""; S.part = 0; S.of = 1; step();
     try {
       const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; if (!mcp) { stop(connNone("Stock Relay", "뒤의 날을 잇습니다")); return; }
       let T = null; try { const r = await fetch("data/breadth_tail.json"); if (r.ok) T = await r.json(); } catch (e) { /* 아래에서 알린다 */ }
-      const fit = T && T.s && T.as_of === was && Object.keys(T.s).length === S.base.total && Object.keys(T.s).every(x => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(x) && Array.isArray(T.s[x]) && T.s[x].length === 7); if (!fit) { stop("이어 셈할 밑값 파일이 " + md(was) + " 자료와 맞지 않아 잇지 않았습니다. 저장된 값은 그대로 볼 수 있습니다."); return; }
+      const fit = T && T.s && T.as_of === was && Object.keys(T.s).length === S.base.total && Object.keys(T.s).every(x => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(x) && Array.isArray(T.s[x]) && T.s[x].length === 7); if (!fit) { stop("이어 셈할 밑값 파일이 " + md(was) + " 자료와 맞지 않아 잇지 않았습니다. 저장된 값은 그대로 볼 수 있습니다.", true); return; }
       const end = new Date(Date.now() - 20 * 60000).toISOString().slice(0, 19) + "Z", syms = Object.keys(T.s);
       const one = async (ss, from, to) => {
         let g = null, bad = null; for (let i = 0; i < 2; i++) { bad = null; try { g = connRelay(await mcp.callTool("Stock Relay", "alpaca_probe", { symbol: "/v2/stocks/bars?symbols=" + ss.map(encodeURIComponent).join(",") + "&timeframe=1Day&adjustment=split&feed=sip&limit=10000&sort=asc&start=" + from + "&end=" + (to >= tg ? end : to + "T23:59:59Z") }), "bars"); if (g.ok || g.status === 429) break; } catch (e) { bad = e; if (connStop(e)) break; } }
         if (halt) return; if (bad) { stop(connWhy("Stock Relay", bad, { again })); return; } if (!g.ok) { stop(connRelayWhy("Stock Relay", g, { what: "섹터별 폭 일봉", again })); return; } if (g.body.next_page_token) { stop("Stock Relay 답이 중간에 잘려 잇지 않았습니다. 단추를 다시 눌러 주세요."); return; }
-        const B = g.body.bars || {}; Object.keys(B).forEach(x => { if (!T.s[x] || !Array.isArray(B[x])) return; const m = got[x] = got[x] || new Map(); pbFromAlpaca(B[x]).forEach(r => { if (r.d <= tg && r.c > 0) m.set(r.d, r.c); }); }); S.part++; paint();
+        const B = g.body.bars || {}; Object.keys(B).forEach(x => { if ((!T.s[x] && x !== "SPY") || !Array.isArray(B[x])) return; const m = got[x] = got[x] || new Map(); pbFromAlpaca(B[x]).forEach(r => { if (r.d <= tg && r.c > 0) m.set(r.d, r.c); }); }); S.part++; step();
       };
       const run = async jobs => { S.of += jobs.length; const go = async () => { while (jobs.length && !halt) await one.apply(null, jobs.shift()); }; await Promise.all([go(), go()]); }, cut = (a, k) => { const o = []; for (let i = 0; i < a.length; i += k) o.push(a.slice(i, i + k)); return o; };
-      const jobs = []; S.of = 0; cut(syms, SBW_CHUNK).forEach(ss => { jobs.push([ss, was, tg]); SBW_MAS.forEach(w => jobs.push([ss, out[w][0], out[w][n - 1]])); }); await run(jobs); if (halt) return;
+      const jobs = []; S.of = 0;
+      // 이미 받은 일봉이 기준일부터 새 날까지 덮으면 그대로 쓴다. 기준일 값이 없는 종목은 아래에서 따로 받는다
+      if (seed && seed.to === tg && seed.from <= was) syms.concat("SPY").forEach(x => { const r = (seed.got[x] || []).filter(q => q.d >= was && q.d <= tg && q.c > 0); if (r.length && r.some(q => q.d === was)) got[x] = new Map(r.map(q => [q.d, q.c])); });
+      cut(syms.filter(x => !got[x]), SBW_CHUNK).forEach(ss => jobs.push([ss, was, tg])); cut(syms, SBW_CHUNK).forEach(ss => { SBW_MAS.forEach(w => jobs.push([ss, out[w][0], out[w][n - 1]])); }); if (brd && !got.SPY) jobs.push([["SPY"], was, tg]); await run(jobs); if (halt) return;
       const flags = {}, redo = []; syms.forEach(x => { const f = got[x] ? sbwRoll(T.s[x], got[x], was, days, out) : null; if (f) flags[x] = f; else redo.push(x); });
-      if (redo.length > SBW_REDO) { stop("저장값과 종가가 다른 종목이 " + redo.length + "개라 잇지 않았습니다. 조금 뒤 다시 눌러 주세요."); return; }
+      if (redo.length > SBW_REDO) { stop("저장값과 종가가 다른 종목이 " + redo.length + "개라 잇지 않았습니다. 조금 뒤 다시 눌러 주세요.", true); return; }
       if (redo.length) { redo.forEach(x => { delete got[x]; }); await run(cut(redo, 20).map(ss => [ss, W[0], tg])); if (halt) return; redo.forEach(x => { if (got[x]) flags[x] = sbwRoll(sbwRow(got[x], W), got[x], was, days, out); }); }
-      const m = Object.assign({ was, days, redo, at: Date.now() }, sbwTally(flags, T.s, n)); if (m.all[50].some(q => q[1] < syms.length * SBW_MIN)) { stop("값이 빠진 날이 있어 잇지 않았습니다. 조금 뒤 다시 눌러 주세요."); return; }
-      const D = sbwJoin(S.base, m); if (!D) throw new Error("bad join"); S.fresh = m; S.D = D; S.pick = -1; try { localStorage.setItem(SBW_KEY, JSON.stringify(m)); } catch (e) { /* 이 화면에서만 쓴다 */ }
-    } catch (e) { S.err = "새 값을 셈하지 못해 잇지 않았습니다. 단추를 다시 눌러 주세요."; } finally { S.busy = 0; paint(); }
+      const m = Object.assign({ was, days, redo, at: Date.now() }, sbwTally(flags, T.s, n)); if (m.all[50].some(q => q[1] < syms.length * SBW_MIN)) { stop("값이 빠진 날이 있어 잇지 않았습니다. 조금 뒤 다시 눌러 주세요.", true); return; }
+      const D = sbwJoin(S.base, m); if (!D) throw new Error("bad join"); if (brd) { mkt = sbwMarket(T.s, got, was, days, m, D); own = !mkt; } S.fresh = m; S.D = D; S.pick = -1; try { localStorage.setItem(SBW_KEY, JSON.stringify(m)); } catch (e) { /* 이 화면에서만 쓴다 */ }
+    } catch (e) { S.err = "새 값을 셈하지 못해 잇지 않았습니다. 단추를 다시 눌러 주세요."; own = true; } finally { S.busy = 0; if (brd) brd.done(mkt, own ? "" : S.err, own); paint(); }
   }
   async function load() { S.state = "loading"; paint(); try { const r = await fetch("data/breadth_sec.json"); if (!r.ok) throw new Error("no file"); S.D = S.base = sbwClean(await r.json()); S.state = S.D ? "ok" : "failed"; } catch (e) { S.state = "failed"; }
     if (S.base) { let j = null, D = null; try { j = JSON.parse(localStorage.getItem(SBW_KEY)); } catch (e) { /* 저장본만 */ } if (j) { try { D = isFinite(j.at) && Array.isArray(j.redo) && j.redo.every(x => typeof x === "string") ? sbwJoin(S.base, j) : null; if (D && D.as_of > target()) D = null; } catch (e) { D = null; } if (D) { S.fresh = j; S.D = D; } else drop(); } }
@@ -177,7 +202,7 @@ if (typeof document !== "undefined") (function () {
     if (k === "by" && S.by !== v) { S.by = v; S.more = false; S.open = ""; S.pick = -1; } if (k === "ma") S.ma = +v; if (k === "more") S.more = !S.more; if (k === "open") { S.open = S.open === v ? "" : v; S.pick = -1; }
     const top = b.getBoundingClientRect().top; paint(); const f = box.querySelector('[data-sbw="' + b.dataset.sbw + '"]'); if (f) { f.focus({ preventScroll: true }); if (k === "open") scrollBy(0, f.getBoundingClientRect().top - top); }
   });
-  const prev = window.paintSectors; window.paintSectors = function () { const r = prev.apply(this, arguments); try { if (S.state === "idle") load(); else if (S.by === "theme" && S.state === "ok") paint(); else seat(); } catch (e) { /* 섹터 비교는 그대로 */ } return r; };
+  const prev = window.paintSectors; window.paintSectors = function () { const r = prev.apply(this, arguments); try { if (S.state === "idle") ready(); else if (S.by === "theme" && S.state === "ok") paint(); else seat(); if (S.hid) requestAnimationFrame(() => { if (S.hid && box.offsetWidth) paint(); }); } catch (e) { /* 섹터 비교는 그대로 */ } return r; };
   let w = 0; addEventListener("resize", () => { if (box.offsetHeight && box.clientWidth !== w && S.state === "ok") { w = box.clientWidth; paint(); } });
   if (X.mode === "sector" && X.data) window.paintSectors();
 })();

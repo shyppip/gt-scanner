@@ -5,6 +5,8 @@
 // 지킬 것: 목록은 "지금" 지수에 든 종목이라 그사이 빠진 종목이 없다(지난 값이 실제보다 좋게 보일 수 있다는 안내를 빼지 말 것). 방향 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다.
 // 등락선(2026-12-26 09:51): 날마다 (오름 − 내림)을 더한 선과 SPY 를 위아래 두 칸으로 나눠 그린다(눈금 단위가 달라 한 칸에 겹치지 않는다). 고른 기간의 첫날이 0 이다.
 // 이어 받기: 저장 파일이 최신 확정 거래일보다 늦으면 단추가 나온다. 누를 때만 Stock Relay 로 일봉을 받아 같은 셈으로 뒤의 날만 잇는다(기기 "breadth-fresh-v1", 저장 파일이 따라잡으면 지운다). 저장 파일 · db 는 바꾸지 않는다.
+// 함께 잇기(2026-12-26 13:10 회차): 아래 "섹터 · 테마별 폭"(secbreadth.js)이 같은 날짜 자료를 갖고 있으면 그 칸의 받기(window.sbwShare)를 불러 두 칸을 함께 잇는다(50일치를 통째로 받지 않아 데이터가 적다). 자료가 맞지 않으면 이 파일의 own() 이 예전처럼 스스로 받는다.
+// 한 번에 받기(2026-12-26 13:51 회차): 시장 탐색 맨 위 "종가 받기"(xfresh.js)가 끝나면 brdShare.load · late · get · wait 로 이 칸도 이어 준다. 이 칸이 보이지 않을 때도 읽고 잇기 때문에, 가려진 채 그린 그림은 칸이 보일 때 너비에 맞춰 다시 그린다(S.hid).
 // xfresh.js 다음(index.html 맨 끝)에 불러온다. brdDays · brdBuild · brdClean · brdJoin · brdSum · brdSplit 은 node 로 테스트한다.
 let brdNow = null;   // 지금 화면의 시장 폭 {D, span} — 비교 표 내보내기(secexport.js)가 읽는다. 바뀌면 document 에 "brdpaint" 를 알린다
 const BRD_KEY = "breadth-fresh-v1", BRD_MA = 50, BRD_MIN = 0.9, BRD_CHUNK = 60, BRD_GAP = 60, BRD_AGO = 21;
@@ -62,7 +64,7 @@ if (typeof module !== "undefined") module.exports = { brdLine, brdDays, brdBuild
 
 if (typeof document !== "undefined") (function () {
   const pane = document.getElementById("xSecView"); if (!pane || typeof X === "undefined" || typeof window.paintSectors !== "function") return;
-  const S = { base: null, more: null, state: "idle", key: "ma", span: 0, pick: -1, open: false, busy: 0, part: 0, of: 1, err: "" }, B = "#brdBox", NS = "http://www.w3.org/2000/svg";
+  const S = { base: null, more: null, state: "idle", key: "ma", span: 0, pick: -1, open: false, busy: 0, with: 0, part: 0, of: 1, err: "", hid: false, job: null, ready: null }, B = "#brdBox", NS = "http://www.w3.org/2000/svg";
   const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10), p0 = v => (v == null ? "–" : Math.round(v) + "%"), sg = (v, u) => (v == null ? "–" : (Math.abs(v) < 0.05 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + u);
   const css = document.createElement("style"); css.textContent = B + "{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:13px;min-width:0}" + B + " p{margin:0;color:var(--soft);overflow-wrap:anywhere}" + B + " .brdt{font-size:16px;font-weight:600;color:var(--ink)}" + B + " .brdt small{display:block;font-size:12px;font-weight:400;color:var(--muted)}"
     + B + " .brdk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}" + B + " .brdk div{background:var(--bg);border-radius:10px;padding:8px 10px;min-width:0}" + B + " .brdk b{display:block;font-family:var(--num);font-size:22px;font-weight:600;color:var(--ink)}" + B + " .brdk small{display:block;font-size:12px;color:var(--soft)}"
@@ -117,7 +119,10 @@ if (typeof document !== "undefined") (function () {
     add(box, "p", T.length ? "SPY 종가가 이 기간의 최고를 새로 쓴 날 " + T.length + "일 가운데, 등락선도 함께 최고를 새로 쓴 날은 " + ok + "일입니다. 최근: " + T.slice(-4).reverse().map(v => md(v.d) + (v.ok ? " 함께" : " SPY 만")).join(", ") + "." : "이 기간에는 처음 " + BRD_TOP + "거래일 뒤로 SPY 종가가 최고를 새로 쓴 날이 없습니다.");
     add(box, "p", "등락선 = 날마다 (오른 종목 − 내린 종목)을 더한 값으로, " + from + "을 0 으로 둡니다. 큰 회사도 작은 회사도 한 표씩 셉니다. 기간을 바꾸면 시작점과 최고가 달라집니다. 최고를 새로 썼는지는 그날까지의 값만으로 가리고, 처음 " + BRD_TOP + "거래일은 뺍니다. 두 선이 엇갈린 뒤 주가가 어떻게 됐는지는 검증하지 않았습니다.", "brdf");
   }
-  function paint() {
+  const shared = () => (window.sbwShare && S.base ? window.sbwShare.can(S.base.as_of, target(), S.base.total) : 0);
+  let told = 0;
+  function paint() { draw(); S.hid = !box.offsetWidth; if (!S.busy) told = shared(); }
+  function draw() {
     if (pane.firstChild !== box) pane.insertBefore(box, pane.firstChild); box.textContent = "";
     const T = add(box, "p", "시장 폭 · 몇 종목이 함께 움직였나", "brdt");
     if (S.state !== "ok") { add(box, "p", S.state === "failed" ? "시장 폭 자료를 읽지 못했습니다. 아래 시장 지도와 섹터 비교는 그대로 쓸 수 있습니다." : "시장 폭 자료를 불러오는 중…", S.state === "failed" ? "bad" : ""); return; }
@@ -128,7 +133,7 @@ if (typeof document !== "undefined") (function () {
     add(a, "small", "그날 오른 종목"); add(a, "b", p0(A.up)); add(a, "small", "오름 " + L[1] + " · 내림 " + L[2]);
     add(c, "small", "50일 평균선 위"); add(c, "b", p0(A.ma)); add(c, "small", "5거래일 전보다 " + sg(A.d5, "%p"));
     if (gap || S.busy || S.err) {
-      if (gap && gap <= BRD_GAP) { const b = btn(box, S.busy ? "받는 중… " + Math.min(99, Math.floor(S.part / S.of * 100)) + "%" : md(tg) + " 종가까지 잇기 (" + gap + "거래일)", "get"); b.className = "wbtn"; b.disabled = !!S.busy; add(box, "p", "누르면 이 기기에서만 뒤의 날을 이어 셈합니다. 데이터를 5MB 안팎 씁니다.", "brdf"); }
+      if (gap && gap <= BRD_GAP) { const b = btn(box, S.busy ? "받는 중… " + Math.min(99, Math.floor(S.part / S.of * 100)) + "%" : md(tg) + " 종가까지 잇기 (" + gap + "거래일)", "get"); b.className = "wbtn"; b.disabled = !!S.busy; const q = S.busy ? S.with : shared(); add(box, "p", "누르면 이 기기에서만 뒤의 날을 이어 셈합니다. " + (q ? "아래 \"섹터 · 테마별 폭\" 칸도 함께 이어집니다(데이터 " + q + "MB 안팎)." : "데이터를 5MB 안팎 씁니다."), "brdf"); }
       else if (gap) add(box, "p", "저장된 값이 " + gap + "거래일 늦어 이 화면에서 이을 수 없습니다.", "bad");
       if (S.err) add(box, "p", S.err, "bad");
     }
@@ -150,7 +155,20 @@ if (typeof document !== "undefined") (function () {
       + (S.more ? ", " + md(S.base.as_of) + " 뒤는 이 기기에서 " + clockText(zoneParts(new Date(S.more.at), "Asia/Seoul")) + " 받음(한국시간)" : ", " + S.base.collected_at_kst + " 받음(한국시간)") + ". 지난 기록을 센 것일 뿐 앞으로의 방향을 뜻하지 않으며, 매수·매도 추천이 아닙니다.", "brdf");
     if (S.more) { const b = btn(box, "저장본만 보기", "undo"); b.className = "wbtn"; }
   }
-  async function get() {
+  // 이은 값을 받아들인다(확인에 어긋나면 false)
+  function take(m) { if (!brdClean(brdJoin(S.base, m)) || brdJoin(S.base, m) === S.base) return false; S.more = m; S.pick = -1; try { localStorage.setItem(BRD_KEY, JSON.stringify(m)); } catch (e) { /* 이 화면에서만 쓴다 */ } return true; }
+  // "섹터 · 테마별 폭" 칸이 부른다: need = 이 칸도 늦어 있나, busy = 진행 알림, done = 끝(m 이 없고 again 이면 스스로 받는다)
+  window.brdShare = {
+    need: (was, tg, total) => S.state === "ok" && !S.busy && S.base.as_of === was && S.base.total === total && data().as_of < tg,
+    busy: (part, of, mb) => { S.busy = 1; S.with = mb; S.err = ""; S.part = part; S.of = of; paint(); },
+    done: (m, err, again) => { S.busy = 0; S.with = 0; const ok = !!m && take(Object.assign({ at: Date.now() }, m)); S.err = ok ? "" : err || ""; paint(); if (!ok && (again || m)) S.job = own(); },
+    // 아래 넷은 "종가 받기"(xfresh.js)가 쓴다: 자료 읽기, tg 까지 이을 수 있게 늦어 있나, 잇기(seed = 이미 받은 일봉), 스스로 받는 일이 끝나기를 기다리기
+    load: ready, late: tg => S.state === "ok" && data().as_of < tg && tradingDaysBetween(S.base.as_of, tg) <= BRD_GAP, get: seed => get(seed), wait: () => S.job
+  };
+  document.addEventListener("sbwpaint", () => { if (S.state === "ok" && !S.busy && shared() !== told) paint(); });
+  function get(seed) { if (S.busy || !S.base) return null; const q = shared(); if (q) { S.with = q; return window.sbwShare.go(seed); } return S.job = own(); }
+  function ready() { return S.ready || (S.ready = load()); }
+  async function own() {
     if (S.busy || !S.base || !X.data) return; const tg = target(), gap = tradingDaysBetween(S.base.as_of, tg); if (!(gap > 0) || gap > BRD_GAP) return;
     const T = { trading: isTradingDay, shift: shiftDay }, days = brdDays(tg, BRD_MA + Math.max(gap, BRD_AGO + 1), T), st = X.data.items.filter(x => x.type === "stock"), syms = st.map(x => x.sym).filter(s => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)), all = ["SPY"].concat(syms), sets = [], close = {}, again = "단추를 누르면";
     for (let i = 0; i < all.length; i += BRD_CHUNK) sets.push(all.slice(i, i + BRD_CHUNK)); const stop = t => { S.err = t; sets.length = 0; }; S.busy = 1; S.err = ""; S.part = 0; S.of = sets.length; paint();
@@ -165,8 +183,7 @@ if (typeof document !== "undefined") (function () {
       const run = async () => { while (sets.length) await one(sets.shift()); }; await Promise.all([run(), run()]); if (S.err) return;
       const by = {}; st.forEach(x => { by[x.sym] = x.sector; }); const Q = brdBuild(syms, close, days, 0, s => by[s], close.SPY), rows = Q.rows.filter(r => r[0] > S.base.as_of);
       if (rows.length !== gap || rows.some(r => r[1] + r[2] + r[3] < syms.length * BRD_MIN || r[4] < syms.length * BRD_MIN || r[6] == null)) { stop("값이 빠진 날이 있어 잇지 않았습니다. 조금 뒤 다시 눌러 주세요."); return; }
-      const ago = days[days.length - 1 - BRD_AGO], m = { was: S.base.as_of, as_of: tg, rows, sec: Q.sec(tg), sec_ago: Q.sec(ago), ago, at: Date.now() }; if (!brdClean(brdJoin(S.base, m))) throw new Error("bad rows");
-      S.more = m; S.pick = -1; try { localStorage.setItem(BRD_KEY, JSON.stringify(m)); } catch (e) { /* 이 화면에서만 쓴다 */ }
+      const ago = days[days.length - 1 - BRD_AGO], m = { was: S.base.as_of, as_of: tg, rows, sec: Q.sec(tg), sec_ago: Q.sec(ago), ago, at: Date.now() }; if (!take(m)) throw new Error("bad rows");
     } catch (e) { S.err = "새 값을 셈하지 못해 잇지 않았습니다. 단추를 다시 눌러 주세요."; } finally { S.busy = 0; paint(); }
   }
   async function load() {
@@ -179,7 +196,7 @@ if (typeof document !== "undefined") (function () {
     if (k === "get") { get(); return; } if (k === "undo") { drop(); S.pick = -1; } if (k === "key") S.key = v; if (k === "span") { S.span = +v; S.pick = -1; } if (k === "open") S.open = !S.open;
     paint(); const f = box.querySelector('[data-brd="' + b.dataset.brd + '"]'); if (f) f.focus({ preventScroll: true }); });
   // 섹터 비교를 열 때 처음 한 번 읽는다. 지도(mktmap.js)가 칸을 맨 앞에 끼우므로 그 뒤에 자리를 다시 맞춘다
-  const p1 = window.paintSectors; window.paintSectors = function () { const r = p1.apply(this, arguments); try { if (S.state === "idle") load(); else if (pane.firstChild !== box) pane.insertBefore(box, pane.firstChild); } catch (e) { /* 섹터 비교는 그대로 */ } return r; };
+  const p1 = window.paintSectors; window.paintSectors = function () { const r = p1.apply(this, arguments); try { if (S.state === "idle") ready(); else if (pane.firstChild !== box) pane.insertBefore(box, pane.firstChild); if (S.hid) requestAnimationFrame(() => { if (S.hid && box.offsetWidth) paint(); }); } catch (e) { /* 섹터 비교는 그대로 */ } return r; };
   let w = 0; addEventListener("resize", () => { if (box.offsetHeight && box.clientWidth !== w && S.state === "ok") { w = box.clientWidth; paint(); } });
   if (X.mode === "sector" && X.data) window.paintSectors();
 })();
