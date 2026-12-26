@@ -47,7 +47,7 @@ const windowNow = () => windowOf(seriesNow().rows.length, state.n, state.off);
 function setWindow(size, off) {
   const total = seriesNow().rows.length, n = clampNum(Math.round(size) || total, Math.min(MIN_BARS, total), total), w = windowOf(total, n, off);
   if ((n >= total ? 0 : n) === state.n && w.off === state.off) return;
-  state.n = n >= total ? 0 : n; state.off = w.off; state.hover = -1; render();
+  state.n = n >= total ? 0 : n; state.off = w.off; state.hover = -1; renderView();
 }
 // 일봉·주봉, 기간 버튼, 확대·이동 버튼을 지금 상태에 맞춘다 (더 갈 곳이 없는 버튼은 눌리지 않게)
 function syncTools() {
@@ -154,9 +154,45 @@ function render() {
     if (si.kind === "split") { const tag = document.createElement("b"); tag.textContent = "분할 반영됨"; sbox.appendChild(tag); }
     sbox.appendChild(document.createTextNode(si.text)); }
   if (typeof paintChartDd === "function") { try { paintChartDd(); } catch (e) { /* 낙폭·변동성 칸(compare.js)이 실패해도 차트는 그린다 */ } }
-  if (typeof paintChartMon === "function") { try { paintChartMon(); } catch (e) { /* 월별 수익률 칸(monthly.js)이 실패해도 차트는 그린다 */ } }
   draw();
+  paintCards();
 }
+// 차트 아래 기록 칸(monthly.js 의 monSteps — 칸마다 한 걸음)은 셈이 많다. 그래서 차트와 가격을 먼저 화면에 보이고 나서 채운다(2026-12-25 · 12-26 속도 개선).
+// 한 번에 다 그리면 그동안 화면이 멈추므로 CARDS_MS 만큼씩 끊어 그리고, 화면에 보이는 칸부터 그린다. 아직 앞 종목 값인 칸은 흐리게(data-cardwait) 둔다.
+// 그리는 사이 종목이나 자료가 바뀌면 그만두고 지금 종목으로 처음부터 다시 그린다.
+// cardsStep: 0 아직 · 1 기다리거나 그리는 중 · 2 다 그렸음 — quickfind.js 가 1 이면 칸을 찾기 전에 기다린다. cardsSym: 그리는 중이거나 다 그린 종목
+const CARDS_MS = 40;
+let cardsStep = 0, cardsView = false, cardsSym = "", cardsJob = 0, cardsGo = false, cardsDone = "";
+const cardsEl = s => s.ids.map(id => document.getElementById(id)).filter(Boolean);
+function cardsOrder() {   // 처음 한 바퀴는 칸이 생기는 차례가 곧 자리이므로 그대로. 그다음부터는 화면에 보이는 칸을 앞으로(같은 칸을 그리는 걸음끼리의 차례는 지킨다)
+  if (!cardsDone) return monSteps.slice();
+  const near = s => cardsEl(s).some(n => { const r = n.getBoundingClientRect(); return r.height > 0 && r.bottom > 0 && r.top < innerHeight; }), first = monSteps.filter(near);
+  return first.concat(monSteps.filter(s => !first.includes(s)));
+}
+function cardsOne(s) {   // 한 걸음을 그린다. 어느 칸을 그리는 걸음인지 아직 모르면 바뀐 곳을 보고 적어 둔다
+  let mo = null; const view = $("view-chart");
+  if (!s.ids.length && view) { mo = new MutationObserver(() => {}); mo.observe(view, { childList: true, subtree: true }); }
+  monStep(s);
+  if (mo) { mo.takeRecords().forEach(r => { let list = [r.target]; if (r.target === view) list = [...r.addedNodes];
+    list.forEach(n => { while (n && n.parentNode && n.parentNode !== view) n = n.parentNode; if (n && n.id && /^chart/.test(n.id) && !s.ids.includes(n.id)) s.ids.push(n.id); }); }); mo.disconnect(); }
+}
+function paintCards() {
+  if (typeof monSteps === "undefined" || cardsStep === 1 && !cardsGo) return;   // 기다리는 중이면 곧 지금 종목으로 그린다
+  if (cardsView && cardsStep && cardsSym === state.sym) return;   // 보이는 기간만 바뀌었다 → 칸의 값은 그대로다
+  const me = ++cardsJob; cardsStep = 1; cardsGo = false;
+  if (cardsDone && cardsDone !== state.sym) { if (!$("cardWaitStyle")) { const st = document.createElement("style"); st.id = "cardWaitStyle"; st.textContent = "[data-cardwait]{opacity:.4}"; document.head.appendChild(st); }
+    monSteps.forEach(s => cardsEl(s).forEach(n => n.setAttribute("data-cardwait", ""))); }
+  const start = () => { if (me !== cardsJob || cardsGo) return; cardsGo = true; cardsSym = state.sym; const q = cardsOrder(); let i = 0;
+    const work = () => { if (me !== cardsJob) return; const t = performance.now();
+      do { const s = q[i++]; cardsOne(s); cardsEl(s).forEach(n => { if (!q.slice(i).some(x => x.ids.includes(n.id))) n.removeAttribute("data-cardwait"); }); } while (i < q.length && (document.hidden || performance.now() - t < CARDS_MS));
+      if (i < q.length) { setTimeout(work, 0); return; }
+      cardsStep = 2; cardsGo = false; cardsDone = cardsSym; document.querySelectorAll("[data-cardwait]").forEach(n => n.removeAttribute("data-cardwait")); };
+    work(); };
+  requestAnimationFrame(() => setTimeout(start, 0)); setTimeout(start, 500);   // 화면이 가려져 있어 그림 신호가 안 오면 0.5초 뒤에
+}
+// 기간 · 일봉/주봉 · 확대 · 이동 · 기준가 점선처럼 "차트에 보이는 모습"만 바뀔 때. 기록 칸은 저장 일봉 전체로 셈하고 보이는 기간을 쓰지 않으므로 다시 셈하지 않는다
+// (기록 칸이 state 에서 읽는 것은 sym 뿐이다. 새 칸이 state.n · off · tf 를 읽게 하려면 여기를 함께 고칠 것)
+function renderView() { cardsView = true; try { render(); } finally { cardsView = false; } }
 
 function draw() {
   const b = books[state.sym]; if (!b) return;
@@ -245,14 +281,14 @@ function draw() {
 
 document.addEventListener("click", e => {
   const chip = e.target.closest(".chip"); if (chip) { if (location.hash.slice(1) === chip.dataset.s) route(); else location.hash = chip.dataset.s; return; }
-  const tf = e.target.closest("#tf button"); if (tf) { if (tf.dataset.tf !== state.tf) { state.tf = tf.dataset.tf; const total = seriesNow().rows.length; state.n = HOME_N[state.tf] && HOME_N[state.tf] < total ? HOME_N[state.tf] : 0; state.off = 0; state.hover = -1; render(); } return; }   // 일봉 ↔ 주봉: 그 봉의 기본 구간으로
-  const seg = e.target.closest("#span button"); if (seg) { state.n = +seg.dataset.n; state.off = 0; state.hover = -1; render(); return; }
+  const tf = e.target.closest("#tf button"); if (tf) { if (tf.dataset.tf !== state.tf) { state.tf = tf.dataset.tf; const total = seriesNow().rows.length; state.n = HOME_N[state.tf] && HOME_N[state.tf] < total ? HOME_N[state.tf] : 0; state.off = 0; state.hover = -1; renderView(); } return; }   // 일봉 ↔ 주봉: 그 봉의 기본 구간으로
+  const seg = e.target.closest("#span button"); if (seg) { state.n = +seg.dataset.n; state.off = 0; state.hover = -1; renderView(); return; }
   const z = e.target.closest("#znav button[data-z]"); if (z) { const w = windowNow(), total = seriesNow().rows.length, k = z.dataset.z;
     if (k === "older") setWindow(w.size, w.off + panSize(w.size)); else if (k === "newer") setWindow(w.size, w.off - panSize(w.size));
     else if (k === "zin") setWindow(zoomSize(total, w.size, 1), w.off); else if (k === "zout") setWindow(zoomSize(total, w.size, -1), w.off);
     else if (k === "home") setWindow(HOME_N[state.tf], 0);
     return; }
-  const tog = e.target.closest(".tog[data-k]"); if (tog) { /* data-k 가 있는 지표 버튼만(실시간 차트·뉴스·일정의 .tog 버튼을 건드리지 않게, 2026-12-18) */ const k = tog.dataset.k; state[k] = !state[k]; tog.setAttribute("aria-pressed", String(state[k])); k === "brief" || k === "pan" ? render() : draw(); }
+  const tog = e.target.closest(".tog[data-k]"); if (tog) { /* data-k 가 있는 지표 버튼만(실시간 차트·뉴스·일정의 .tog 버튼을 건드리지 않게, 2026-12-18) */ const k = tog.dataset.k; state[k] = !state[k]; tog.setAttribute("aria-pressed", String(state[k])); k === "brief" || k === "pan" ? renderView() : draw(); }
 });
 // 차트 위 손가락·마우스: 한 손가락은 그날 값 보기(끌어서 이동을 켜면 좌우 이동), 두 손가락은 확대·축소. 위아래로 미는 것은 브라우저가 화면 스크롤로 처리한다(touch-action: pan-y).
 const point = e => { const cv = $("cv"), geo = cv._geo; if (!geo) return; const px = e.clientX - cv.getBoundingClientRect().left; state.hover = px > geo.plotW ? -1 : Math.max(0, Math.min(geo.n - 1, Math.floor(px / geo.step))); draw(); };

@@ -1,0 +1,98 @@
+// watchcopy.js — 관심종목 탭 목록 아래 "관심종목 한 번에 요약" (2026-12-25 개발 작업, symcopy.js ★ 메모의 후보).
+// 관심종목 여러 개의 등락 · 1년 범위 위치 · 이동평균선 · RSI · MACD · 다음 일정을 글 하나로 모아 복사한다. 종목 하나를 자세히 보는 글은 symcopy.js.
+// 새 셈법은 없다. symcopy.js sycRows · sycBack · sycUsd, glance.js glRange · glNext · glDays · glWeekday, flipview.js flpState, indicators.js volAvgOf, cmpexport.js cxpPct · cxpFill · cxpSource, trailview.js trlLiveOf, xexport.js XEX_FOOT 를 부른다.
+// 확정 일봉만 쓴다(live 행 제외). 지금 가격은 이미 받아 둔 값만 "자세히"에 한 줄 넣고 지표에는 넣지 않는다. 종목은 늘 내 순서다 — 줄 세우기 · 점수 · 추천 · 예측은 만들지 않는다(고정 규칙 1-6, 8절).
+// 평균 단가 · 주식 수 · 손익 · 메모는 넣지 않는다. 묶음을 골라 보고 있으면 그 묶음만 담고 묶음 이름이 글에 들어간다. 커넥터 호출 0, 저장하는 값 0.
+// symcopy.js 다음에 불러온다. wacOne · wacText 는 node 로 테스트할 수 있다(전역 함수들을 먼저 넣어 줄 것).
+const WAC_SPANS = [["5거래일", 5], ["1개월", 22], ["3개월", 63], ["1년", 252]], WAC_LATE = 4;
+const WAC_ASK = "아래는 내 관심종목의 값이야. 이 값만 근거로 정리해 줘. ① 함께 움직인 종목과 따로 움직인 종목 ② 눈에 띄는 사실(1년 범위 끝에 가까움, 이동평균선 위아래가 엇갈림 등) ③ 가까운 일정 ④ 더 확인할 것 순서로 짧게. 기준일이 오래됐으면 먼저 알려 주고, 사실과 추정을 구분해 줘. 종목 순위, 매수·매도 결론, 가격 예측은 빼 줘.";
+// 한 종목의 값. 일봉이 2개보다 적으면 null
+function wacOne(rows) {
+  const R = sycRows(rows), n = R.length; if (n < 2) return null;
+  const z = R[n - 1], S = flpState(R.map(r => r.c)), va = volAvgOf(R)[n - 1];
+  return { n, d: z.d, c: z.c, day: (z.c / R[n - 2].c - 1) * 100, back: WAC_SPANS.map(([, k]) => { const b = sycBack(R, k, null); return b ? b.pct : null; }), G: glRange(R), S, vol: va > 0 && z.v > 0 ? z.v / va : null };
+}
+const wacSide = (c, m) => (m == null ? "–" : c > m ? "위" : c < m ? "아래" : "같음");
+// o = {list [{sym, name, etf, rows, live(trlLiveOf 결과 | null), next(glNext 결과 | null), base}] (내 순서), none [일봉이 없는 티커], group(묶음 이름 | ""), q(QQQ 일봉 | null), today(미국 동부 날짜), kst(ms → 글자), fed(날짜 | ""), evOk, divOk, source, long, ask}
+function wacText(o) {
+  const P = (v, k = 1) => cxpPct(v, k), L = [], none = (o.none || []).slice(), A = [];
+  (o.list || []).forEach(x => { const v = wacOne(x.rows); if (v) A.push(Object.assign({ x }, v)); else none.push(x.sym); });
+  if (!A.length) return "";
+  const day = A.reduce((m, a) => (a.d > m ? a.d : m), ""), late = glDays(day, o.today), off = a => (a.d === day ? "" : " (" + a.d + " 종가)");
+  const D = d => { const k = glDays(o.today, d); return d.slice(5) + "(" + glWeekday(d) + (k === 0 ? ", 오늘)" : ", " + k + "일 뒤)"); };
+  if (o.ask) L.push(WAC_ASK, "");
+  L.push("내 관심종목 " + A.length + "개 요약" + (o.group ? " — 묶음 ‘" + o.group + "’" : ""), "기준: " + day + " 확정 종가 · 실시간 아님 · 내 순서대로(순위 아님)");
+  if (late > WAC_LATE) L.push("주의: 저장된 종가가 오늘(미국 " + o.today + ")보다 " + late + "일 앞선 것. 아래 등락 · 지표는 모두 그날까지의 값");
+  const q = o.q ? wacOne(o.q) : null, spans = b => WAC_SPANS.map(([t], i) => t + " " + P(b[i])).join(" · ");
+  if (q && !A.some(a => a.x.sym === "QQQ")) L.push("견줄 값 QQQ" + (q.d === day ? "" : " (" + q.d + " 종가)") + ": 하루 " + P(q.day) + " · " + spans(q.back));
+  L.push("");
+  const sch = N => { const s = []; if (N && N.earn) s.push("실적 발표 " + D(N.earn.date)); if (N && N.divUp) s.push("배당락 " + D(N.divUp.ex)); return s; };
+  A.forEach(a => {
+    const c = a.c, S = a.S, G = a.G, ma = [20, 50, 200].map(k => wacSide(c, S.ma[k])).join("/"), pos = G ? (G.full ? "1년 범위 " : "저장된 " + G.span + "거래일 범위 ") + G.pos.toFixed(0) + "%" : "";
+    if (!o.long) { L.push([a.x.sym + " " + sycUsd(c) + off(a), "하루 " + P(a.day), WAC_SPANS.slice(0, 2).map(([t], i) => t + " " + P(a.back[i])).join(" · "), pos, "20/50/200일선 " + ma, S.rsi == null ? "" : "RSI " + S.rsi.toFixed(0)].concat(sch(a.x.next)).filter(Boolean).join(" · ")); return; }
+    L.push("[" + a.x.sym + "] " + (a.x.name || "") + (a.x.etf ? " (ETF)" : ""), "종가 " + sycUsd(c) + off(a) + " · 하루 " + P(a.day, 2) + (a.vol == null ? "" : " · 거래량은 앞 20거래일 평균의 " + a.vol.toFixed(2) + "배"));
+    const v = a.x.live; if (v && !v.why) L.push("지금 가격 " + sycUsd(v.px) + " (" + o.kst(v.at) + " 한국시간, " + (v.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ") · 종가보다 " + P((v.px / c - 1) * 100, 2));
+    L.push(spans(a.back)); if (G) L.push(pos + " · 최고가 대비 " + P(G.fromHi) + " · 최저가 대비 " + P(G.fromLo));
+    L.push("20/50/200일선 " + ma + (S.rsi == null ? "" : " · RSI 14 " + S.rsi.toFixed(1)) + (S.sig == null ? "" : " · MACD 는 신호선 " + wacSide(S.macd, S.sig) + ", 0선 " + wacSide(S.macd, 0)));
+    const s = sch(a.x.next); if (s.length) L.push(s.join(" · ")); L.push("");
+  });
+  if (!o.long) L.push("");
+  if (o.fed) L.push("다음 FOMC 금리 결정 " + D(o.fed));
+  L.push(o.evOk ? "일정은 미국 날짜이고 바뀔 수 있음. 실적 발표가 안 적힌 종목은 일정 목록에 없는 것" : "일정 자료를 읽지 못해 실적 발표 · FOMC 는 빠짐"); if (!o.divOk) L.push("배당 자료를 읽지 못해 배당락은 빠짐");
+  if (none.length) L.push("저장 일봉이 없어 뺀 종목: " + none.join(", "));
+  L.push("범위 % = 장중 최저가 0% ~ 최고가 100% 사이 종가의 자리. 위/아래 = 종가가 그 이동평균선보다 위인지. – = 저장 일봉이 모자람", "1개월 22 · 3개월 63 · 1년 252거래일 전 종가와 견줌. 분할 조정, 배당 미반영");
+  const w = cxpFill(A.map(a => ({ sym: a.x.sym, base: a.x.base || null }))); if (w) L.push(w);
+  if (o.source) L.push("일봉 출처: " + o.source);
+  L.push(XEX_FOOT);
+  return L.join("\n");
+}
+if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacText };
+
+if (typeof document !== "undefined") (() => {
+  const after = document.getElementById("watchList"); if (!after || typeof books === "undefined" || typeof watchItems !== "function") return;
+  const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
+  // 칸 모양(.wxbox · .wxpanel · .cxpbox)은 cmpexport.js 의 것을 그대로 쓴다
+  const SHUT = "관심종목 한 번에 요약 ▾", box = mk("section", "wacBox", "wxbox cxpbox"), btn = mk("button", "wacBtn", "wbtn", SHUT), panel = mk("div", "wacPanel", "wxpanel");
+  box.setAttribute("aria-label", "관심종목 한 번에 요약"); panel.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", "wacPanel");
+  const ta = mk("textarea", "wacText"), acts = mk("div", "", "cxpa"), copy = mk("button", "wacCopy", "wbtn on", "복사"), say = mk("span", "wacState", "wqstate"), note = mk("p", "wacNote", "wqnote");
+  ta.readOnly = true; ta.rows = 12; ta.spellcheck = false; ta.style.whiteSpace = "pre-wrap"; ta.setAttribute("aria-label", "복사할 관심종목 요약 글"); say.setAttribute("role", "status");
+  const opt = { long: false, ask: false }, E = { state: "idle", ev: null, div: null };
+  const seg = (key, label, items) => { const s = mk("div", "", "seg"); s.setAttribute("role", "group"); s.setAttribute("aria-label", label);
+    items.forEach(([v, w]) => { const b = mk("button", "", "", w); b.setAttribute("aria-pressed", String(opt[key] === v)); b.addEventListener("click", () => { opt[key] = v; [...s.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); fill(); }); s.appendChild(b); }); return s; };
+  acts.append(copy, say); panel.append(seg("long", "길이", [[false, "한 줄씩"], [true, "자세히"]]), seg("ask", "담을 것", [[false, "값만"], [true, "질문도 붙이기"]]), ta, acts, note); box.append(btn, panel); after.after(box);
+  const kst = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ");
+  const etDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  async function load() {
+    if (E.state === "loading" || E.state === "ok") return; E.state = "loading";
+    const get = async p => { try { const r = await fetch(p, { cache: "no-store" }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
+    [E.ev, E.div] = await Promise.all([get("data/events.json"), get("data/dividends.json")]); E.state = E.ev && E.div ? "ok" : "failed"; fill();
+  }
+  function fill() {
+    if (panel.hidden) return;
+    if (typeof watchReady !== "undefined" && !watchReady || E.state === "loading") { ta.value = ""; copy.disabled = true; note.textContent = "자료를 불러오는 중…"; return; }
+    const g = W.grpView || "", all = watchGroupFilter(watchItems(order, W.docs), g).map(x => x.sym), has = all.filter(s => books[s] && books[s].rows), today = etDay(), metas = (typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers) || [];
+    const list = has.map(sym => { const b = books[sym], R = sycRows(b.rows), end = R[R.length - 1]; let live = null; try { live = end ? window.trlLiveOf(sym, end, end.c, 10) : null; } catch (e) { live = null; }
+      return { sym, name: b.name, etf: b.type === "etf", rows: R, live, next: glNext(E.ev, E.div, sym, today), base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(sym) : null }; });
+    const fed = glNext(E.ev, E.div, "", today).fed;
+    const t = wacText({ list, none: all.filter(s => !has.includes(s)), group: g === WATCH_GROUP_NONE ? "묶음 없음" : g, q: books.QQQ ? books.QQQ.rows : null, today, kst, fed: fed ? fed.date : "", evOk: !!E.ev, divOk: !!E.div, source: cxpSource(metas, has), long: opt.long, ask: opt.ask });
+    if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
+    copy.disabled = !t;
+    note.textContent = t ? (opt.ask ? "맨 앞에 Claude 에게 물을 말이 붙습니다. 대화에 붙여 넣으면 됩니다. " : "") + (g ? "지금 고른 묶음만 담았습니다. " : "") + "내 평균 단가 · 주식 수 · 손익 · 메모는 들어가지 않습니다. 종목은 내 순서대로이며 순위가 아닙니다." : "담을 종목이 없습니다. 저장 일봉이 있는 종목만 담을 수 있습니다.";
+  }
+  const toggle = open => { panel.hidden = !open; btn.setAttribute("aria-expanded", String(open)); btn.textContent = open ? "관심종목 요약 접기 ▴" : SHUT; say.textContent = ""; if (open) { load(); fill(); } };
+  btn.addEventListener("click", () => toggle(panel.hidden));
+  copy.addEventListener("click", async () => {
+    const t = ta.value; let ok = false; if (!t) return;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
+    if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 종목을 넣고 빼거나 묶음을 바꾸면 글도 다시 만든다(글을 손으로 고르는 동안은 그대로 둔다)
+  // 자리: 목록 바로 아래. 백업 카드(mybackup.js)는 가져오기 칸(#wiBox)이 없으면 목록 바로 뒤를 지키므로, 그 칸이 생긴 뒤에만 옮긴다(서로 밀어내지 않게)
+  const seat = () => { if (document.getElementById("wiBox") && after.nextElementSibling !== box) after.after(box); };
+  const again = () => { seat(); if (document.activeElement !== ta) try { fill(); } catch (e) { console.log("watchcopy", e); } };
+  if (typeof renderWatch === "function") { const w0 = renderWatch; renderWatch = function () { const v = w0.apply(this, arguments); again(); return v; }; }
+  document.addEventListener("books-ready", again);
+  // 찾기(quickfind.js x:watchcopy)
+  window.wacOpen = () => { if (panel.hidden) toggle(true); return box; };
+})();

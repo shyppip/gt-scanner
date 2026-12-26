@@ -73,18 +73,19 @@ if (typeof document !== "undefined") (function () {
       el.hidden = false;
       const add = (text, cls) => { const sp = document.createElement("span"); sp.textContent = text; if (cls) sp.className = cls; el.appendChild(sp); };
       if (!g) { add("지금 가격을 받지 못함 — " + er, "wqwarn"); return; }
-      const q = g.q, pct = q.pct != null ? q.pct : q.prev ? (q.price / q.prev - 1) * 100 : null;
+      const q = g.q; let pct = q.pct != null ? q.pct : q.prev ? (q.price / q.prev - 1) * 100 : null, spn = "";
+      const spv = (p, r) => (typeof window.spdView === "function" && p > 0 && r > 0 ? window.spdView(s, p, r) : null), s1 = pct == null ? null : spv(q.price, q.prev || q.price / (1 + pct / 100)); if (s1 && (s1.fix || s1.note)) { pct = s1.pct; spn = s1.note; }   // 분할 첫날 바로잡기(splitday.js)
       add("지금", "wqk"); add(money(q.price), "wqp num");
-      if (pct != null) add(signed(pct) + " 전일 대비", "num " + (pct < 0 ? "down" : "up"));
+      if (pct == null && spn) add(spn, "wqwhen"); if (pct != null) add(signed(pct) + " 전일 대비" + (spn ? " · " + spn : ""), "num " + (pct < 0 ? "down" : "up"));
       add((q.open ? "장중" : "정규장 마감" + (q.day ? " · " + q.day.slice(5).replace("-", "/") + " 종가" : "")) + " · " + kst(g.at) + " 받음", "wqwhen");
-      if (q.ext) { const ep = q.extPct != null ? q.extPct : (q.ext / q.price - 1) * 100, ses = typeof rtSession === "function" ? rtSession(q.extAt * 1000) : "시간외";
-        add(ses + " " + money(q.ext) + " (" + signed(ep) + ", 정규장 종가 대비) · " + kst(q.extAt * 1000, true) + " 한국시간", "wqext num " + (ep < 0 ? "down" : "up")); }
+      if (q.ext) { let ep = q.extPct != null ? q.extPct : (q.ext / q.price - 1) * 100, epn = ""; const s2 = spv(q.ext, q.price); if (s2 && (s2.fix || s2.note)) { ep = s2.pct; epn = " · " + s2.note; } const ses = typeof rtSession === "function" ? rtSession(q.extAt * 1000) : "시간외";
+        add(ses + " " + money(q.ext) + " (" + (ep == null ? "" : signed(ep) + ", ") + "정규장 종가 대비" + epn + ") · " + kst(q.extAt * 1000, true) + " 한국시간", "wqext num " + (ep < 0 ? "down" : "up")); }
     });
     const left = Q.lastAt ? WQ_KEEP_MS - (Date.now() - Q.lastAt) : 0;
     btn.disabled = Q.busy || left > 0 || !symbols().length;
     btn.textContent = Q.busy ? "받는 중…" : "지금 가격 한 번에 받기";
   }
-  window.paintWatchLive = paint;
+  window.paintWatchLive = paint; addEventListener("spd-ready", () => paint());
 
   async function run() {
     if (Q.busy) return;

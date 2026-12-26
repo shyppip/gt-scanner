@@ -602,7 +602,9 @@ a.ntitle:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}
 .lsum{display:none;margin:0;font-size:13px;color:var(--soft)}
 .lsum b{font-weight:600;color:var(--ink)}
 .lsum b.warn{color:var(--ma5)}
-.lcard.shut>.lsum{display:block}
+.lcard.shut>.lsum{display:flex;flex-wrap:wrap;gap:3px 14px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.lsum .lsi{min-width:0;overflow-wrap:anywhere}
+.lsum .lsw{flex-basis:100%;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .lsub{margin:0;font-size:12px;color:var(--muted)}
 .lrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;border-top:1px dashed var(--line);padding-top:8px}
 .lrow .lk{font-size:13px;color:var(--soft);flex:0 0 auto}
@@ -683,7 +685,8 @@ a.ntitle:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}
 <p class="foot">본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.</p>
 
 </div>
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0E1A2E"><link rel="apple-touch-icon" href="icon-192.png"><script src="standalone.js"></script><script src="indicators.js"></script>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0E1A2E"><link rel="apple-touch-icon" href="icon-192.png"><script src="standalone.js"></script><script src="textsize.js"></script>
+<script src="indicators.js"></script>
 <script src="timeframe.js"></script>
 <script src="app.js"></script>
 <script src="tabs.js"></script>
@@ -692,16 +695,45 @@ a.ntitle:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}
 <script src="updown.js"></script>
 <script src="movesize.js"></script>
 <script src="earnmove.js"></script>
+<script src="earnpath.js"></script>
 <script src="krwview.js"></script>
 <script src="dcaview.js"></script>
 <script src="streak.js"></script>
 <script src="weekday.js"></script>
+<script src="monturn.js"></script>
 <script src="gap.js"></script>
 <script src="mav.js"></script>
 <script src="volspike.js"></script>
 <script src="hilo.js"></script>
 <script src="holdview.js"></script>
+<script src="levview.js"></script>
+<script src="dayspan.js"></script>
+<script src="reach.js"></script>
+<script src="ecomove.js"></script>
+<script src="dropfrom.js"></script>
+<script src="bestdays.js"></script>
+<script src="relline.js"></script>
+<script src="volroll.js"></script>
+<script src="dayrange.js"></script>
+<script src="weekret.js"></script>
+<script src="rsizone.js"></script>
+<script src="bandzone.js"></script>
+<script src="macdx.js"></script>
+<script src="ytdview.js"></script>
+<script src="retdist.js"></script>
+<script src="riskret.js"></script>
+<script src="betaroll.js"></script>
+<script src="daycal.js"></script>
+<script src="tradecost.js"></script>
+<script src="flipview.js"></script>
+<script src="trailview.js"></script>
+<script src="volside.js"></script>
+<script src="sqzview.js"></script>
+<script src="stopzone.js"></script>
+<script src="divview.js"></script>
+<script src="avgfrom.js"></script>
 <script src="avgcalc.js"></script>
+<script src="buyplan.js"></script>
 <script src="earncmp.js"></script>
 <script src="krwcmp.js"></script>
 <script src="dcacmp.js"></script>
@@ -717,11 +749,28 @@ a.ntitle:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}
 <script src="explore.js"></script>
 <script src="sectors.js"></script>
 <script src="company.js"></script>
+<script src="mktmap.js"></script>
 <script src="report.js"></script>
 <script src="glance.js"></script>
+<script src="fincmp.js"></script>
+<script src="zonecmp.js"></script>
+<script src="ytdcmp.js"></script>
+<script src="weekcmp.js"></script>
+<script src="daycmp.js"></script>
+<script src="macdcmp.js"></script>
+<script src="vrlcmp.js"></script>
+<script src="distcmp.js"></script>
+<script src="rkrcmp.js"></script>
+<script src="daygrid.js"></script>
+<script src="mvpcmp.js"></script>
+<script src="flipcmp.js"></script>
+<script src="trailcmp.js"></script>
+<script src="avgcmp.js"></script>
+<script src="togcmp.js"></script>
 <script src="news.js"></script>
 <script src="newslive.js"></script>
 <script src="newsfeed.js"></script>
+<script src="splitday.js"></script>
 <script src="live.js"></script>
 <script src="intraday.js"></script>
 <script src="pricelines.js"></script>
@@ -735,17 +784,83 @@ a.ntitle:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}
 <script src="watchfold.js"></script>
 <script src="watchsum.js"></script>
 <script src="holdsum.js"></script>
+<script src="splithold.js"></script>
+<script src="splitline.js"></script>
+<script src="holdtog.js"></script>
 <script src="holdrisk.js"></script>
+<script src="holdwhat.js"></script>
+<script src="holdcheck.js"></script>
+<script src="hearn.js"></script>
+<script src="hecon.js"></script>
 <script src="holddiv.js"></script>
 <script src="holdtax.js"></script>
+<script src="holdsell.js"></script>
+<script src="buyexport.js"></script>
+<script src="pricecheck.js"></script>
+<script src="buylog.js"></script>
+<script src="buyimport.js"></script>
+<script src="sellexport.js"></script>
+<script src="swapview.js"></script>
+<script src="sellstat.js"></script>
+<script src="selllog.js"></script>
+<script src="sellimport.js"></script>
+<script src="bvsexport.js"></script>
+<script src="buybench.js"></script>
+<script src="hcalexport.js"></script>
+<script src="hcalevt.js"></script>
+<script src="hcaldiv.js"></script>
+<script src="hcalpart.js"></script>
+<script src="holdcal.js"></script>
+<script src="symdiv.js"></script>
+<script src="symcost.js"></script>
+<script src="sumexport.js"></script>
+<script src="symsum.js"></script>
+<script src="settleday.js"></script>
 <script src="holdmix.js"></script>
+<script src="holdgoal.js"></script>
+<script src="mytrades.js"></script>
+<script src="evtmarks.js"></script>
+<script src="stopband.js"></script>
+<script src="avgline.js"></script>
 <script src="mybackup.js"></script>
 <script src="status.js"></script>
+<script src="mktclock.js"></script>
+<script src="topbar.js"></script>
 <script src="ui.js"></script>
 <script src="cmpjump.js"></script>
 <script src="watchjump.js"></script>
+<script src="rowslim.js"></script>
 <script src="cardfold.js"></script>
-<script>if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script></body>
+<script src="cmphide.js"></script>
+<script src="charthide.js"></script>
+<script src="chartwide.js"></script>
+<script src="calstick.js"></script>
+<script src="newscompact.js"></script>
+<script src="newsday.js"></script>
+<script src="xcompact.js"></script>
+<script src="xsaved.js"></script>
+<script src="xexport.js"></script>
+<script src="calexport.js"></script>
+<script src="secexport.js"></script>
+<script src="cmpexport.js"></script>
+<script src="symcopy.js"></script>
+<script src="watchcopy.js"></script>
+<script src="quickfind.js"></script>
+<script src="favbar.js"></script>
+<script src="glossary.js"></script>
+<script src="glshelp.js"></script>
+<script src="tabback.js"></script>
+<script src="symback.js"></script>
+<script src="pricebasis.js"></script>
+<script src="dayfill.js"></script>
+<script src="charttop.js"></script>
+<script src="xfold.js"></script>
+<script src="xstat.js"></script>
+<script src="xfresh.js"></script>
+<script src="breadth.js"></script>
+<script src="secturn.js"></script>
+<script src="secbreadth.js"></script>
+</body>
 </html>
 
-</body></html>
+<script>if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script></body></html>

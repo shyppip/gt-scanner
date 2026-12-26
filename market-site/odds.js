@@ -387,6 +387,12 @@
     if (!tk) return Object.assign(base, { kind: sn && (sn.fail || (sn.tried && sn.done)) ? "fail" : "loading" });
     const T = tk[sym]; return Object.assign(base, { kind: T && typeof T.cur === "number" && Array.isArray(T.news) ? "ok" : "none" });
   }
+  // 아래 셋은 화면 카드와 "이 종목 요약 복사"(symcopy.js)가 같은 기준을 쓰도록 paint 밖으로 옮긴 것(2026-12-25 개발 작업, 값은 그대로)
+  const odSnTone = v => v >= 0.15 ? ["긍정", "var(--up)"] : v <= -0.35 ? ["강한 부정", "var(--down)"] : v <= -0.1 ? ["약간 부정", "var(--down)"] : ["중립", "var(--soft)"];
+  const odSnVol = z => z >= 2 ? "평소보다 크게 많음" : z >= 1 ? "평소보다 많음" : z <= -1 ? "평소보다 적음" : "평소 수준";
+  // 옵션 만기 전에 낀 큰 일정 글자들: ["실적 발표 3/18", "FOMC 1/27", …] (items = events.json 의 items, today · exp = "YYYY-MM-DD")
+  const odEvts = (items, sym, today, exp) => (items || []).filter(e => e.date >= today && e.date <= exp && ((e.kind === "earn" && e.sym === sym) || e.kind === "fed" || (e.kind === "econ" && /CPI|고용보고서|PCE/.test(e.title || ""))))
+    .map(e => (e.kind === "earn" ? "실적 발표" : e.kind === "fed" ? "FOMC" : /CPI/.test(e.title) ? "CPI" : /PCE/.test(e.title) ? "PCE" : "고용보고서") + " " + (+e.date.slice(5, 7)) + "/" + (+e.date.slice(8, 10)));
   // 신호 모아보기 "뉴스 분위기" 줄의 받은 시각 글자(2026-12-19 15:52 개발 작업): G = odSnState 결과.
   // 돌려주는 값: { fr: "12/19 02:00 받음 · 14시간 전", stale: 36시간 넘었는지 } — 받은 시각을 모르면 fr 은 "받은 시각 모름"
   function odSnFr(G) {
@@ -428,7 +434,7 @@
     if (!hasSt) return { now: "기준가", px: "기준가", off: false, vNote: "(기준가는 저장 종가라, 옵션 호가 시각과 달라 생기는 차이일 수 있어요)" };
     return { now: "지금", px: "지금 가격", off: false, vNote: "(기준가는 15분 늦은 체결가, 옵션 호가는 그보다 새 값이라 생기는 차이일 수 있어요)" };
   }
-  if (typeof module !== "undefined") { module.exports = { odOpWord, odOpFr, odKxFr, odSnFr, odSnState, odGrade, odTerm, odPcr, odDigAt, odSmTail, odTail,  odProfile, odOdds, odWalk, odHist, odN, odOpt, odBsC, odIvC, odDig2, odConvex, odSmooth, odSlope, odSkewUp, odVerdict, odBoot, odCalib, odRegime, odSpaced, odCell, odRng, odSplit, odSeg, odWilson }; return; }
+  if (typeof module !== "undefined") { module.exports = { odSnTone, odSnVol, odEvts, odOpWord, odOpFr, odKxFr, odSnFr, odSnState, odGrade, odTerm, odPcr, odDigAt, odSmTail, odTail,  odProfile, odOdds, odWalk, odHist, odN, odOpt, odBsC, odIvC, odDig2, odConvex, odSmooth, odSlope, odSkewUp, odVerdict, odBoot, odCalib, odRegime, odSpaced, odCell, odRng, odSplit, odSeg, odWilson }; return; }
 
   const st = { h: 20 }, $ = id => document.getElementById(id);
   const SN = { data: null, tried: false };   // data/sentiment.json (Bigdata.com 뉴스 분위기, 하루 한 번 새로 씀)
@@ -619,8 +625,7 @@ ${wMore}
         const ex0 = e => (+e.slice(5, 7)) + "/" + (+e.slice(8, 10));
         const OF = R.St ? odOpFr(o.at, R.St, Date.now()) : null, OW = odOpWord(OF, !!R.St), PX = t => OW.px === "지금 가격" || t == null ? t : String(t).replace(/지금 가격(을|이|은|과)?/g, (m, j) => "기준가" + (j ? { "을": "를", "이": "가", "은": "는", "과": "와" }[j] : ""));   // PX(17:31 개발 작업): 계산 함수가 돌려준 이유 글(why)의 "지금 가격"도 기준가가 지금 값이 아니면 "기준가"로   // 기준가가 지금 값인지(정규장 밖·저장 종가면 "지금" 대신 "기준가")
         evLoad(); const rv = odRv(rows.map(x => x.c)), today = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
-        const evs = (EV.items || []).filter(e => e.date >= today && e.date <= R.exp && ((e.kind === "earn" && e.sym === state.sym) || e.kind === "fed" || (e.kind === "econ" && /CPI|고용보고서|PCE/.test(e.title || ""))));
-        const evTxt = evs.map(e => (e.kind === "earn" ? "실적 발표" : e.kind === "fed" ? "FOMC" : /CPI/.test(e.title) ? "CPI" : /PCE/.test(e.title) ? "PCE" : "고용보고서") + " " + (+e.date.slice(5, 7)) + "/" + (+e.date.slice(8, 10)));
+        const evTxt = odEvts(EV.items, state.sym, today, R.exp);
         const dgDiff = R.upDg != null ? Math.abs(R.upDg - R.up) : null;
         // 계산 방법 견주기(고정 규칙 6-1·6-3): (가) 호가 민감도 범위 (나) 스큐 영향 (다) 통계적 신뢰구간 없음 — 세 가지를 따로 보인다. 숫자만 넣는다
         const C = R.cmp || {}, G = C.dg || {}, V = C.verdict, p0 = v => (v * 100).toFixed(0) + "%", rg = (a, b) => a != null && b != null ? ` <span style="color:var(--muted)">호가 범위 ${(a * 100).toFixed(0)}~${(b * 100).toFixed(0)}%</span>` : "";
@@ -721,8 +726,7 @@ ${(pcLoad(state.sym), pcHtml(state.sym))}
         out.push(`<div class="odds" aria-label="뉴스 분위기"><h3>뉴스 분위기</h3>${line}</div>`);
       }
       if (T) {
-        const tone = v => v >= 0.15 ? ["긍정", "var(--up)"] : v <= -0.35 ? ["강한 부정", "var(--down)"] : v <= -0.1 ? ["약간 부정", "var(--down)"] : ["중립", "var(--soft)"];
-        const [tl, tc] = tone(T.cur), pos = v => ((v + 1) / 2 * 100).toFixed(1), z = T.att_z1m, zl = z >= 2 ? "평소보다 크게 많음" : z >= 1 ? "평소보다 많음" : z <= -1 ? "평소보다 적음" : "평소 수준";
+        const [tl, tc] = odSnTone(T.cur), pos = v => ((v + 1) / 2 * 100).toFixed(1), zl = odSnVol(T.att_z1m);
         const esc = x => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
         const item = n => `<li style="display:grid;grid-template-columns:3.2em 1fr;gap:8px;font-size:13px;line-height:1.4"><b class="num" style="color:${n.sent > 0 ? "var(--up)" : "var(--down)"}">${n.sent > 0 ? "+" : ""}${n.sent.toFixed(2)}</b><span>${n.url && /^https:\/\//.test(n.url) ? `<a href="${esc(n.url)}" target="_blank" rel="noopener" style="color:var(--ink)">${esc(n.title)}</a>` : esc(n.title)}<br><span style="color:var(--muted);font-size:11px">${esc(n.src)} · ${esc(n.date)}</span></span></li>`;
         const good = T.news.filter(n => n.sent > 0).slice(0, 3), bad = T.news.filter(n => n.sent < 0).slice(0, 3);
@@ -766,9 +770,16 @@ ${["가격·추세 (모두 같은 가격 기록에서 나온 신호라 서로 �
       }
     }
     box.innerHTML = out.join("");
+    try { if (typeof window.sycFresh === "function") window.sycFresh(); } catch (e) { /* 요약 글은 다음에 다시 만든다 */ }   // 옵션 · 뉴스 분위기 값이 새로 오면 "이 종목 요약 복사" 글도 새로
+  }
+  // "이 종목 요약 복사"(symcopy.js)가 읽는 값. 새로 받지 않고 이 화면이 이미 받아 둔 것만 넘긴다(커넥터 호출 0)
+  function give(sym, now = Date.now()) {
+    const o = OP[sym] || {}, R = o.res || null, b = typeof books !== "undefined" ? books[sym] : null, G = odSnState(SN, sym, now), T = G.kind === "ok" ? SN.data.tickers[sym] : null;
+    return { op: { state: R ? "ok" : o.err ? "err" : "busy", res: R, F: R ? odOpFr(o.at, R.St, now) : null, rv: b ? odRv(b.rows.filter(x => !x.live).map(x => x.c)) : null, ev: R ? odEvts(EV.items, sym, new Date(now - 5 * 3600000).toISOString().slice(0, 10), R.exp) : [], evOk: !!EV.items },
+      mood: { kind: G.kind, T, F: odSnFr(G), tone: T ? odSnTone(T.cur)[0] : "", vol: T && typeof T.att_z1m === "number" ? odSnVol(T.att_z1m) : "" } };
   }
   addEventListener("cal-kx", () => { try { paint(); } catch (e) {} });
-  window.odds = { paint, odProfile, odOdds, odHist };
+  window.odds = { paint, give, odProfile, odOdds, odHist };
   if (typeof render === "function") { const r0 = render; render = function () { const v = r0.apply(this, arguments); try { paint(); } catch (e) { console.log("odds", e); } return v; }; }
   try { paint(); } catch (e) {}
 })();

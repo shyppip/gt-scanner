@@ -4,6 +4,8 @@
 // 이미 있는 파일(저장 일봉, data/company/<티커>_fin.json, data/events.json, data/dividends.json, report.js 의 R)만 읽는다 — 커넥터 호출 없음.
 // 숫자는 저장된 값을 옮기거나 나눗셈만 한다. 점수·예측·매수·매도 판단은 넣지 않는다(고정 규칙 1-6, 8절). 글자는 모두 textContent 로 넣는다.
 // 계산만 하는 glPeriods·glTtmYoy·glFinFacts·glDays·glNext·glWeekday 는 node 로 require 해서 테스트할 수 있다(finTtm 은 company.js 의 것).
+// 카드 맨 아래 "이 종목 요약 복사"는 symcopy.js 가 끼운다(paint 가 window.sycGive 를 부름, 2026-12-25).
+// 폭 820px 미만에서는 처음에 핵심 네 줄(glShort)만 보이고 "펼치기"를 누르면 전부 보인다. 고른 것은 "glance-shut"("1" 접힘 | "0" 펼침)에 기억(2026-12-26).
 // app.js·company.js·report.js 다음, status.js·ui.js 앞에서 불러온다. "1년 범위" 줄은 뒤에 불러오는 wrange.js 의 wrRange·wrPos 를 그릴 때 찾아 쓴다(없으면 그 줄만 빠짐). render(app.js)를 감싸 종목이 바뀔 때마다 다시 그린다.
 const GL_N = { m1: 22, m3: 63, y1: 252 };   // 거래일 수: 1개월·3개월·1년 (company.js priceFacts 의 22·63 과 같은 기준)
 
@@ -64,7 +66,33 @@ function glRangeNow(G, g, now, fns) {
   const P = ps({ lo: G.lo, hi: G.hi }, g.price); if (!P || P.pos == null) return null;
   return { ref: g.price, at: g.at, live: !!g.live, pos: P.pos, bar: P.bar, fromLo: P.fromLo, fromHi: P.fromHi, side: P.side, move: P.pos - G.pos };
 }
-if (typeof module !== "undefined") module.exports = { GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow };
+// 접힌 카드의 핵심 네 줄(2026-12-26 개발 작업): 펼친 카드가 쓰는 값(P · G · 지금 위치 n · 실적 F · 다음 일정 N)을 옮기기만 한다. 새 셈 없음.
+// 글 조각은 [글, 색칠할 값 | null]. fin = "ok" | "loading" | "failed" | "none" | "etf", ev · div = "ok" | "loading" | "failed" | "idle", today = 미국 동부 날짜
+// 다음 일정은 실적 발표 · 배당락 · FOMC 가운데 가까운 것 2개. 읽지 못한 자료는 "못 읽음"이라고 적는다(없는 것처럼 보이지 않게 — 고정 규칙 10절).
+function glShort(d) {
+  const pct = v => (v == null || !isFinite(v) ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%"), md = x => (+x.slice(5, 7)) + "/" + (+x.slice(8, 10)), out = [];
+  const P = d.P, G = d.G, F = d.F, N = d.N;
+  if (P) out.push({ name: "등락", parts: [["1개월 ", null], [pct(P.m1), P.m1], [" · 3개월 ", null], [pct(P.m3), P.m3], [" · 1년 ", null], [pct(P.y1), P.y1]] });
+  if (G) out.push({ name: G.full ? "1년 범위" : "저장 범위", parts: [["위치 " + G.pos.toFixed(0) + "%" + (d.n ? "(지금 " + d.n.pos.toFixed(0) + "%)" : "") + " · 최고가 대비 ", null], [pct(P ? P.fromHi : G.fromHi), P ? P.fromHi : G.fromHi]] });
+  if (d.fin === "ok" && F && (F.rev || F.ni)) {
+    const ni = F.niYoy != null ? [["순이익 ", null], [pct(F.niYoy), F.niYoy]] : F.ni ? [["순이익 " + (F.ni.val < 0 ? "적자" : "흑자"), null]] : [["순이익 –", null]];
+    out.push({ name: "실적", parts: [["1년 전보다 매출 ", null], [pct(F.revYoy), F.revYoy], [" · ", null]].concat(ni) });
+  } else if (d.fin !== "etf") out.push({ name: "실적", parts: [[d.fin === "loading" ? "불러오는 중…" : d.fin === "failed" ? "실적 자료를 못 읽음" : d.fin === "none" ? "SEC 자료 수집 전" : "이어진 4개 분기 값 없음", null]] });
+  const wait = d.ev === "loading" || d.ev === "idle" || d.div === "loading" || d.div === "idle", list = [], miss = [];
+  if (wait) out.push({ name: "다음 일정", parts: [["불러오는 중…", null]] });
+  else {
+    if (N && N.earn && d.fin !== "etf") list.push([N.earn.date, "실적"]); if (N && N.divUp) list.push([N.divUp.ex, "배당락"]); if (N && N.fed) list.push([N.fed.date, "FOMC"]);
+    list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    if (d.ev === "failed") miss.push("일정 파일을 못 읽음"); else if (N && !N.earn && d.fin !== "etf") miss.push("실적일 미정");
+    if (d.div === "failed") miss.push("배당 자료를 못 읽음");
+    const t = list.slice(0, 2).map(x => { const k = glDays(d.today, x[0]); return x[1] + " " + md(x[0]) + "(" + (k === 0 ? "오늘" : "D-\u2060" + k) + ")"; }).concat(miss);
+    out.push({ name: "다음 일정", parts: [[t.length ? t.join(" · ") : "목록에 없음", null]] });
+  }
+  return out;
+}
+// 접을지: 이번에 찾아옴(visit) → 펼침 > 사용자가 고른 것 > 처음 모습(폭 820px 미만이면 접힘, 넓으면 펼침)
+function glShutOf(visit, saved, narrow) { return visit ? false : saved === "1" ? true : saved === "0" ? false : !!narrow; }
+if (typeof module !== "undefined") module.exports = { glShort, glShutOf, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow };
 
 if (typeof document !== "undefined") (function () {
   const hero = document.querySelector("#view-chart .hero"); if (!hero || typeof books === "undefined") return;
@@ -83,7 +111,8 @@ if (typeof document !== "undefined") (function () {
     + ".glrow .glbar em{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--ink);border:2px solid var(--panel)}"
     + ".glrow .glends{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--muted)}.glrow .glends span:last-child{text-align:right}"
     + ".glrow .glbar i.glnow{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:transparent;border:2.5px solid var(--ma20);box-sizing:border-box}"
-    + ".glrow .glnowt{color:var(--ma20)}";
+    + ".glrow .glnowt{color:var(--ma20)}"
+    + ".glance .glkey{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13.5px;line-height:1.5}.glance .glkey dt{color:var(--soft);white-space:nowrap}.glance .glkey dd{margin:0;min-width:0;word-break:keep-all;overflow-wrap:anywhere}.glance .glkey b{font-weight:600}";
   document.head.appendChild(st);
   const box = document.createElement("section"); box.className = "glance"; box.id = "glance"; box.setAttribute("aria-label", "한눈에 보기");
   hero.parentNode.insertBefore(box, hero.nextSibling);
@@ -97,7 +126,9 @@ if (typeof document !== "undefined") (function () {
   const etToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const isEtf = sym => { try { const t = indexInfo && indexInfo.tickers ? indexInfo.tickers.find(x => x.sym === sym) : null; if (t && t.type) return t.type === "etf"; } catch (e) {}
     try { const u = typeof X !== "undefined" && X.items ? X.items.find(x => x.sym === sym) : null; if (u) return u.type === "etf"; } catch (e) {} return null; };
-  let shut = false; try { shut = localStorage.getItem("glance-shut") === "1"; } catch (e) {}
+  // 휴대폰에서는 처음에 핵심 네 줄만 보여 실시간 차트가 가까이 온다(2026-12-26). 고른 것이 있으면 그대로 따른다
+  const narrow = typeof matchMedia === "function" ? matchMedia("(max-width:819.98px)") : null; let saved = null, visit = false; try { saved = localStorage.getItem("glance-shut"); } catch (e) {}
+  const isShut = () => glShutOf(visit, saved, narrow && narrow.matches);
 
   async function getJson(path, key) {
     if (GL[key + "State"] !== "idle") return;
@@ -120,14 +151,12 @@ if (typeof document !== "undefined") (function () {
   }
   function paint() {
     const sym = typeof state !== "undefined" ? state.sym : null, b = sym ? books[sym] : null;
-    box.textContent = ""; box.classList.toggle("shut", shut);
+    const shut = isShut(); box.textContent = ""; box.classList.toggle("shut", shut);
     if (!b || !b.rows) { box.hidden = true; return; } box.hidden = false;
     const P = glPeriods(b.rows), today = etToday();
     const head = el("button", "glhead"); head.type = "button"; head.setAttribute("aria-expanded", String(!shut));
     const ht = el("span"); ht.appendChild(el("b", "", "한눈에 보기")); ht.appendChild(el("small", "", sym + " · " + (P ? md(P.day) + " 종가 기준" : ""))); head.appendChild(ht);
     head.appendChild(el("i", "", shut ? "펼치기" : "접기")); box.appendChild(head);
-    const G0 = shut ? glRange(b.rows) : null;
-    if (shut && P) box.appendChild(el("p", "glfoot", "1개월 " + pct(P.m1) + " · 1년 최고가 대비 " + pct(P.fromHi) + (G0 ? " · " + (G0.full ? "1년" : "저장") + " 범위 위치 " + G0.pos.toFixed(0) + "%" + (function () { try { const n = glRangeNow(G0, typeof window.watchNowGet === "function" ? window.watchNowGet(sym) : null, Date.now()); return n ? "(지금 " + n.pos.toFixed(0) + "%)" : ""; } catch (e) { return ""; } })() : "") + " — 펼치면 실적·다음 일정" + (typeof R !== "undefined" && R.state === "ok" && R.data.stocks.some(x => x.ticker === sym) ? "·내 브리핑" : "")));
     const body = el("div", "glbody"), dl = el("dl", ""); dl.style.margin = "0"; body.appendChild(dl);
 
     // ① 기간 등락
@@ -206,16 +235,32 @@ if (typeof document !== "undefined") (function () {
         { cls: "gls", text: "내 브리핑(" + R.data.date_kst + ") 내용을 옮김 · 전체는 보고서 탭" }]); } catch (e) {}
 
     const go = el("button", "wbtn glgo", "기업 정보에서 재무·회사 소개 더 보기"); go.type = "button"; go.dataset.glgo = "1"; body.appendChild(go);
+    // "이 종목 요약 복사"(symcopy.js) — 위에서 읽은 자료를 그대로 넘긴다
+    if (typeof window.sycGive === "function") try {
+      const f = GL.fin[sym], br = typeof R !== "undefined" && R.state === "ok" ? R.data.stocks.find(x => x.ticker === sym) : null, done = GL.evState === "ok" && GL.divState !== "loading";
+      window.sycGive(body, go, { sym, etf: etf === true, today, fin: f && typeof f === "object" ? { state: "ok", F: glFinFacts(f) } : { state: f || "loading" }, next: done ? glNext(GL.ev, GL.div, sym, today) : null, brief: br || null, briefDay: br ? R.data.date_kst : "" });
+    } catch (e) { console.log("symcopy", e); }
     body.appendChild(el("p", "glfoot", "저장된 자료를 모은 요약입니다(실시간 아님). 점수나 예측이 아니며 매수·매도 판단이 아닙니다."));
+    if (shut) try {
+      const f = GL.fin[sym], ok = f && typeof f === "object", F = ok ? glFinFacts(f) : null, G1 = glRange(b.rows), n = G1 ? glRangeNow(G1, typeof window.watchNowGet === "function" ? window.watchNowGet(sym) : null, Date.now()) : null;
+      const key = el("dl", "glkey");
+      glShort({ P, G: G1, n, F, fin: etf === true ? "etf" : ok ? "ok" : f || "loading", N: glNext(GL.ev, GL.div, sym, today), ev: GL.evState, div: GL.divState, today }).forEach(x => {
+        key.appendChild(el("dt", "", x.name)); const dd = el("dd"); x.parts.forEach(([t, v]) => dd.appendChild(v == null ? document.createTextNode(t) : el("b", tone(v), t))); key.appendChild(dd); });
+      box.appendChild(key);
+      box.appendChild(el("p", "glfoot", "저장된 자료(실시간 아님)" + (F && F.lastEnd ? " · 실적은 SEC 공시 " + F.lastEnd.slice(2, 7).replace("-", ".") + " 끝 분기까지 4분기 합" : "") + " · 일정은 미국 날짜 · 예측 아님"));
+    } catch (e) { console.log("glance short", e); }
     box.appendChild(body);
   }
   box.addEventListener("click", e => {
-    if (e.target.closest(".glhead")) { shut = !shut; try { localStorage.setItem("glance-shut", shut ? "1" : "0"); } catch (x) {} paint(); return; }
+    if (e.target.closest(".glhead")) { saved = isShut() ? "0" : "1"; visit = false; try { localStorage.setItem("glance-shut", saved); } catch (x) {} paint(); const h = box.querySelector(".glhead"); if (h) h.focus({ preventScroll: true }); return; }
     if (e.target.closest("[data-glgo]") && state.sym && typeof openCompany === "function") { if (typeof X !== "undefined") X.msg = ""; openCompany(state.sym); }
   });
   window.paintGlance = paint;
+  window.glanceReveal = () => { if (isShut()) { visit = true; paint(); } };   // 찾기로 카드 안을 찾아올 때 이번에만 펼친다(기억하지 않음)
+  if (narrow && narrow.addEventListener) narrow.addEventListener("change", () => { if (saved === null && !visit) paint(); });
   // watchnow.js 가 새 지금 가격을 받으면(1분마다) 차트 탭을 보는 동안 이 카드만 다시 그린다(값이 바뀌었을 때만)
   setInterval(() => { try {
+    if (document.activeElement && document.activeElement.id === "sycText") return;   // 요약 글을 손으로 고르는 동안에는 다시 그리지 않는다
     if (document.hidden || typeof currentTab === "undefined" || currentTab !== "chart" || typeof window.watchNowGet !== "function" || box.hidden) return;
     const sym = state.sym, g = sym ? window.watchNowGet(sym) : null, key = sym + "|" + (g && g.price > 0 && isFinite(g.at) ? g.at + "|" + g.price : "");
     if (GL.nowKey !== undefined && key !== GL.nowKey && (g || GL.nowKey.split("|")[1])) paint();

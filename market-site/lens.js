@@ -229,7 +229,36 @@ function lsMacro(M, ratio) {
   const y10 = M.y10 && M.y10[0], y2 = M.y2 && M.y2[0];
   return { ffNow: now, ffWas: was, ffDay: ff[0].d, dir, credit: cr, creditPct: crPct, phase, y10: y10 ? y10.v : null, y10Day: y10 ? y10.d : null, y2: y2 ? y2.v : null, curve: y10 && y2 ? y10.v - y2.v : null };
 }
-if (typeof module !== "undefined") module.exports = { lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro };
+// 접은 카드의 한 줄 요약(2026-12-24 개발 작업): 카드마다 결론에 가까운 줄을 골라 둔다. [원래 줄 이름, 요약에 쓸 짧은 이름]. 앞에서부터 있는 것 LS_SUM_MAX 개까지
+const LS_SUM_MAX = 3, LS_SUM = {
+  "⓪": [["종합", "기업 기준"], ["분기 EPS 증가율(1년 전 같은 분기 대비)", "분기 EPS"], ["분기 매출 증가율", "분기 매출"]],
+  "①": [["다음 실적 발표", "다음 실적"], ["최근 30일 수익률", "30일"]],
+  "②": [["주봉 국면", "주봉"], ["매도 단계(문서 제8장)", "매도 단계"]],
+  "③": [["마지막 봉 거래량 ÷ 50일 평균", "거래량"], ["흐름", "흐름"]],
+  "④": [["마지막 종가", "종가"], ["매물대 중심(POC)", "매물대 중심"], ["② 모멘텀층 RSI(14, Wilder)", "RSI"], ["RSI(14, Wilder)", "RSI"]],
+  "⑤": [["수량", "수량"], ["최대 손실액", "최대 손실"], ["손익비", "손익비"], ["손절 후보(문서 규칙으로 고른 값)", "손절 후보"], ["목표 후보", "목표 후보"]],
+  "⑥": [["기준 만기·행사가", ""], ["예상 변동폭", "예상 변동폭"], ["내재변동성(IV)", "IV"]],
+  "⑦": [["금리 국면", "금리 국면"], ["미 국채 10년 · 2년", "국채 10년 · 2년"]],
+  "⑧": [["IV Rank", "IV Rank"], ["IV Percentile", "IV Percentile"]],
+  "⑨": [["콜 ÷ 풋 거래량", "콜 ÷ 풋 거래량"], ["A 후보", "A 후보"]],
+  "⑩": [["가장 최근 실적 발표", "최근 발표"], ["과거 실적일 평균 변동", "평균 변동"], ["예상 ÷ 과거", "예상 ÷ 과거"]],
+  "⑪": [["PER(최근 4개 분기 합)", "PER"], ["PER", "PER"], ["자기 이력 백분위", "이력 백분위"], ["PEG(과거 성장률 기준)", "PEG"]],
+  "⑫": [["손잡이 달린 컵 후보", "컵 후보"], ["피봇 후보", "피봇"], ["상대강도 선(종목 ÷ SPY)", "SPY 대비 13주"]],
+  "⑬": [["마지막 거래일 상승 · 하락", "상승 · 하락"], ["상승-하락선 20일 변화", "20일 변화"]],
+  "⑭": [["ISM PMI 제조업 · 서비스업", "PMI 제조 · 서비스"], ["원/달러", "원/달러"]],
+  "⑮": [["규칙 준수율", "규칙 준수"], ["기대값", "기대값"]],
+  "⑯": [["최대 손실", "최대 손실"], ["스트레스 판정", "스트레스"]],
+  "⑰": [["세후 배당", "세후 배당"], ["해외주식 양도세(직접투자)", "양도세"], ["ISA 납입 한도", "ISA"], ["연금저축·IRP 세액공제 한도", "연금"]] };
+// 줄이 하나도 없을 때(아직 적은 값이 없을 때) 보일 말
+const LS_SUM_NONE = { "⑮": "아직 적은 매매가 없습니다", "⑯": "행사가와 프리미엄을 넣으면 계산합니다", "⑰": "금액을 넣으면 세후로 계산합니다" };
+// id = 카드 제목 앞부분("⑰ 세후로 보기"), rows = [{k, v, warn}] 화면에 있는 줄. 돌려주는 값: items(보일 것) · warns(items 에 없는 주의 줄) · nWarn(주의 전체 수) · none(줄이 없을 때의 말)
+function lsSumPick(id, rows) {
+  const n = String(id || "").charAt(0), want = LS_SUM[n] || [], items = [], used = [], blank = v => !v || /^[–-]$/.test(v) || /넣으면/.test(v);
+  want.forEach(([k, name]) => { const r = rows.find(x => x.k === k); if (!r || blank(r.v) || items.length >= LS_SUM_MAX || (name && items.some(i => i.k === name))) return; used.push(r); items.push({ k: name, v: n === "⑥" && !name ? r.v.split(" (")[0] : r.v, warn: !!r.warn }); });
+  if (!items.length && !LS_SUM_NONE[n] && rows.length) { used.push(rows[0]); items.push({ k: rows[0].k, v: rows[0].v, warn: !!rows[0].warn }); }
+  const w = rows.filter(r => r.warn); return { items, warns: w.filter(r => used.indexOf(r) < 0), nWarn: w.length, none: items.length ? "" : LS_SUM_NONE[n] || "" };
+}
+if (typeof module !== "undefined") module.exports = { lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro };
 
 if (typeof document !== "undefined") (function () {
   const box = document.getElementById("lensBody"); if (!box || typeof onShow === "undefined") return;
@@ -398,18 +427,26 @@ if (typeof document !== "undefined") (function () {
     }
   }
   // 칸이 18개라 휴대폰에서 너무 길다 — 규칙서 점검표만 펼쳐 두고 나머지는 제목과 한 줄 요약만 보이게 접는다. 제목을 누르면 펼쳐지고, 고른 상태는 이 기기에 남는다
+  // 접힌 카드의 요약 줄을 다시 쓴다. 자료가 늦게 와서 카드 안만 바뀌는 곳(⑤ · ⑯ · ⑰)은 lens2.js 와 paintSize 가 직접 부른다. "종목 하나씩 보기" 같은 접힌 표(details) 안의 줄은 요약에 쓰지 않는다
+  function sumOf(node) {
+    const sec = node && node.closest ? node.closest("section.lcard") : null; if (!sec || !sec.dataset.fold) return; const h = sec.querySelector("h3");
+    let sum = sec.querySelector(":scope > .lsum"); if (!sum) { sum = el("p", "lsum"); h.insertAdjacentElement("afterend", sum); } sum.textContent = "";
+    const rows = [...sec.querySelectorAll(".lrow")].filter(r => !r.closest("details")).map(r => { const k = r.querySelector(".lk"), v = r.querySelector("b"); return { k: k ? k.textContent : "", v: v ? v.textContent : "", warn: !!(v && v.classList.contains("warn")) }; });
+    const g = lsSumPick(sec.dataset.fold, rows), bit = (k, v, warn) => { const x = el("span", "lsi"); if (k) x.appendChild(document.createTextNode(k + " ")); x.appendChild(el("b", warn ? "warn" : "", v)); return x; };
+    if (sec.dataset.lead) sum.appendChild(bit("", sec.dataset.lead, false)); g.items.forEach(i => sum.appendChild(bit(i.k, i.v, i.warn))); if (!sum.childNodes.length && g.none) sum.appendChild(el("span", "lsi", g.none));
+    if (g.warns.length) { const w = el("span", "lsw"); w.appendChild(el("b", "warn", "주의 " + g.nWarn + "개")); w.appendChild(document.createTextNode(" " + g.warns.slice(0, 2).map(r => r.k.replace(/\(문서[^)]*\)/, "") + " " + r.v).join(", ") + (g.warns.length > 2 ? " 외 " + (g.warns.length - 2) + "개" : ""))); sum.appendChild(w); }
+  }
   function fold() {
     const open = read("lens-open", {}); box.querySelectorAll("section.lcard").forEach(sec => { const h = sec.querySelector("h3"); if (!h || sec === (L.gate && L.gate.box)) return; const id = h.textContent.split(" — ")[0].trim(); sec.dataset.fold = id;
       h.setAttribute("role", "button"); h.tabIndex = 0; const shut = !open[id]; sec.classList.toggle("shut", shut); h.setAttribute("aria-expanded", shut ? "false" : "true");
-      let sum = sec.querySelector(":scope > .lsum"); if (!sum) { sum = el("p", "lsum"); h.insertAdjacentElement("afterend", sum); } sum.textContent = "";
-      const r = sec.querySelector(".lrow"), warns = sec.querySelectorAll(".lrow b.warn").length; if (r) { const k = r.querySelector(".lk"), v = r.querySelector("b"); sum.appendChild(document.createTextNode((k ? k.textContent : "") + " ")); const b = el("b", v && v.classList.contains("warn") ? "warn" : "", v ? v.textContent : ""); sum.appendChild(b); }
-      if (warns) { sum.appendChild(document.createTextNode(" · ")); sum.appendChild(el("b", "warn", "주의 " + warns + "개")); } });
+      sumOf(sec); });
     const all = box.querySelector("#lensAll"); if (all) { const any = box.querySelector("section.lcard.shut"); all.textContent = any ? "모두 펼치기" : "모두 접기"; }
   }
   function toggleFold(h) { const sec = h.closest("section.lcard"); if (!sec || !sec.dataset.fold) return; const open = read("lens-open", {}); if (sec.classList.contains("shut")) open[sec.dataset.fold] = 1; else delete open[sec.dataset.fold]; write("lens-open", open); fold(); }
-  box.addEventListener("click", e => { const h = e.target.closest("h3[role=button]"); if (h) { toggleFold(h); return; } if (e.target.closest("#lensAll")) { const any = box.querySelector("section.lcard.shut"), open = {}; if (any) box.querySelectorAll("section.lcard[data-fold]").forEach(x => { open[x.dataset.fold] = 1; }); write("lens-open", open); fold(); } });
+  box.addEventListener("click", e => { const t = e.target.closest(".lcard.shut>.lsum"), h = t ? t.parentNode.querySelector("h3") : e.target.closest("h3[role=button]"); if (h) { toggleFold(h); return; } if (e.target.closest("#lensAll")) { const any = box.querySelector("section.lcard.shut"), open = {}; if (any) box.querySelectorAll("section.lcard[data-fold]").forEach(x => { open[x.dataset.fold] = 1; }); write("lens-open", open); fold(); } });
   box.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("h3[role=button]")) { e.preventDefault(); toggleFold(e.target); } });
-  function paintSize(px) {
+  function paintSize(px) { sizeRows(px); sumOf(document.getElementById("lensSizeOut")); }
+  function sizeRows(px) {
     const out = document.getElementById("lensSizeOut"); if (!out) return; const v = {}; box.querySelectorAll("input[data-size]").forEach(i => { v[i.dataset.size] = i.value; }); write("lens-size", v);
     const d = L.daily || [], last = px || (d.length ? d[d.length - 1].c : 0), entry = +v.entry || last, prof = lsProfile(d, 120, 36), zn = lsZones(d, prof), stops = lsStops(entry, lsAtr(d, 14), zn ? zn.all : [], +v.pivot), tg = lsTargets(d, entry), pv = lsPivot(d, +v.pivot);
     const stop = +v.stop || (stops ? stops.pick.p : entry * 0.92), r = lsSize(+v.equity, +v.risk, entry, stop, +v.target); out.textContent = "";
@@ -432,7 +469,7 @@ if (typeof document !== "undefined") (function () {
   }
   box.addEventListener("input", e => { if (e.target.closest("input[data-size]")) paintSize(); });
   box.addEventListener("click", e => { if (e.target.closest("#lensAgain")) { L.daily = null; L.fund = null; L.fundState = ""; L.opt = null; L.optState = ""; load(); } });
-  window.LENS = { L, el, row, f2, pc, x1, ok, render, bars, lsStops, lsSize, lsSma, lsSwings, paintGate, fold };
+  window.LENS = { L, el, row, f2, pc, x1, ok, render, bars, lsStops, lsSize, lsSma, lsSwings, paintGate, fold, sumOf };
   { const sc = document.createElement("script"); sc.src = "lens2.js"; sc.onload = () => { if (L.daily) render(); }; document.head.appendChild(sc); }
   onShow.lens = function () { if (typeof state !== "undefined" && (state.sym !== L.sym || !L.daily) && !L.busy) load(); else render(); };
 })();

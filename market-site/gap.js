@@ -71,7 +71,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   }
   function paint() {
     if (typeof books === "undefined" || typeof state === "undefined") return;
-    const after = ["chartWkd", "chartStk", "chartDca", "chartKrw", "chartEm", "chartMv", "chartUd", "chartMon", "chartDd"].map(i => document.getElementById(i)).find(Boolean); if (!after || !after.parentNode) return;
+    const after = ["chartMtn", "chartWkd", "chartStk", "chartDca", "chartKrw", "chartEm", "chartMv", "chartUd", "chartMon", "chartDd"].map(i => document.getElementById(i)).find(Boolean); if (!after || !after.parentNode) return;
     const box = document.getElementById("chartGap") || make(); if (after.nextElementSibling !== box) after.after(box);
     const sym = state.sym, b = sym ? books[sym] : null; if (!b || !b.rows) { box.hidden = true; return; }
     box.hidden = false; box.textContent = ""; add(box, "b", "밤사이 갭 · 갭 메움 · " + sym);

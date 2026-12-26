@@ -3,7 +3,7 @@
 // 이 카드의 "보유 적기"에서 관심종목 전체를 한 번에 적을 수도 있다. 읽고 쓰는 길은 avgcalc.js 의 avcMap·avcSet 하나뿐이다(두 화면 값이 갈리지 않게).
 // 더하기·나누기일 뿐 — 비중을 권하거나 사고팔라는 말, 예측은 만들지 않는다(고정 규칙 1-6). 계좌와 이어지지 않고 적은 값은 어디로도 보내지 않는다. 커넥터는 부르지 않는다. 글자는 textContent 로만.
 // watchsum.js 다음, status.js 앞에 불러온다. hsmCalc·hsmDay 는 node 로 테스트할 수 있다.
-// list = [{ sym, avg, qty, px(없으면 null), now(지금 가격인지), d(저장 종가 날짜), r(이번 등락률 %, 모르면 null) }]
+// list = [{ sym, avg, qty, px(없으면 null), now(지금 가격인지), d(종가 날짜), bar(장이 쉴 때 받아 둔 마지막 거래일 종가인지), r(이번 등락률 %, 모르면 null) }]
 function hsmCalc(list) {
   const own = list.filter(x => x.avg > 0 && x.qty > 0), L = own.filter(x => x.px > 0), miss = own.filter(x => !(x.px > 0)).map(x => x.sym);
   if (!L.length) return { rows: [], miss, value: 0, cost: 0, pnl: 0, pct: null, day: null };
@@ -14,8 +14,10 @@ function hsmCalc(list) {
 // 이번 움직임(달러): 지금 가격을 받은 종목이 있으면 그 종목들로만, 없으면 저장 종가 날짜가 모두 같을 때만 더한다 — 다른 날의 움직임을 섞지 않으려고
 // 돌려주는 값: { usd, pct, n, now, out(뺀 종목), d } 또는 { why: "days" | "none", out: [] }
 function hsmDay(L) {
-  const know = L.filter(x => x.r != null && isFinite(x.r) && x.r > -100), live = know.filter(x => x.now), use = live.length ? live : know;
+  const know = L.filter(x => x.r != null && isFinite(x.r) && x.r > -100), live = know.filter(x => x.now); let use = live.length ? live : know;
   if (!use.length) return { why: "none", out: [] };
+  // 받아 둔 마지막 거래일 종가(bar)가 있으면 가장 최근 그 날짜의 종목으로만 더하고 나머지는 뺀 종목으로 알린다
+  if (!live.length && use.some(x => x.bar)) { const top = use.reduce((m, x) => (x.d > m ? x.d : m), ""); use = use.filter(x => x.d === top); }
   if (!live.length && new Set(use.map(x => x.d)).size > 1) return { why: "days", out: [] };
   let usd = 0, base = 0; use.forEach(x => { const v = x.px * x.qty, b = v / (1 + x.r / 100); usd += v - b; base += b; });
   return { usd, pct: usd / base * 100, n: use.length, now: !!live.length, d: live.length ? "" : use[0].d, out: L.filter(x => !use.includes(x)).map(x => x.sym) };
@@ -44,10 +46,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const box = document.createElement("section"); box.id = "hsm"; box.setAttribute("aria-label", "내 보유 한눈에"); box.hidden = true; form.before(box);
   const head = el(box, "button", "hsh", "내 보유 한눈에"), arrow = el(head, "i"); head.type = "button";
   const out = el(box, "div", "hsout"), ed = el(box, "div", "hsed"), go = el(box, "button", "wbtn"), foot = el(box, "p", "hsf"); go.type = "button"; ed.id = "hsmEdit"; go.setAttribute("aria-controls", "hsmEdit");
-  // 셈에 쓰는 가격은 평균 단가 계산기와 같은 순서: 6시간 안에 받은 지금 가격 > 저장된 마지막 종가
+  // 셈에 쓰는 가격은 평균 단가 계산기와 같은 순서: 6시간 안에 받은 지금 가격 > 장이 쉴 때 받아 둔 마지막 거래일 종가(watchmove.js watchBarGet) > 저장된 마지막 종가
   function one(sym, m) {
-    const b = books[sym], last = b && b.rows ? b.rows.filter(r => r && !r.live && r.c > 0).pop() : null, g = ask("watchNowGet", sym), M = ask("watchMoveGet", sym), now = !!(g && g.price > 0 && Date.now() - g.at <= AVC_NOW);
-    return { sym, avg: avcNum(m.avg), qty: avcNum(m.qty), px: now ? g.price : last ? last.c : null, now, at: now ? g.at : 0, live: now && !!g.live, d: !now && last ? last.d : "", r: M && !!M.now === now && isFinite(M.r) ? M.r : null, ext: !!(M && M.now && !M.whole) };
+    const b = books[sym], last = b && b.rows ? b.rows.filter(r => r && !r.live && r.c > 0).pop() : null, g = ask("watchNowGet", sym), M = ask("watchMoveSaved", sym), now = !!(g && g.price > 0 && Date.now() - g.at <= AVC_NOW), B = now ? null : ask("watchBarGet", sym);
+    if (B) return { sym, avg: avcNum(m.avg), qty: avcNum(m.qty), px: B.px, now: false, at: 0, live: false, d: B.d, r: B.r, ext: false, bar: true };
+    return { sym, avg: avcNum(m.avg), qty: avcNum(m.qty), px: now ? g.price : last ? (typeof window.sphPx === "function" ? window.sphPx(sym, last) : last.c) : null, now, at: now ? g.at : 0, live: now && !!g.live, d: !now && last ? last.d : "", r: M && !!M.now === now && isFinite(M.r) ? M.r : null, ext: !!(M && M.now && !M.whole) };
   }
   // 보유 적기: 관심종목(내 순서) + 이미 적어 둔 다른 종목. 종목 목록이 바뀔 때만 새로 만든다 — 1분마다 오는 가격 때문에 적던 칸이 사라지지 않게
   function form2(syms, map) {
@@ -87,11 +90,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       const T = R.rows[0]; if (R.rows.length > 1) el(out, "p", "", "비중이 가장 큰 " + T.sym + " 하나가 10% 움직이면 전체는 " + (T.w / 10).toFixed(1) + "%(" + usd(T.value / 10) + ") 움직입니다.");
       if (had) { const f = [...out.querySelectorAll("[data-hso]")].find(z => z.dataset.hso === had); if (f) f.focus({ preventScroll: true }); }
     }
-    const inSum = list.filter(x => R.rows.some(z => z.sym === x.sym)), now = inSum.filter(x => x.now), old = inSum.filter(x => !x.now), days = [...new Set(old.map(x => x.d))].sort();
-    foot.textContent = (inSum.length ? "셈에 쓴 가격: " + [now.length ? "지금 가격 " + now.length + "개(가장 최근 " + hm(Math.max(...now.map(x => x.at))) + " 한국시간" + (now.some(x => !x.live) ? ", 15분 늦은 체결가 포함" : ", 실시간 참고 호가") + ")" : "", old.length ? "저장 종가 " + old.length + "개(" + (days.length > 1 ? md(days[0]) + "~" : "") + md(days[days.length - 1]) + ")" : ""].filter(Boolean).join(" · ") + ". " : "")
+    const inSum = list.filter(x => R.rows.some(z => z.sym === x.sym)), now = inSum.filter(x => x.now), old = inSum.filter(x => !x.now && !x.bar), rest = inSum.filter(x => x.bar), days = [...new Set(old.map(x => x.d))].sort();
+    foot.textContent = (inSum.length ? "셈에 쓴 가격: " + [now.length ? "지금 가격 " + now.length + "개(가장 최근 " + hm(Math.max(...now.map(x => x.at))) + " 한국시간" + (now.some(x => !x.live) ? ", 15분 늦은 체결가 포함" : ", 실시간 참고 호가") + ")" : "", rest.length ? [...new Set(rest.map(x => x.d))].sort().map(d => md(d) + " 정규장 종가 " + rest.filter(x => x.d === d).length + "개").join(" · ") + "(장이 쉬어 받아 둔 마지막 거래일 값)" : "", old.length ? "저장 종가 " + old.length + "개(" + (days.length > 1 ? md(days[0]) + "~" : "") + md(days[days.length - 1]) + ")" : ""].filter(Boolean).join(" · ") + ". " : "")
       + (inSum.length && fx ? "원화는 " + fx[0] + " 환율 " + fx[1].toLocaleString("en-US") + "원으로 바꾼 값이며 살 때 환율을 몰라 환차손익은 빠졌습니다. " : "") + "수수료·세금·배당은 넣지 않았습니다. 차트 탭 \"평균 단가 계산기\"와 같은 값을 쓰며 " + (window.avcSaved() ? "이 기기에만 저장됩니다. " : "이 기기에 저장하지 못했습니다(화면을 닫으면 사라짐). ") + "계좌와 이어지지 않으며 매수·매도 추천이 아닙니다.";
   }
   // holdrisk.js 가 지금 보유(평가 금액)를 읽는 길. 관심종목을 아직 못 읽었으면 null
+  window.hsmPx = s => { const p = one(s, {}).px; return p > 0 ? p : null; };   // 안 가진 종목도 같은 순서로 고른 가격(holdsell.js "판 돈으로 다른 종목을 산다면")
   window.hsmGet = () => { if (typeof watchReady !== "undefined" && !watchReady) return null; const map = window.avcMap(); return hsmCalc(Object.keys(map).map(s => one(s, map[s]))); };
   const safe = () => { try { paint(); } catch (e) { /* 이 카드가 실패해도 목록은 그대로 */ } };
   box.addEventListener("input", e => { const d = e.target.dataset; if (d && d.hss) { window.avcSet(d.hss, d.hsf, e.target.value); safe(); } });

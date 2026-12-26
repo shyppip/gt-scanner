@@ -1,0 +1,97 @@
+// 칸 제목 옆 "?" 버튼 — 그 칸에 나오는 말만 골라 "용어" 풀이를 연다.
+// 어느 칸에 어떤 말이 나오는지는 따로 적지 않고 glossary.js 의 "쓰이는 곳"(GLS_TERMS 의 gos)을 거꾸로 읽어 만든다.
+// "쓰이는 곳"은 말마다 3곳까지라 빠지는 칸이 있어, 그런 칸만 GH_MORE 에 보탠다(말 이름은 GLS_TERMS 의 것과 글자까지 같아야 한다 — ghCheck 가 본다).
+// 버튼에는 글자를 넣지 않는다("?" 는 CSS 로 그린다) → 제목의 textContent 가 그대로라 제목 글을 읽는 다른 파일(quickfind.js byTitle 등)에 영향이 없다.
+// glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
+const GH_MORE = {
+  "chart:거래량은 어느 쪽에 실렸나": ["거래량 · 거래대금", "종가", "등락률"],
+  "chart:고점에서 떨어지면 팔았다면": ["종가", "낙폭 · 최대 낙폭 (MDD)", "가운데 값 (중앙값)"],
+  "compare:고점에서 떨어지면 팔았다면 견주기": ["종가", "낙폭 · 최대 낙폭 (MDD)", "가운데 값 (중앙값)", "표본 부족"],
+  "chart:다음 종가가 얼마면 지표가 바뀌나": ["종가", "RSI", "MACD", "볼린저 밴드", "이동평균선"],
+  "compare:다음 종가가 얼마면 지표가 바뀌나 견주기": ["종가", "RSI", "MACD", "볼린저 밴드", "이동평균선"],
+  "chart:사고팔 때 드는 비용": ["환율 · 환차익", "가운데 값 (중앙값)"],
+  "chart:날마다 등락 달력": ["등락률", "가운데 값 (중앙값)", "거래량 · 거래대금"],
+  "compare:날마다 등락 견주기": ["등락률", "가운데 값 (중앙값)", "거래량 · 거래대금"],
+  "chart:수익과 흔들림을 함께 보면": ["변동성", "낙폭 · 최대 낙폭 (MDD)"],
+  "compare:수익과 흔들림 견주기": ["변동성", "낙폭 · 최대 낙폭 (MDD)"],
+  "compare:낙폭·변동성 견주기": ["변동성"],
+  "chart:볼린저 밴드 밖에서 끝난 날 뒤": ["표준편차 · 2배 밖"],
+  "chart:신호 모아보기": ["RSI", "이동평균선", "매물대", "위험중립 확률", "FOMC"],
+  "chart:오를 가능성": ["RSI", "이동평균선"],
+  "chart:오늘 움직임, 평소와 견주면": ["등락률", "가운데 값 (중앙값)"],
+  "chart:날짜 골라 보기": ["등락률", "낙폭 · 최대 낙폭 (MDD)", "환율 · 환차익"],
+  "chart:나스닥이 내린 날 · 오른 날": ["표본 부족"],
+  "compare:나스닥이 내린 날 · 오른 날 견주기": ["표본 부족"],
+  "chart:들고 있었다면": ["가운데 값 (중앙값)", "겹치지 않는 표본", "95% 구간"],
+  "chart:위·아래, 어디에 먼저 닿았나": ["겹치지 않는 표본", "95% 구간"],
+  "chart:요일별 하루 등락": ["95% 구간", "표본 부족"],
+  "chart:월말 · 만기 주 · 휴장 앞뒤": ["만기 주 · 분기 만기", "95% 구간", "표본 부족"],
+  "compare:섞어 담았다면": ["매수 후 보유 (들고 있었다면)", "낙폭 · 최대 낙폭 (MDD)", "변동성"],
+  "compare:등락률 그래프": ["등락률"],
+  "compare:24시간 등락": ["정규장 · 프리장 · 애프터장", "실시간 · 15분 지연"]
+};
+// 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드). 다른 종류는 제목 모양이 달라 달지 않는다
+function ghWhere(go) {
+  const kind = String(go || "").slice(0, 2), parts = String(go || "").slice(2).split("|"), arg = parts[0] || "", sel = parts[1] || "";
+  if (kind === "j:" && /^#[A-Za-z][\w-]*$/.test(sel)) return { kind: "id", key: sel.slice(1) };
+  if (kind === "c:" && /^[A-Za-z][\w-]*$/.test(sel)) return { kind: "id", key: sel };
+  if (kind === "o:" && arg) return { kind: "odds", key: arg };
+  return null;
+}
+// 말 목록(terms: {t, gos}) × 칸 목록(feats: {id, name, go}) → [{id, name, kind, key, terms: [말 이름…]}] — 말이 하나도 없는 칸·찾는 법을 모르는 칸은 뺀다
+function ghMap(terms, feats, more) {
+  const out = [], M = more || {};
+  (feats || []).forEach(f => {
+    const w = ghWhere(f.go); if (!w) return;
+    const names = (terms || []).filter(t => Array.isArray(t.gos) && t.gos.includes(f.id)).map(t => t.t);
+    (M[f.id] || []).forEach(n => { if ((terms || []).some(t => t.t === n) && !names.includes(n)) names.push(n); });
+    if (names.length) out.push({ id: f.id, name: f.name, kind: w.kind, key: w.key, terms: names });
+  });
+  return out;
+}
+// 점검: GH_MORE 의 칸 이름·말 이름이 실제로 있는지, 같은 칸(key)을 두 번 가리키지 않는지 → 문제 글 목록(없으면 [])
+function ghCheck(terms, feats, more) {
+  const bad = [], seen = {};
+  Object.keys(more || {}).forEach(id => { if (!(feats || []).some(f => f.id === id)) bad.push("없는 칸: " + id); (more[id] || []).forEach(n => { if (!(terms || []).some(t => t.t === n)) bad.push("없는 말: " + id + " → " + n); }); });
+  ghMap(terms, feats, more).forEach(m => { const k = m.kind + ":" + m.key; if (seen[k]) bad.push("겹친 칸: " + m.id + " = " + seen[k]); seen[k] = m.id; });
+  return bad;
+}
+function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
+if (typeof module !== "undefined") module.exports = { GH_MORE, ghWhere, ghMap, ghCheck, ghLabel };
+
+if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
+  if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
+  let MAP = []; try { MAP = ghMap(GLS_TERMS, QF_LIST, GH_MORE); } catch (e) { return; }
+  if (!MAP.length) return;
+  const st = document.createElement("style");
+  // 누르는 자리는 40×40, 보이는 동그라미는 24. 제목 줄(.cfhead)에서는 "접기" 알약 바로 왼쪽에 붙는다
+  st.textContent = ".ghq{flex:0 0 auto;width:40px;height:40px;padding:0;margin:0;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent;vertical-align:middle}"
+    + ".ghq::before{content:\"?\";width:24px;height:24px;border-radius:50%;border:1px solid var(--line);color:var(--soft);font-size:13px;font-weight:600;line-height:22px;text-align:center;box-sizing:border-box}"
+    + ".ghq:focus-visible{outline:none}.ghq:focus-visible::before{outline:2px solid var(--ma20);outline-offset:2px}"
+    + ".cfhead>.ghq{margin:-4px -4px -4px auto}.odds h3>.ghq{margin:-10px 0 -8px 2px}";
+  document.head.appendChild(st);
+
+  function headOf(m) {
+    if (m.kind === "id") { const box = document.getElementById(m.key); return box ? [...box.children].find(x => x.classList.contains("cfhead")) || null : null; }   // cardfold.js 가 입힌 제목 줄만(제목 모양이 다른 칸은 달지 않는다)
+    const card = [...document.querySelectorAll("#odds > .odds")].find(x => x.getAttribute("aria-label") === m.key || (!x.getAttribute("aria-label") && x.textContent.trim().startsWith(m.key)));
+    return card ? card.querySelector("h3") : null;
+  }
+  function dress(m) {
+    const h = headOf(m); if (!h) return;
+    const old = [...h.children].filter(x => x.classList.contains("ghq")); if (old.length === 1 && old[0] === h.lastElementChild && old[0].dataset.gh === m.id) return;
+    old.forEach(x => x.remove());
+    const b = document.createElement("button"); b.type = "button"; b.className = "ghq"; b.dataset.gh = m.id; b.setAttribute("aria-label", ghLabel(m.name, m.terms.length)); b.title = "이 칸의 용어 풀이";
+    h.appendChild(b);
+  }
+  function paint() { MAP.forEach(m => { try { dress(m); } catch (e) { /* 이 칸은 버튼 없이 */ } }); }
+  // 제목 줄을 누르면 칸이 접히고 펴지므로(cardfold.js 가 document 에서 듣는다) "?" 를 누른 것은 위로 올려 보내지 않는다
+  document.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest(".ghq"); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const m = MAP.find(x => x.id === b.dataset.gh); if (m) window.glsOpen(m.terms, m.name);
+  }, true);
+  // 칸은 종목·기간을 바꾸거나 가격이 올 때 다시 그려진다 → 다시 단다(한 프레임에 한 번만)
+  let due = false; const later = () => { if (due) return; due = true; const run = () => { due = false; paint(); }; if (typeof requestAnimationFrame === "function" && !document.hidden) requestAnimationFrame(run); else setTimeout(run, 50); };
+  new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+  paint();
+})();

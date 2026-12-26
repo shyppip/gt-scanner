@@ -114,6 +114,10 @@ function renderCompare() {
       ["d1", "d5", "m1", "m3"].map(key => `<td class="num ${pctTone(r[key])}">${pctText(r[key])}</td>`).join("") + `</tr>`).join("") + `</tbody>`;
   const short = rowsOf.filter(r => r.m3 == null).length, least = Math.min(...rowsOf.map(r => r.days));
   $("cmpFoot").textContent = "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비." + (short ? " 3개월 칸은 시세가 64거래일 이상 쌓이면 표시됩니다(지금 가장 짧은 종목 " + least + "거래일)." : "") + " 표의 등락률은 종목마다 자기 마지막 시세일 기준입니다(기준일은 맨 위 \"데이터 상태\"에서 확인)." + " 과거 시세의 단순 비교이며, 과거 수익률이 미래 성과를 보장하지 않습니다.";
+  try {   // 표 내보내기(cmpexport.js) — 방금 그린 줄을 그대로 넘긴다
+    if (typeof cmpExpGive === "function") cmpExpGive("ret", { scope: "관심종목", sort: k === "order" ? "내 순서" : ({ d1: "1일", d5: "5일", m1: "1개월", m3: "3개월" })[k] + " 등락률 " + (cmp.sortDir < 0 ? "높은" : "낮은") + " 순",
+      rows: rowsOf.map(r => { const z = books[r.s].rows[books[r.s].rows.length - 1]; return { sym: r.s, date: z.d, close: z.c, live: !!z.live, d1: r.d1, d5: r.d5, m1: r.m1, m3: r.m3 }; }) });
+  } catch (e) { /* 내보내기 칸이 실패해도 표는 그대로 둔다 */ }
   drawCompare();
   try { cmpRelRender(); } catch (e) { /* 아래 "시장·섹터와 견주기" 칸이 실패해도 위의 차트·표는 그대로 둔다 */ }
   try { cmp24Render(); } catch (e) { /* "24시간 등락" 칸이 실패해도 위의 차트·표는 그대로 둔다 */ }
@@ -124,13 +128,13 @@ function renderCompare() {
 function drawCompare() {
   const cv = $("cmpCv"), W = cv.clientWidth; if (!W || !cmp.data) return;
   const { dates, lines } = cmp.data, syms = cmp.syms, n = dates.length;
-  const H = Math.max(220, Math.min(320, Math.round(W * 0.66))), hAxis = 20, dpr = Math.min(devicePixelRatio || 1, 3);
+  const H = Math.max(220, Math.min(320, Math.round(W * 0.66))), tz = window.tszK || 1, hAxis = Math.round(20 * tz), dpr = Math.min(devicePixelRatio || 1, 3);
   cv.style.height = H + "px"; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const C = { line: css("--line"), soft: css("--soft"), muted: css("--muted"), bg: css("--panel") };
-  g.font = '11px "IBM Plex Mono", ui-monospace, monospace'; g.textBaseline = "middle";
+  g.font = 11 * tz + 'px "IBM Plex Mono", ui-monospace, monospace'; g.textBaseline = "middle";
   if (n < 2) { g.fillStyle = C.muted; g.textAlign = "center"; g.fillText(syms.length ? "겹치는 거래일이 부족합니다" : "종목을 골라 주세요", W / 2, H / 2); $("cmpRead").innerHTML = ""; cv._geo = null; return; }
-  const axisW = 54, plotW = W - axisW, x = i => 6 + (plotW - 12) * i / (n - 1), top = 10, bottom = H - hAxis - 6;
+  const axisW = Math.round(54 * tz), plotW = W - axisW, x = i => 6 + (plotW - 12) * i / (n - 1), top = 10, bottom = H - hAxis - 6;
   let hi = 0, lo = 0; syms.forEach(s => lines[s].forEach(v => { hi = Math.max(hi, v); lo = Math.min(lo, v); }));
   const pad = (hi - lo) * 0.08 || 1; hi += pad; lo -= pad;
   const y = v => top + (bottom - top) * (1 - (v - lo) / (hi - lo));
@@ -138,7 +142,7 @@ function drawCompare() {
   g.strokeStyle = C.soft; g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, y(0)); g.lineTo(plotW, y(0)); g.stroke(); g.setLineDash([]);   // 시작일 기준선(0%)
   syms.forEach(s => { const col = cmpColor(s), line = lines[s]; g.strokeStyle = col; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath(); line.forEach((v, i) => (i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)))); g.stroke();
     g.fillStyle = col; g.beginPath(); g.arc(x(n - 1), y(line[n - 1]), 3, 0, Math.PI * 2); g.fill(); });
-  g.fillStyle = C.muted; g.textAlign = "center"; const marks = Math.min(4, n); for (let k = 0; k < marks; k++) { const i = Math.round((n - 1) * (k + 0.5) / marks); g.fillText(day(dates[i]), Math.max(18, Math.min(plotW - 18, x(i))), H - hAxis / 2); }
+  g.fillStyle = C.muted; g.textAlign = "center"; const marks = Math.min(4, n); for (let k = 0; k < marks; k++) { const i = Math.round((n - 1) * (k + 0.5) / marks); g.fillText(day(dates[i]), Math.max(18 * tz, Math.min(plotW - 18 * tz, x(i))), H - hAxis / 2); }
   const live = cmp.hover >= 0 && cmp.hover < n, at = live ? cmp.hover : n - 1;
   if (live) { g.strokeStyle = C.soft; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x(at), 0); g.lineTo(x(at), H - hAxis); g.stroke(); g.setLineDash([]);
     syms.forEach(s => { g.fillStyle = cmpColor(s); g.strokeStyle = C.bg; g.lineWidth = 2; g.beginPath(); g.arc(x(at), y(lines[s][at]), 4, 0, Math.PI * 2); g.fill(); g.stroke(); }); }
@@ -153,7 +157,7 @@ function drawCompare() {
 //  · 섹터 대비 = 그 종목의 5·21거래일 등락률 − 같은 섹터 회사들의 시가총액 가중 등락률(sectors.js 의 sectorReturn, %p).
 // 계산만 하는 함수(cmpCommonDates, cmpRetsOn, cmpStatsOf, cmpPairStats, cmpCorrMatrix, cmpCorrNoise, cmpSectorRel)는 화면을 건드리지 않는다.
 const CMP_REL_N = 60, CMP_REL_MIN = 20, CMP_REL_BASE = "QQQ";   // 쓰는 일간 수익률 개수, 이보다 적으면 "표본 부족", 시장 기준 종목
-const cmpRel = { state: "idle", uni: null, snap: null, n: CMP_REL_N, sortKey: "order", sortDir: -1 };   // 섹터 자료(data/universe.json, data/market_snapshot.json) + 고른 계산 기간·표 1 정렬
+const cmpRel = { state: "idle", uni: null, snap: null, n: CMP_REL_N, corrView: "now", corrRead: false, sortKey: "order", sortDir: -1 };   // 섹터 자료(data/universe.json, data/market_snapshot.json) + 고른 계산 기간·표 1 정렬
 // 2026-12-19 06:30 개발 작업: 계산 기간 고르기(일간 수익률 20·60·120개)와 표 1 정렬. 기본은 60 그대로.
 const CMP_REL_CHOICES = [20, 60, 120];
 // 계산 기간으로 쓸 수 있는 값만 돌려준다(아니면 기본 60)
@@ -210,20 +214,80 @@ function cmpCorrMatrix(bookMap, syms, n = CMP_REL_N, min = CMP_REL_MIN) {
     if (!hi || v > hi.v) hi = { a: syms[i], b: syms[j], v }; if (!lo || v < lo.v) lo = { a: syms[i], b: syms[j], v }; }
   return { syms, n: k, m, hi, lo, from: dates[0], to: dates[dates.length - 1] };
 }
+// 2026-12-23 22:50 개발 작업: 상관계수 표를 "직전 같은 길이 기간"과 견준다. cm = 지금 표(cmpCorrMatrix 결과, short 아님).
+// 직전 기간 = cm.from 에서 끝나는, 수익률 cm.n 개짜리 구간(가격 날짜 하나만 겹치고 수익률은 겹치지 않는다). 그만큼 앞 시세가 없는 종목은 no 로 빼고 그 칸은 null.
+// flag = 두 상관계수를 피셔 z 로 바꾼 차이가 1.96 × √(2 ÷ (n − 3)) 를 넘는 칸(어림 눈금). 쌍이 많으면 아무 변화가 없어도 100쌍에 5쌍쯤 넘는다.
+// → { n, from, to, no, prev[i][j], diff[i][j](지금 − 직전), flag[i][j], pairs, marks, avgNow, avgPrev, up{a,b,p,v,d} | null, down } 또는 { none: true, no }
+function cmpCorrPrev(bookMap, cm) {
+  const n = cm.n, syms = cm.syms, no = [], ok = [];
+  syms.forEach(s => { (bookMap[s].rows.filter(r => r.d <= cm.from).length >= n + 1 ? ok : no).push(s); });
+  if (ok.length < 2) return { none: true, no };
+  const dates = cmpCommonDates(ok.map(s => bookMap[s].rows)).filter(d => d <= cm.from).slice(-(n + 1));
+  if (dates.length < n + 1) return { none: true, no };
+  const rets = {}; ok.forEach(s => { rets[s] = cmpRetsOn(bookMap[s].rows, dates); });
+  const grid = () => syms.map(() => syms.map(() => null)), prev = grid(), diff = grid(), flag = grid(), lim = 1.96 * Math.sqrt(2 / (n - 3));
+  let pairs = 0, marks = 0, a1 = 0, a0 = 0, up = null, down = null;
+  for (let i = 0; i < syms.length; i++) for (let j = i + 1; j < syms.length; j++) {
+    if (!rets[syms[i]] || !rets[syms[j]]) continue;
+    const v = cm.m[i][j], p = cmpStatsOf(rets[syms[i]], rets[syms[j]]).corr; if (v == null || p == null) continue;
+    const d = v - p, f = Math.abs(cmpFisherZ(v) - cmpFisherZ(p)) > lim, x = { a: syms[i], b: syms[j], p, v, d };
+    prev[i][j] = prev[j][i] = p; diff[i][j] = diff[j][i] = d; flag[i][j] = flag[j][i] = f;
+    pairs++; if (f) marks++; a1 += v; a0 += p;
+    if (d > 0 && (!up || d > up.d)) up = x; if (d < 0 && (!down || d < down.d)) down = x;
+  }
+  return pairs ? { n, from: dates[0], to: dates[dates.length - 1], no, prev, diff, flag, pairs, marks, avgNow: a1 / pairs, avgPrev: a0 / pairs, up, down } : { none: true, no };
+}
+const cmpFisherZ = r => { const c = Math.max(-0.999999, Math.min(0.999999, r)); return 0.5 * Math.log((1 + c) / (1 - c)); };
+const CMP_CORR_VIEWS = [["now", "지금"], ["prev", "직전 기간"], ["diff", "달라진 만큼"]], CMP_CORR_KEY = "cmp-corr-view";
+// 기기에 적힌 글자 → 아는 보기면 그대로, 아니면 "now" (2026-12-23 23:11 회차: 고른 보기를 기억)
+const cmpCorrPickView = v => (CMP_CORR_VIEWS.some(o => o[0] === v) ? v : "now");
+// 2026-12-23 14:55 개발 작업: 표 1 의 베타·상관계수에 "묶어 다시 뽑은 범위"(블록 부트스트랩, 고정 규칙 7-6).
+// 셈은 betaroll.js 의 btrPair·btrStat·btrBootOf 를 그대로 쓴다(차트 탭 "함께 움직인 정도" 칸과 같은 씨앗·같은 묶음 5거래일·1,000번 → 같은 기간이면 두 화면 값이 같다).
+// p = cmpPairStats 결과. betaroll.js 가 없거나, 그 파일로 다시 잰 베타·상관계수가 p 와 다르면(쓰는 날짜가 어긋난 경우) 범위를 보이지 않는다(null).
+// → { bLo, bHi, cLo, cHi, block, B, n } 또는 null
+function cmpRelBootOf(rowsA, rowsB, p) {
+  if (!p || p.short || p.beta == null || p.corr == null) return null;
+  if (typeof btrPair !== "function" || typeof btrStat !== "function" || typeof btrBootOf !== "function") return null;
+  const P = btrPair(rowsA, rowsB), n = p.n; if (!(n >= 2) || P.length < n) return null;
+  const st = btrStat(P, P.length - n, P.length);
+  if (st.beta == null || st.corr == null || Math.abs(st.beta - p.beta) > 1e-9 || Math.abs(st.corr - p.corr) > 1e-9) return null;
+  if (P[P.length - 1].d !== p.to) return null;
+  const v = btrBootOf(P, n); if (!v || ![v.bLo, v.bHi, v.cLo, v.cHi].every(x => x != null && isFinite(x))) return null;
+  return { bLo: v.bLo, bHi: v.bHi, cLo: v.cLo, cHi: v.cHi, block: v.block, B: v.B, n };
+}
+// 범위 목록 [{ sym, bt }] → { all 범위를 센 종목 수, b1 베타 범위에 1 이 들지 않은 종목들, c0 상관계수 범위에 0 이 든 종목들 } (bt 가 없는 줄은 세지 않는다)
+function cmpRelBootCount(list) {
+  const out = { all: 0, b1: [], c0: [] };
+  (list || []).forEach(x => { const t = x && x.bt; if (!t) return; out.all++;
+    if (t.bLo > 1 || t.bHi < 1) out.b1.push(x.sym);
+    if (t.cLo <= 0 && t.cHi >= 0) out.c0.push(x.sym); });
+  return out;
+}
 // 수익률 n 개일 때 "0 과 구분하기 어려운" 상관계수 크기(약 95%, 2 ÷ √n 어림). 통계적으로 엄밀한 검정이 아니라 읽을 때의 눈금이다.
 const cmpCorrNoise = n => (n > 0 ? 2 / Math.sqrt(n) : null);
 // 섹터 대비: { sector 섹터 코드, r5, r21 (종목 − 섹터 가중값, %p), sec5, sec21 (섹터 가중값), n 섹터 회사 수 } 또는 { why }
-function cmpSectorRel(sym, uniItems, snapItems, sectorFn) {
+// own = 목록 밖 내 종목 { sector, r: { r5, r21 } | null }. 저장 일봉의 같은 날짜 종가로 센 등락률을 쓰고 out: true 를 단다. 그 종목은 섹터 값에 들어 있지 않다
+function cmpSectorRel(sym, uniItems, snapItems, sectorFn, own) {
   const x = (uniItems || []).find(v => v.sym === sym);
-  if (!x) return { why: "분류 없음" };
-  if (x.type === "etf") return { why: "ETF" };
-  if (!x.sector) return { why: "분류 미확인" };
-  const me = snapItems ? snapItems[sym] : null;
-  if (!me || me.check) return { sector: x.sector, why: "시세 요약 없음" };
-  const peers = uniItems.filter(v => v.type !== "etf" && v.sector === x.sector);
+  const out = !x && !!own;
+  if (!x && !out) return { why: "분류 없음" };
+  if (out && !own.r) return { sector: own.sector, why: "같은 날짜 일봉 없음 — 맨 위 이어 보기로 채움" };
+  if (x && x.type === "etf") return { why: "ETF" };
+  if (x && !x.sector) return { why: "분류 미확인" };
+  const me = out ? own.r : snapItems ? snapItems[sym] : null, sec = out ? own.sector : x.sector;
+  if (!me || me.check) return { sector: sec, why: "시세 요약 없음" };
+  const peers = uniItems.filter(v => v.type !== "etf" && v.sector === sec);
   const a = sectorFn(peers, snapItems, "r5"), b = sectorFn(peers, snapItems, "r21");
   const diff = (v, s) => (v != null && isFinite(v) && s && s.wavg != null ? v - s.wavg : null);
-  return { sector: x.sector, r5: diff(me.r5, a), r21: diff(me.r21, b), sec5: a ? a.wavg : null, sec21: b ? b.wavg : null, n: a ? a.n : 0 };
+  const o = { sector: sec, r5: diff(me.r5, a), r21: diff(me.r21, b), sec5: a ? a.wavg : null, sec21: b ? b.wavg : null, n: a ? a.n : 0 };
+  if (out) o.out = true;
+  return o;
+}
+// 목록 밖이지만 섹터를 확인해 둔 내 종목(universe.json 의 own)의 재료. 등락률은 xstat.js 의 xstOwn 과 같은 셈(요약과 같은 날짜의 저장 일봉). 해당 없으면 null
+function cmpRelOwn(sym) {
+  const c = typeof clsOwnOf === "function" ? clsOwnOf(cmpRel.uni, sym) : null; if (!c || typeof xstOwn !== "function" || !books[sym]) return null;
+  const it = cmpRel.snap.items, ref = it.SPY || it.QQQ;
+  return { sector: c.sector, r: xstOwn(books[sym].rows, cmpRel.snap.as_of, ref && ref.r21_from).r };
 }
 
 async function cmpRelLoad() {
@@ -249,9 +313,11 @@ function cmpRelBox() {
     + "#cmpRelTable th,#cmpRelTable td{white-space:nowrap}#cmpRelTable thead th{padding:9px 8px 9px 2px;font-size:11.5px;line-height:1.3;color:var(--soft);white-space:normal;vertical-align:bottom}"
     + "#cmpRelTable thead th:first-child{padding-left:12px;width:25%}#cmpRelTable thead th span,#cmpRelTable thead th small{display:block;white-space:nowrap}#cmpRelTable thead th small{font-size:10.5px;font-weight:400;color:var(--muted)}#cmpRelTable tbody th{padding:9px 4px 9px 12px;text-align:left}#cmpRelTable tbody th b{display:block;font-weight:600}"
     + "#cmpRelTable tbody th small{display:block;font-size:11px;font-weight:400;color:var(--muted);overflow:hidden;text-overflow:ellipsis}#cmpRelTable td.soft{color:var(--muted);font-family:var(--body);font-size:12px}"
+    + "#cmpRelTable td small.crb{display:block;margin-top:1px;font-family:var(--body);font-size:10px;font-weight:400;letter-spacing:-.3px;color:var(--muted)}"
     + "#cmpCorrWrap{overflow-x:auto;-webkit-overflow-scrolling:touch}#cmpCorrTable{width:max-content;min-width:100%;table-layout:auto}"
     + "#cmpCorrTable th,#cmpCorrTable td{padding:9px 6px;text-align:center;min-width:46px;font-size:12.5px;white-space:nowrap;border-right:1px solid var(--line)}"
     + "#cmpCorrTable th{color:var(--soft);font-size:12px;font-weight:600}#cmpCorrTable th:first-child{position:sticky;left:0;background:var(--panel);text-align:left;padding-left:12px;width:auto;z-index:1}"
+    + "#cmpCorrView{align-self:flex-start}#cmpCorrView button{min-height:40px}#cmpCorrTable td.mk{box-shadow:inset 0 0 0 2px var(--ink);font-weight:700}"
     + "#cmpCorrTable td.self{color:var(--muted)}#cmpCorrSum{margin:0;font-size:13px;color:var(--soft)}#cmpCorrSum b{color:var(--ink);font-weight:600}";
   box = document.createElement("section"); box.id = "cmpRelBox"; box.setAttribute("aria-label", "시장·섹터와 견주기");
   const add = (tag, id, cls, text) => { const x = document.createElement(tag); if (id) x.id = id; if (cls) x.className = cls; if (text != null) x.textContent = text; box.appendChild(x); return x; };
@@ -263,6 +329,9 @@ function cmpRelBox() {
   add("div", "", "tbl").appendChild(Object.assign(document.createElement("table"), { id: "cmpRelTable" })).setAttribute("aria-label", "종목별 베타·QQQ 상관계수·섹터 대비 등락률");
   add("p", "cmpRelFoot", "foot");
   add("h2", "", "dsh", "함께 움직인 정도 (상관계수)");
+  if (!cmpRel.corrRead) { cmpRel.corrRead = true; try { cmpRel.corrView = cmpCorrPickView(localStorage.getItem(CMP_CORR_KEY)); } catch (e) { /* 못 읽으면 "지금" */ } }
+  const cv = add("div", "cmpCorrView", "seg"); cv.setAttribute("role", "group"); cv.setAttribute("aria-label", "상관계수 표에서 볼 것");
+  CMP_CORR_VIEWS.forEach(o => { const b = document.createElement("button"); b.type = "button"; b.dataset.corrv = o[0]; b.textContent = o[1]; b.setAttribute("aria-pressed", String(o[0] === cmpRel.corrView)); cv.appendChild(b); });
   add("p", "cmpCorrSum", "");
   add("div", "cmpCorrWrap", "tbl").appendChild(Object.assign(document.createElement("table"), { id: "cmpCorrTable" })).setAttribute("aria-label", "고른 종목끼리의 상관계수 표");
   add("p", "cmpCorrFoot", "foot");
@@ -292,9 +361,10 @@ function cmpRelRender() {
   const tb = t1.appendChild(document.createElement("tbody"));
   const periods = {}, shorts = [], whys = {}; let relShown = 0;
   const list = order.map(s => {
-    const rel = secOk ? cmpSectorRel(s, cmpRel.uni.items, cmpRel.snap.items, sectorReturn) : null;
+    const rel = secOk ? cmpSectorRel(s, cmpRel.uni.items, cmpRel.snap.items, sectorReturn, cmpRelOwn(s)) : null;
     const p = base && s !== CMP_REL_BASE ? cmpPairStats(books[s].rows, base.rows, N) : null;
-    return { sym: s, rel, p, beta: p && !p.short ? p.beta : null, corr: p && !p.short ? p.corr : null, r5: rel && !rel.why ? rel.r5 : null, r21: rel && !rel.why ? rel.r21 : null };
+    const bt = p && !p.short ? cmpRelBootOf(books[s].rows, base.rows, p) : null;
+    return { sym: s, rel, p, bt, beta: p && !p.short ? p.beta : null, corr: p && !p.short ? p.corr : null, r5: rel && !rel.why ? rel.r5 : null, r21: rel && !rel.why ? rel.r21 : null };
   });
   cmpRelSort(list, cmpRel.sortKey, cmpRel.sortDir).forEach(row => {
     const s = row.sym, rel = row.rel, p = row.p;
@@ -306,7 +376,9 @@ function cmpRelRender() {
     else if (s === CMP_REL_BASE) { tr.appendChild(cell("td", "기준", "soft")); tr.appendChild(cell("td", "기준", "soft")); }
     else if (p.short) { shorts.push(s + " " + p.n + "일"); tr.appendChild(cell("td", "표본 부족", "soft")); tr.appendChild(cell("td", "표본 부족", "soft")); }
     else { const k = p.from + " ~ " + p.to + " · 수익률 " + p.n + "개"; (periods[k] = periods[k] || []).push(s);
-      tr.appendChild(cell("td", cmpNum(p.beta), "num")); tr.appendChild(cell("td", cmpNum(p.corr), "num")); }
+      const tdB = cell("td", cmpNum(p.beta), "num"), tdC = cell("td", cmpNum(p.corr), "num"), bt = row.bt;
+      if (bt) { tdB.appendChild(cell("small", cmpNum(bt.bLo) + " ~ " + cmpNum(bt.bHi), "crb")); tdC.appendChild(cell("small", cmpNum(bt.cLo) + " ~ " + cmpNum(bt.cHi), "crb")); }
+      tr.appendChild(tdB); tr.appendChild(tdC); }
     ["r5", "r21"].forEach(key => {
       const v = row[key];
       if (v != null) relShown++;
@@ -326,19 +398,43 @@ function cmpRelRender() {
     : "베타·상관계수: 저장된 일별 종가(배당 미반영)의 일간 수익률, " + (pk.length === 1 ? pk[0] : pk.length ? pk.map(k => periods[k].join("·") + " " + k).join(" / ") : "계산된 종목 없음")
       + ". 베타 1.5 는 그 기간에 " + CMP_REL_BASE + " 가 하루 1% 움직인 날 이 종목이 평균 1.5% 같은 쪽으로 움직였다는 뜻입니다. "
       + (shorts.length ? "수익률이 " + CMP_REL_MIN + "개보다 적어 뺀 종목: " + shorts.join(", ") + ". " : "");
+  if (base) { const bc = cmpRelBootCount(list), calc = list.filter(x => x.p && !x.p.short).length;
+    if (bc.all) f1 += "값 아래 작은 글씨는 묶어 다시 뽑은 범위입니다 — 그 기간의 하루 등락을 5거래일씩 묶어 두 종목의 같은 날을 함께 1,000번 다시 뽑았을 때 값의 가운데 95%(차트 탭 '베타' 칸과 같은 셈). "
+      + "범위를 센 " + bc.all + "종목 가운데 베타 범위에 1 이 들지 않은 종목 " + bc.b1.length + "개" + (bc.b1.length ? "(" + bc.b1.join("·") + ")" : "")
+      + ", 상관계수 범위에 0 이 든 종목 " + bc.c0.length + "개" + (bc.c0.length ? "(" + bc.c0.join("·") + ")" : "") + ". "
+      + (N === 20 ? "20일은 묶음이 4개뿐이라 범위가 거칩니다. " : "")
+      + (bc.all < calc ? "범위를 세지 못한 종목은 값만 보입니다. " : "")
+      + "범위는 이 기간의 값이 얼마나 흔들릴 수 있었는지를 잰 것일 뿐 앞으로의 범위가 아닙니다. ";
+    else if (calc) f1 += "묶어 다시 뽑은 범위는 세지 못해 값만 보입니다. "; }
   if (cmpRel.state === "ok" && secOk) {
     const sn = cmpRel.snap, un = cmpRel.uni;
     f1 += "섹터 대비 = 그 종목의 5·21거래일 등락률 − 같은 섹터 회사들의 시가총액 가중 등락률(%p, 그 종목도 섹터 값에 들어 있음). 기준 " + (sn.as_of || "–") + " 종가(" + (sn.source ? String(sn.source).split(" — ")[0] : "–") + "), 섹터 분류·시가총액 가중치는 " + (un.as_of || "–") + " 저장본(수집된 S&P 500·나스닥 100 종목 안에서만 계산). "
+      + (list.some(x => x.rel && x.rel.out) ? "수집 목록에 없는 " + list.filter(x => x.rel && x.rel.out).map(x => x.sym).join("·") + " 은(는) 섹터만 따로 확인해 저장 일봉의 같은 날짜 종가로 견줬고, 그 종목은 섹터 값에 들어 있지 않습니다. " : "")
       + "ETF 는 섹터 값이 없어 비웁니다. " + Object.keys(whys).map(w => (w === "분류 없음" ? "수집된 목록에 없어 섹터 분류가 없는 종목" : w) + ": " + [...whys[w]].join("·") + ". ").join("");
   } else f1 += cmpRel.state === "failed" ? "섹터 자료(종목 목록·시세 요약 파일)를 읽지 못해 섹터 대비 칸은 비어 있습니다. " : cmpRel.state === "ok" ? "섹터 계산 도구를 불러오지 못해 섹터 대비 칸은 비어 있습니다. " : "섹터 자료를 불러오는 중… ";
   $("cmpRelFoot").textContent = f1 + "지난 값을 계산한 것일 뿐이며 앞으로도 같다는 뜻이 아니고, 매수·매도 추천이 아닙니다.";
 
+  try {   // 표 내보내기(cmpexport.js) — 방금 그린 줄을 그대로 넘긴다
+    if (typeof cmpExpGive === "function") cmpExpGive("rel", { scope: "관심종목", n: N, ref: base ? CMP_REL_BASE : null,
+      sort: cmpRel.sortKey === "order" ? "내 순서" : ({ beta: "베타", corr: "상관계수", r5: "섹터 대비 5일", r21: "섹터 대비 21일" })[cmpRel.sortKey] + (cmpRel.sortDir < 0 ? " 높은" : " 낮은") + " 순",
+      sec: secOk ? { state: "ok", asOf: cmpRel.snap.as_of || null, source: cmpRel.snap.source ? String(cmpRel.snap.source).split(" — ")[0] : "", uniAsOf: cmpRel.uni.as_of || null } : { state: cmpRel.state === "ok" || cmpRel.state === "failed" ? "failed" : "loading" },
+      rows: cmpRelSort(list, cmpRel.sortKey, cmpRel.sortDir).map(x => ({ sym: x.sym, p: x.p, bt: x.bt, rel: x.rel, secName: x.rel && x.rel.sector ? secNames[x.rel.sector] || x.rel.sector : "" })) });
+  } catch (e) { /* 내보내기 칸이 실패해도 표는 그대로 둔다 */ }
+
   // ── 표 2: 위에서 고른 종목끼리의 상관계수 ──
   const syms = order.filter(s => cmp.picked.has(s)), t2 = $("cmpCorrTable"), sum = $("cmpCorrSum"), f2 = $("cmpCorrFoot");
   t2.textContent = ""; sum.textContent = ""; $("cmpCorrWrap").hidden = false;
-  if (syms.length < 2) { $("cmpCorrWrap").hidden = true; sum.textContent = "위에서 종목을 둘 이상 고르면 서로 얼마나 같이 움직였는지 보여 줍니다."; f2.textContent = ""; return; }
+  const vw = cmpRel.corrView, vbar = $("cmpCorrView"); vbar.hidden = true;
+  vbar.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.corrv === vw)));
+  // 표 내보내기(cmpexport.js kind "corr") — 표를 못 그린 때는 빈 줄을 넘겨 단추를 숨긴다. 직전 기간은 "지금" 보기에서도 쌍 목록 CSV 에 쓰려고 함께 넘긴다
+  const give = (c, p) => { try { if (typeof cmpExpGive === "function") cmpExpGive("corr", { scope: "고른 종목", sort: "내 순서", rows: c ? c.syms.map(s => ({ sym: s })) : [], corr: c ? { view: vw, cm: c, pv: p && !p.none ? p : null, noise: cmpCorrNoise(c.n) } : null }); } catch (e) { /* 내보내기 칸이 실패해도 표는 그대로 둔다 */ } };
+  if (syms.length < 2) { give(null); $("cmpCorrWrap").hidden = true; sum.textContent = "위에서 종목을 둘 이상 고르면 서로 얼마나 같이 움직였는지 보여 줍니다."; f2.textContent = ""; return; }
   const cm = cmpCorrMatrix(books, syms, N);
-  if (cm.short) { $("cmpCorrWrap").hidden = true; sum.textContent = "고른 종목이 함께 가진 거래일이 " + (cm.n + 1) + "일뿐이라 계산하지 않았습니다(일간 수익률 " + CMP_REL_MIN + "개 이상 필요). 시세 기간이 짧은 종목을 빼 보세요."; f2.textContent = ""; return; }
+  if (cm.short) { give(null); $("cmpCorrWrap").hidden = true; sum.textContent = "고른 종목이 함께 가진 거래일이 " + (cm.n + 1) + "일뿐이라 계산하지 않았습니다(일간 수익률 " + CMP_REL_MIN + "개 이상 필요). 시세 기간이 짧은 종목을 빼 보세요."; f2.textContent = ""; return; }
+  vbar.hidden = false;
+  const pv = vw === "now" ? null : cmpCorrPrev(books, cm), M = !pv || pv.none ? cm.m : vw === "prev" ? pv.prev : pv.diff;
+  if (pv && pv.none) { give(null); $("cmpCorrWrap").hidden = true; sum.textContent = "직전 기간과 견줄 수 있는 종목이 둘이 안 됩니다 — 지금 기간(" + cm.from + " ~ " + cm.to + ") 앞에 수익률 " + cm.n + "개가 더 있어야 합니다. 위의 계산 기간을 줄이거나 종목을 더 골라 보세요."; f2.textContent = ""; return; }
+  give(cm, pv || cmpCorrPrev(books, cm));
   const h2 = document.createElement("tr"); h2.appendChild(cell("th", "")); syms.forEach(s => { const th = cell("th", s); th.scope = "col"; h2.appendChild(th); });
   t2.appendChild(document.createElement("thead")).appendChild(h2);
   const b2 = t2.appendChild(document.createElement("tbody"));
@@ -346,13 +442,25 @@ function cmpRelRender() {
     const tr = document.createElement("tr"), th = cell("th", s); th.scope = "row"; tr.appendChild(th);
     syms.forEach((_, j) => {
       if (i === j) { tr.appendChild(cell("td", "–", "self")); return; }
-      const v = cm.m[i][j], td = cell("td", cmpNum(v), "num");
+      const v = M[i][j], df = vw === "diff", mk = df && pv.flag[i][j], td = cell("td", df && v != null && +v.toFixed(2) > 0 ? "+" + cmpNum(v) : v != null && +v.toFixed(2) === 0 ? "0.00" : cmpNum(v), "num" + (mk ? " mk" : ""));
+      if (df && v != null) td.title = s + "·" + syms[j] + " 직전 " + cmpNum(pv.prev[i][j]) + " → 지금 " + cmpNum(cm.m[i][j]) + (mk ? " (눈금보다 큰 변화)" : "");
       if (v != null) td.style.background = (v >= 0 ? "rgba(127,178,255," : "rgba(242,184,75,") + (Math.min(1, Math.abs(v)) * 0.38).toFixed(3) + ")";   // 파랑 = 같은 방향, 노랑 = 반대 방향, 진할수록 강함
       tr.appendChild(td);
     });
     b2.appendChild(tr);
   });
   const pair = (label, p) => { sum.appendChild(document.createTextNode(label + " ")); sum.appendChild(cell("b", p.a + "·" + p.b + " " + cmpNum(p.v))); };
+  if (pv) {
+    const ch = (label, x) => { sum.appendChild(document.createTextNode(label + " ")); sum.appendChild(cell("b", x.a + "·" + x.b + " " + cmpNum(x.p) + " → " + cmpNum(x.v))); };
+    sum.appendChild(document.createTextNode(pv.pairs === 1 ? "직전 → 지금 " : pv.pairs + "쌍 평균 ")); sum.appendChild(cell("b", cmpNum(pv.avgPrev) + " → " + cmpNum(pv.avgNow)));
+    if (pv.pairs > 1) { if (pv.up) { sum.appendChild(document.createTextNode(" · ")); ch("가장 많이 높아진 쌍", pv.up); } if (pv.down) { sum.appendChild(document.createTextNode(" · ")); ch("가장 많이 낮아진 쌍", pv.down); } }
+    f2.textContent = (vw === "prev" ? "직전 기간의 상관계수입니다. 파랑이 진할수록 같이, 노랑이 진할수록 반대로 움직였습니다. "
+        : "파랑(+) = 전보다 더 같이, 노랑(−) = 전보다 덜 같이. 테두리 = 변화가 큰 칸(" + pv.pairs + "쌍 중 " + pv.marks + "쌍). 숫자는 지금 상관계수 − 직전 상관계수이고, 테두리는 약 95% 어림 눈금을 넘은 곳입니다 — 달라진 것이 없어도 100쌍에 5쌍쯤은 넘고, 크게 출렁인 며칠만으로도 넘을 수 있습니다. ")
+      + "직전 기간 " + pv.from + " ~ " + pv.to + " · 지금 기간 " + cm.from + " ~ " + cm.to + ", 일간 수익률 " + cm.n + "개씩(서로 겹치지 않음, 배당 미반영 종가). "
+      + (pv.no.length ? pv.no.join("·") + " 은(는) 앞 시세가 모자라 비웠습니다. " : "")
+      + "지난 기간의 계산값이며 앞으로도 같다는 뜻이 아니고, 매수·매도 추천이 아닙니다.";
+    return;
+  }
   if (cm.hi && cm.lo && syms.length > 2) { pair("가장 비슷하게 움직인 쌍", cm.hi); sum.appendChild(document.createTextNode(" · ")); pair("가장 다르게 움직인 쌍", cm.lo); }
   else if (cm.hi) pair("두 종목의 상관계수", cm.hi);
   const noise = cmpCorrNoise(cm.n);
@@ -488,11 +596,11 @@ async function cmp24Load() {
     const T = Math.max.apply(null, Object.keys(now).map(s => now[s].at)), w = cmp24Window(T), have = syms.filter(s => now[s]), refs = {};
     cmp24.msg = "24시간 전 가격을 받는 중…"; cmp24Render();
     for (let i = 0; i < have.length; i += CMP24_CHUNK) {   // ① 24시간 전 직전 1시간의 5분봉을 여러 종목 한 번에
-      try { Object.assign(refs, cmp24Bars(await call("/v2/stocks/bars?symbols=" + q(have.slice(i, i + CMP24_CHUNK)) + "&timeframe=5Min&feed=sip&limit=1000&sort=desc&start=" + w.start + "&end=" + w.end), w.endMs)); } catch (e) { if (e && /consent|denied|cancel|not_granted|policy|not_connected|reauth/.test(String(e.code || ""))) throw e; }
+      try { Object.assign(refs, cmp24Bars(await call("/v2/stocks/bars?symbols=" + q(have.slice(i, i + CMP24_CHUNK)) + "&timeframe=5Min&adjustment=split&feed=sip&limit=1000&sort=desc&start=" + w.start + "&end=" + w.end), w.endMs)); } catch (e) { if (e && /consent|denied|cancel|not_granted|policy|not_connected|reauth/.test(String(e.code || ""))) throw e; }
     }
     const left = have.filter(s => !refs[s]).slice(0, 16);   // ② 그 1시간에 거래가 없던 종목(주말·휴장·거래 드문 종목)은 종목마다 그 앞 마지막 봉 1개
     for (let i = 0; i < left.length; i += 4) await Promise.all(left.slice(i, i + 4).map(async s => {
-      try { Object.assign(refs, cmp24Bars(await call("/v2/stocks/bars?symbols=" + encodeURIComponent(s) + "&timeframe=5Min&feed=sip&limit=1&sort=desc&start=" + w.wide + "&end=" + w.end), w.endMs)); } catch (e) {}
+      try { Object.assign(refs, cmp24Bars(await call("/v2/stocks/bars?symbols=" + encodeURIComponent(s) + "&timeframe=5Min&adjustment=split&feed=sip&limit=1&sort=desc&start=" + w.wide + "&end=" + w.end), w.endMs)); } catch (e) {}
     }));
     cmp24.rows = cmp24Rows(syms, now, refs, T); cmp24.T = T; cmp24.at = Date.now(); cmp24.calls = calls; cmp24.state = "ok";
     const n = cmp24.rows.filter(r => !r.miss).length;
@@ -674,6 +782,11 @@ function cmpDdRender() {
     if (cddBasis === "now") sum.textContent = (nows.length ? "\"고점 대비\"는 지금 가격 기준 " + nows.length + "개" + (noNow.length ? (jumps.length ? ", 지금 가격이 없거나 종가와 " + CDD_NOW_JUMP + "% 넘게 달라 종가 기준 " : ", 지금 가격이 없어 종가 기준 ") + noNow.length + "개(" + noNow.join(", ") + ")" : "") : "쓸 수 있는 지금 가격이 없어 \"고점 대비\"도 모두 마지막 종가 기준") + " · " + sum.textContent;
   } else sum.textContent = cmpScope === "picked" && !list.length ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다.";
   const ddWrap = $("cmpDdWrap"); if (ddWrap) ddWrap.hidden = !list.length;   // 보일 종목이 없으면 머리글만 남은 빈 표를 숨김
+  try {   // 표 내보내기(cmpexport.js) — 방금 그린 줄을 그대로 넘긴다
+    if (typeof cmpExpGive === "function") cmpExpGive("dd", { scope: cmpScopeName(), span: cmpDdSpanName(N) + (N ? "(" + N + "거래일)" : ""),
+      sort: cmpDd.sortKey === "order" ? "내 순서" : ({ fromPeak: "고점 대비", mdd: "최대 낙폭", vol: "변동성", worst: "최악의 하루" })[cmpDd.sortKey] + (cmpDd.sortKey === "vol" ? (cmpDd.sortDir < 0 ? " 높은" : " 낮은") : cmpDd.sortDir < 0 ? " 덜 내린" : " 많이 내린") + " 순",
+      rows: cmpDdSort(list, cmpDd.sortKey, cmpDd.sortDir).map(x => ({ sym: x.sym, date: x.dd.to, dd: x.dd, nw: x.nw, byNow: x.fp != null })) });
+  } catch (e) { /* 내보내기 칸이 실패해도 표는 그대로 둔다 */ }
   const pk = Object.keys(periods);
   $("cmpDdFoot").textContent = "저장된 확정 일봉 종가(분할 조정, 배당 미반영)로 계산. " + (pk.length ? "기간: " + (pk.length === 1 ? pk[0] : pk.map(k => periods[k].join("·") + " " + k).join(" / ")) + ". " : "")
     + (shorter.length ? "시세가 고른 기간보다 짧아 가진 만큼만 쓴 종목: " + shorter.join(", ") + ". " : "") + (shorts.length ? "일간 수익률이 " + CMP_DD_MIN + "개보다 적어 뺀 종목: " + shorts.join(", ") + ". " : "")
@@ -837,6 +950,8 @@ document.addEventListener("click", e => {
   if (span) { cmp.n = +span.dataset.n; cmp.hover = -1; document.querySelectorAll("#cmpSpan button").forEach(b => b.setAttribute("aria-pressed", String(b === span))); renderCompare(); return; }
   const sort = e.target.closest("#cmpTable [data-sort]");
   if (sort) { const key = sort.dataset.sort; if (key === "order") cmp.sortKey = "order"; else if (cmp.sortKey === key) cmp.sortDir *= -1; else { cmp.sortKey = key; cmp.sortDir = -1; } renderCompare(); return; }
+  const crv = e.target.closest("#cmpCorrView button[data-corrv]");
+  if (crv) { cmpRel.corrView = cmpCorrPickView(crv.dataset.corrv); try { localStorage.setItem(CMP_CORR_KEY, cmpRel.corrView); } catch (e2) { /* 저장 못 해도 화면은 그대로 동작 */ } try { cmpRelRender(); } catch (e2) {} return; }
   const reln = e.target.closest("#cmpRelSpan button[data-reln]");
   if (reln) { cmpRel.n = cmpRelPickN(reln.dataset.reln); try { localStorage.setItem("cmp-rel-n", String(cmpRel.n)); } catch (e2) { /* 저장 못 해도 화면은 그대로 동작 */ } try { cmpRelRender(); } catch (e2) {} return; }
   const rs = e.target.closest("#cmpRelTable [data-rsort]");

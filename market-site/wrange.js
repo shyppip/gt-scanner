@@ -48,6 +48,7 @@ if (typeof document !== "undefined") (function () {
   const kst = ms => { const k = new Date(ms + 9 * 3600000), p2 = n => String(n).padStart(2, "0"); return p2(k.getUTCHours()) + ":" + p2(k.getUTCMinutes()); };
   function refOf(sym, R) {
     let g = null; try { g = typeof window.watchNowGet === "function" ? window.watchNowGet(sym) : null; } catch (e) { g = null; }
+    if (g && g.price > 0 && g.at && typeof wnOld === "function" && wnOld(g.at, Date.now())) return { ref: g.price, old: true, text: "마지막 체결가 " + wnDay(g.at) + " 한국시간(그 뒤 거래 없음)" };   // 주말 · 휴장: 지금 가격이라고 적지 않는다(watchnow.js, 2026-12-26)
     if (g && g.price > 0 && g.at) return { ref: g.price, live: true, text: "지금 가격 " + kst(g.at) + " 한국시간(" + (g.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ")" };
     return { ref: R.last, text: md(R.lastDay) + " 종가" };
   }
@@ -81,7 +82,7 @@ if (typeof document !== "undefined") (function () {
     });
   }
   window.paintWatchRange = paintWatchRange;
-  window.watchRangeGet = sym => { const b = books[sym], R = b && b.rows ? wrRange(b.rows) : null; if (!R) return null; const F = refOf(sym, R), P = wrPos(R, F.ref); return P ? Object.assign({ ref: F.ref, refLive: !!F.live }, R, P) : null; };   // 읽기 전용(refLive = 지금 가격 기준인지 — watch.js 의 범위 위치 정렬 안내가 씀)
+  window.watchRangeGet = sym => { const b = books[sym], R = b && b.rows ? wrRange(b.rows) : null; if (!R) return null; const F = refOf(sym, R), P = wrPos(R, F.ref); return P ? Object.assign({ ref: F.ref, refLive: !!F.live, refOld: !!F.old }, R, P) : null; };   // 읽기 전용(refLive = 지금 가격 기준인지 — watch.js 의 범위 위치 정렬 안내가 씀)
   if (typeof renderWatch === "function") { const w0 = renderWatch; renderWatch = function () { const v = w0.apply(this, arguments); try { paintWatchRange(); } catch (e) {} return v; }; }
   // 줄이 다른 경로로 새로 만들어져도 바로 붙도록: 목록(ul)의 바로 아래 자식이 바뀔 때만(줄 안에 넣는 칸은 감시 대상 아님 → 되풀이 없음)
   if (typeof MutationObserver !== "undefined") new MutationObserver(() => { try { paintWatchRange(); } catch (e) {} }).observe(ul, { childList: true });

@@ -47,9 +47,9 @@ function watchRngObj(s) { try { return typeof window !== "undefined" && typeof w
 const watchRngGet = s => { const g = watchRngObj(s); return g && g.pos != null && isFinite(g.pos) ? g.pos : null; };
 // 범위 위치 정렬 안내 요약. getOf(sym) → {pos, full, side, refLive?} 또는 null. n(위치 있는 종목 수) · miss(없는 수) · short(1년이 안 되는 저장 기간으로 계산한 수) · out(범위 밖 수) · live(지금 가격 기준 수)
 function watchRngInfo(syms, getOf) {
-  let n = 0, short = 0, out = 0, live = 0;
-  (syms || []).forEach(s => { const g = getOf(s); if (!g || g.pos == null || !isFinite(g.pos)) return; n++; if (!g.full) short++; if (g.side && g.side !== "in") out++; if (g.refLive) live++; });
-  return { n, miss: (syms || []).length - n, short, out, live };
+  let n = 0, short = 0, out = 0, live = 0, old = 0;
+  (syms || []).forEach(s => { const g = getOf(s); if (!g || g.pos == null || !isFinite(g.pos)) return; n++; if (!g.full) short++; if (g.side && g.side !== "in") out++; if (g.refLive) live++; if (g.refOld) old++; });   // old: 6시간 넘게 거래가 없는 마지막 체결가 기준(주말 · 휴장)
+  return { n, miss: (syms || []).length - n, short, out, live, old };
 }
 // "평소보다 크게 움직인 순 · 조용한 순"(2026-12-22 개발 작업): watchmove.js 의 window.watchMoveGet(sym).times(이번 등락률 크기 ÷ 그 종목 평소 하루)로 줄 세움. 배수를 모르면 맨 뒤. 보이는 순서만 바꾼다.
 const watchSortIsMv = mode => mode === "mv-desc" || mode === "mv-asc";
@@ -57,17 +57,17 @@ function watchMvObj(s) { try { return typeof window !== "undefined" && typeof wi
 const watchMvGet = s => { const g = watchMvObj(s); return g && g.times != null && isFinite(g.times) ? g.times : null; };
 // 안내 요약. n(배수 있는 종목 수) · miss(없는 수) · live(지금 가격으로 센 수) · ext(시간외 몫만으로 센 수)
 function watchMvInfo(syms, getOf) {
-  let n = 0, live = 0, ext = 0;
-  (syms || []).forEach(s => { const g = getOf(s); if (!g || g.times == null || !isFinite(g.times)) return; n++; if (g.now) { live++; if (!g.whole) ext++; } });
-  return { n, miss: (syms || []).length - n, live, ext };
+  let n = 0, live = 0, ext = 0, bar = 0, barDay = "";
+  (syms || []).forEach(s => { const g = getOf(s); if (!g || g.times == null || !isFinite(g.times)) return; n++; if (g.now) { live++; if (!g.whole) ext++; } else if (g.bar) { bar++; if (g.d > barDay) barDay = g.d; } });   // bar: 저장 일봉에 아직 없는 마지막 거래일로 센 수(watchmove.js wmvBar)
+  return { n, miss: (syms || []).length - n, live, ext, bar, barDay };
 }
 // "지금 등락률" 정렬(2026-12-19 08:30 개발 작업): watchnow.js 가 1분마다 받는 지금 가격(파란 줄)의 등락률로 줄 세운다. 값이 안 온 종목은 맨 뒤.
 const watchSortIsNow = mode => mode === "now-desc" || mode === "now-asc";
-// 지금 등락률 정렬일 때 안내에 쓸 요약. getOf(sym) → {pct, at, basis, live} 또는 null. 돌려주는 값: n(값 있는 종목 수) · miss(없는 수) · mixed(기준이 섞였는지) · at(가장 늦은 값의 시각 ms) · delayed(15분 늦은 값 수)
+// 지금 등락률 정렬일 때 안내에 쓸 요약. getOf(sym) → {pct, at, basis, live} 또는 null. 돌려주는 값: n(값 있는 종목 수) · miss(없는 수) · mixed(기준이 섞였는지) · at(가장 늦은 값의 시각 ms) · delayed(15분 늦은 값 수) · old(6시간 넘게 거래가 없는 마지막 체결가 수)
 function watchNowInfo(syms, getOf) {
-  let n = 0, at = 0, delayed = 0; const bases = {};
-  (syms || []).forEach(s => { const g = getOf(s); if (!g || g.pct == null || !isFinite(g.pct)) return; n++; if (g.at > at) at = g.at; if (!g.live) delayed++; bases[String(g.basis || "")] = 1; });
-  return { n, miss: (syms || []).length - n, mixed: Object.keys(bases).length > 1, at, delayed };
+  let n = 0, at = 0, delayed = 0, old = 0; const bases = {};
+  (syms || []).forEach(s => { const g = getOf(s); if (!g || g.pct == null || !isFinite(g.pct)) return; n++; if (g.at > at) at = g.at; if (typeof wnOld === "function" && wnOld(g.at, Date.now())) old++; else if (!g.live) delayed++; bases[String(g.basis || "")] = 1; });
+  return { n, miss: (syms || []).length - n, mixed: Object.keys(bases).length > 1, at, delayed, old };
 }
 const watchSameOrder = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((s, i) => s === b[i]);
 // 저장된 일봉의 마지막 종가가 그 전 거래일 종가보다 몇 % 움직였는지. 계산할 수 없으면 null
@@ -409,8 +409,12 @@ function paintWatchTools(total, shown, plain, now, pl, rng, mv) {
   if (W.sort === "pct-desc" || W.sort === "pct-asc") parts.push("등락률 = 저장된 종가의 전일 대비(지금 가격 아님 · 기준일은 줄마다)");
   if (watchSortIsNow(W.sort)) {
     if (!now || !now.n) parts.push("지금 가격을 아직 받지 못해 내 순서 그대로입니다(받으면 자동으로 줄 세움)");
-    else { const k = new Date(now.at + 9 * 3600000), p = v => String(v).padStart(2, "0");
-      parts.push("지금 등락률 = 파란 줄의 등락률 · 가장 늦은 값 " + p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()) + " 한국시간" + (now.delayed ? " · 15분 늦은 체결가 " + now.delayed + "개" : "") + " · 1분마다 다시 줄 세움");
+    else if (typeof wnOld === "function" && wnOld(now.at, Date.now())) {   // 주말 · 휴장: 모든 값이 6시간 넘게 지났다
+      parts.push("지금은 거래가 없어 마지막 체결가의 등락률로 줄 세움 · 가장 최근 값 " + wnDay(now.at) + " 한국시간(" + wnAgo(now.at, Date.now()) + ")");
+      if (now.miss) parts.push("값이 안 온 " + now.miss + "개는 맨 뒤");
+      if (now.mixed) parts.push("기준이 섞임(전일 종가 대비·정규장 종가 대비 — 줄마다 표시)");
+    } else { const k = new Date(now.at + 9 * 3600000), p = v => String(v).padStart(2, "0");
+      parts.push("지금 등락률 = 파란 줄의 등락률 · 가장 늦은 값 " + p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()) + " 한국시간" + (now.delayed ? " · 15분 늦은 체결가 " + now.delayed + "개" : "") + (now.old ? " · 6시간 넘게 거래 없는 마지막 체결가 " + now.old + "개" : "") + " · 1분마다 다시 줄 세움");
       if (now.miss) parts.push("값이 안 온 " + now.miss + "개는 맨 뒤");
       if (now.mixed) parts.push("기준이 섞임(전일 종가 대비·정규장 종가 대비 — 줄마다 표시)"); }
   }
@@ -422,7 +426,8 @@ function paintWatchTools(total, shown, plain, now, pl, rng, mv) {
   if (watchSortIsRng(W.sort)) {
     if (!rng || !rng.n) parts.push("1년 범위 위치를 아직 계산하지 못해 내 순서 그대로입니다(저장 일봉을 읽으면 자동으로 줄 세움)");
     else { parts.push("범위 위치 = 기준가(지금 가격, 없으면 마지막 종가)가 1년 최저가(0%)~최고가(100%) 사이 어디쯤인지 · " + (W.sort === "rng-asc" ? "최저가 쪽" : "최고가 쪽") + "에 가까운 종목이 위 · 3초마다 다시 줄 세움");
-      if (rng.live) parts.push("지금 가격 기준 " + rng.live + "개 · 나머지는 마지막 종가 기준");
+      const by = [["지금 가격", rng.live], ["마지막 체결가(6시간 넘게 거래 없음)", rng.old], ["마지막 종가", rng.n - rng.live - rng.old]].filter(x => x[1] > 0);
+      if (rng.live || rng.old) parts.push(by.map(x => x[0] + " 기준 " + x[1] + "개").join(" · "));
       if (rng.out) parts.push("범위 밖 " + rng.out + "개(0% 미만·100% 초과로 셈)");
       if (rng.short) parts.push("저장 일봉이 1년이 안 되는 " + rng.short + "개는 저장 기간 범위로 셈");
       if (rng.miss) parts.push("계산 못 한 " + rng.miss + "개는 맨 뒤");
@@ -431,7 +436,7 @@ function paintWatchTools(total, shown, plain, now, pl, rng, mv) {
   if (watchSortIsMv(W.sort)) {
     if (!mv || !mv.n) parts.push("평소의 몇 배인지 아직 계산하지 못해 내 순서 그대로입니다(저장 일봉을 읽으면 자동으로 줄 세움)");
     else { parts.push("평소의 N배 = 이번 등락률 크기(오름·내림 구분 없음) ÷ 그 종목 최근 1년 하루 등락률 크기의 가운데 값 · " + (W.sort === "mv-desc" ? "크게 움직인" : "조용한") + " 종목이 위 · 3초마다 다시 줄 세움");
-      parts.push(!mv.live ? "지금 가격이 없어 저장된 마지막 거래일로 셈" : mv.live < mv.n ? "지금 가격으로 센 " + mv.live + "개 · 나머지는 저장된 마지막 거래일" : "모두 지금 가격으로 셈");
+      parts.push(mv.bar ? (mv.live ? "지금 가격으로 센 " + mv.live + "개 · " : "") + "마지막 거래일(" + (+mv.barDay.slice(5, 7)) + "/" + (+mv.barDay.slice(8, 10)) + ") 하루로 센 " + mv.bar + "개" + (mv.n > mv.live + mv.bar ? " · 나머지는 저장된 마지막 거래일" : "") : !mv.live ? "지금 가격이 없어 저장된 마지막 거래일로 셈" : mv.live < mv.n ? "지금 가격으로 센 " + mv.live + "개 · 나머지는 저장된 마지막 거래일" : "모두 지금 가격으로 셈");
       if (mv.ext) parts.push("시간외 몫만으로 센 " + mv.ext + "개는 작게 나올 수 있음");
       if (mv.miss) parts.push("계산 못 한 " + mv.miss + "개는 맨 뒤");
       parts.push("점수·예측 아님"); }

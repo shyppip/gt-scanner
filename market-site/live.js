@@ -56,9 +56,10 @@
   }
   function show(sym, r, at, fromKept) {
     const clock = new Date(at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
-    const pct = r.pct == null ? "" : " · 전일 대비 " + (r.pct < 0 ? "\u2212" : "+") + Math.abs(r.pct).toFixed(2) + "%";
+    const sp = r.pct != null && typeof window.spdView === "function" ? window.spdView(sym, r.price, r.price / (1 + r.pct / 100)) : null, rp = sp && (sp.fix || sp.note) ? sp.pct : r.pct;   // 분할 첫날 바로잡기(splitday.js)
+    const pct = (rp == null ? "" : " · 전일 대비 " + (rp < 0 ? "\u2212" : "+") + Math.abs(rp).toFixed(2) + "%") + (sp && sp.note ? " · " + sp.note : "");
     say(sym + " $" + r.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + pct + (r.day ? " · 거래일 " + r.day : "") + " · " + clock + "에 불러옴" + (fromKept ? "(10분 안이라 다시 부르지 않음)" : ""),
-      r.pct == null ? "" : r.pct < 0 ? "down" : "up");
+      rp == null ? "" : rp < 0 ? "down" : "up");
     shown = sym;
   }
   function reason(code) {
@@ -83,11 +84,12 @@
       if (r.error) { say("오늘 무료 한도(하루 " + DAY_LIMIT + "번)를 다 썼거나 너무 빨리 불렀습니다. 나중에 다시 눌러 주세요.", "warn"); return; }
       if (r.price == null) { say(typeof connBad === "function" ? connBad("Alpha Vantage", res && res.payload !== undefined ? res.payload : res, { what: "지금 시세", again: "버튼을 누르면" }) : "시세를 받았지만 읽지 못했습니다(받은 값의 모양이 예상과 다름).", "warn"); return; }
       kept[sym] = { r, at: Date.now() }; show(sym, r, kept[sym].at, false);
-      const added = applyToChart(sym, r); if (added) out.textContent += added;
+      const added = applyToChart(sym, r); kept[sym].added = added; if (added) out.textContent += added;
     } catch (e) { say(reason(e && e.code ? String(e.code) : ""), "warn"); }
     finally { busy = false; btn.disabled = false; paintNote(); }
   }
   btn.addEventListener("click", load);
+  addEventListener("spd-ready", () => { const k = shown && kept[shown]; if (k && typeof state !== "undefined" && state.sym === shown && !busy) { show(shown, k.r, k.at, false); if (k.added) out.textContent += k.added; } });
   // 종목을 바꾸면 앞 종목의 값을 지운다(받아 둔 값이 10분 안이면 그것을 보여 준다)
   // 트레이딩뷰 링크는 지금 보는 종목을 따라간다(아티팩트 안에는 다른 사이트의 차트를 끼워 넣을 수 없어 새 창으로 연다)
   const tv = document.getElementById("tvLink");

@@ -184,6 +184,69 @@ function l2Tax(cfg, o) {
     toHealth: cfg.thresholds.health_dependent_financial - fin, toComprehensive: cfg.thresholds.comprehensive_financial - fin, gainTax: Math.max(0, gain - cfg.thresholds.overseas_gain_deduction) * r.overseas_gain, isaLeft: cfg.limits.isa_annual - (+o.isaPaid || 0), pensionLeft: cfg.limits.pension_credit_annual - (+o.pensionPaid || 0) };
   out.gainIsa = Math.max(0, gain - cfg.thresholds.isa_tax_free) * r.isa_excess; return out;
 }
+// ── ⑰ "올해 …" 칸의 연도 구분(2026-12-24 개발 작업) ──
+// "l2-tax" 에 적은 해(year)를 함께 저장한다. year 가 없는 값은 이 기능 전에 적은 것이고, 이 화면은 2026-12 에 만들어졌으므로 2026년 값으로 본다.
+// 해가 바뀌어도 지난해 값을 스스로 지우지 않는다. "새로 적기"를 누르면 "l2-tax-prev"({연도: {칸: 값}}, 최근 3개 해)로 옮긴다. mybackup.js 도 함께 쓴다.
+const L2_TAX_Y = ["dividend", "otherFin", "gain", "isaPaid", "pensionPaid"], L2_TAX_PREV = "l2-tax-prev", L2_TAX_BORN = 2026;
+const l2KrYear = ms => +new Date(ms + 9 * 3600000).toISOString().slice(0, 4);
+// 저장된 값이 몇 년 것인지 → {year, stale(지난해 이전 값인지)}. "올해" 칸이 모두 비어 있으면 지금 해로 본다
+function l2TaxYear(T, now) {
+  const o = T && typeof T === "object" ? T : {}; if (!L2_TAX_Y.some(k => o[k] != null && String(o[k]).trim() !== "")) return { year: now, stale: false };
+  const y = Number.isInteger(o.year) && o.year >= 2000 ? o.year : L2_TAX_BORN; return y < now ? { year: y, stale: true } : { year: now, stale: false };
+}
+// 지난해 값을 따로 옮기고 "올해" 칸을 비운다 → {tax, prev}. 평가액 · 매입액은 해와 상관없어 그대로 둔다. 지난해 값이 아니면 그대로 돌려준다
+function l2TaxRoll(T, P, now) {
+  const w = l2TaxYear(T, now), tax = Object.assign({}, T, { year: now }), prev = P && typeof P === "object" && !Array.isArray(P) ? Object.assign({}, P) : {}; if (!w.stale) return { tax, prev };
+  const old = {}; L2_TAX_Y.forEach(k => { if (tax[k] != null && String(tax[k]).trim() !== "") old[k] = String(tax[k]); tax[k] = ""; }); prev[w.year] = old;
+  Object.keys(prev).filter(y => /^\d{4}$/.test(y)).sort().slice(0, -3).forEach(y => { delete prev[y]; }); return { tax, prev };
+}
+// 저장된 ⑰ 값에서 y 년의 해외주식 실현 차익(원) 또는 null. 읽기만 한다 — 관심종목 탭 세금 카드(holdtax.js)가 두 곳에 적은 값을 견줄 때도 쓴다(2026-12-24 21:3x)
+function l2GainOf(T, P, y, now) {
+  const w = l2TaxYear(T, now), p = P && typeof P === "object" ? P[y] : null, t = w.year === +y ? (T || {}).gain : p && typeof p === "object" ? p.gain : null, s = t == null ? "" : String(t).trim();
+  return s !== "" && isFinite(+s) ? +s : null;
+}
+// ── ⑰ "올해 해외주식 실현 차익"을 관심종목 탭 "판 기록"에서 가져오기(2026-12-24 개발 작업) ──
+// 셈은 selllog.js 의 slgCalc · slgCost 를 그대로 쓴다(S 로 받음). 그 카드의 "수수료 · 환전 비용까지 빼 보기"가 켜져 있고 비율을 읽을 수 있으면 매매수수료를 뺀 합계(gain), 아니면 빼지 않은 합계 — 그 카드의 "이 합계 넣기"와 같은 값이다.
+// → {n 그 해 건수, used 원화로 셈한 건수, noFx 환율이 없어 뺀 건수, guess 살 때 환율을 몰라 판 날 환율로 셈한 건수, fee 수수료를 뺐는지, sum 원(정수) 또는 null}
+function l2TaxSold(rows, year, fxOn, F, S) {
+  const R = S.calc(rows, year, fxOn, null), used = R.n - R.noFx, C = used && F && !F.none && !F.bad ? S.cost(R.L, F.c, null) : null;
+  return { n: R.n, used, noFx: R.noFx, guess: R.guess, fee: !!C, sum: used ? Math.round(C ? C.gain : R.won) : null };
+}
+// ── ⑰ "올해 받을 배당"을 관심종목 탭 "산 기록"과 data/dividends.json 으로 셈하기(2026-12-24 개발 작업) ──
+// 주 수를 되짚는 셈은 symdiv.js 의 tdvCalc 를 그대로 쓴다(calc 로 받음). 해는 미국 지급일(모르면 배당락일)로 나눈다 — "해마다 나눠 보기"(tdvYears)와 같다.
+// 칸이 "세전" 원화라 미국 세금을 떼기 전 값이다. 배당락이 아직 안 온 것도 회사가 발표했으면 지금 주 수로 넣는다. 발표하지 않은 배당은 추정하지 않는다.
+// fxOf(날짜) → {f 환율, est 지급 전이거나 저장된 환율이 없어 최근 환율로 셈했는지} 또는 null. today = 미국 날짜, wait = tdvCalc 의 TDV_WAIT, edge = TDV_EDGE("12-25")
+// → {items [{sym, ex, pay, ps, q, usd, won 또는 null, est, ahead 아직 지급 전}](지급일순), sum 원(정수) 또는 null, noFx, est, ahead {n, won}, edge [그해 끝 지급이라 한국 입금이 다음 해일 수 있는 것], prev [지난해 끝 지급이라 올해 들어왔을 수 있는 것], later [지급일을 몰라 넣지 않은 것], none, unk, lost [자료가 잘려 빠졌을 수 있는 종목], src}
+function l2TaxDiv(buys, sells, div, splitsOf, fxOf, year, today, calc, wait, edge) {
+  const y = String(year), end = y + "-12-31", V = calc(buys, sells, [...new Set(buys.map(x => x.sym))].sort(), div, splitsOf, () => null, end, 0), items = [], prev = [], later = [];
+  V.list.forEach(o => {
+    o.items.concat(o.wait).forEach(x => {
+      const d = x.pay || x.ex, z = { sym: o.sym, ex: x.ex, pay: x.pay, ps: x.ps, q: x.q, usd: x.usd };
+      if (d.slice(0, 4) === String(year - 1) && x.pay && x.pay.slice(5) >= edge) prev.push(z);
+      if (d.slice(0, 4) !== y) return; if (!x.pay && o.wait.includes(x)) { later.push(z); return; }
+      const F = fxOf(d); z.ahead = x.pay ? x.pay > today : (Date.parse(today) - Date.parse(x.ex)) / 86400000 < wait; z.won = F ? x.usd * F.f : null; z.est = !!(F && F.est); items.push(z);
+    });
+  });
+  items.sort((a, b) => ((a.pay || a.ex) < (b.pay || b.ex) ? -1 : (a.pay || a.ex) > (b.pay || b.ex) ? 1 : a.sym < b.sym ? -1 : 1));
+  const ok = items.filter(x => x.won != null), add = L => L.reduce((t, x) => t + x.won, 0), A = ok.filter(x => x.ahead);
+  return { items, sum: ok.length ? Math.round(add(ok)) : null, noFx: items.length - ok.length, est: ok.filter(x => x.est).length, ahead: { n: A.length, won: Math.round(add(A)) }, edge: ok.filter(x => x.pay && x.pay.slice(5) >= edge), prev, later, none: V.none, unk: V.unk, lost: V.list.filter(o => o.lost && o.lost.slice(0, 4) >= y).map(o => o.sym), src: V.src };
+}
+// ── ⑰ "배당 자산 평가액 · 매입액"을 관심종목 탭 "내 보유 한눈에"에서 가져오기(2026-12-24 개발 작업) ──
+// 넣는 종목: 지금 보유 가운데 최근 365일 안에 배당락이 있었거나 다음 배당이 발표된 종목(data/dividends.json). 배당이 없는 종목까지 넣으면 배당률이 낮아 보여서 뺀다.
+// hold = holdsum.js hsmCalc 의 rows(달러), recs = buylog.js bylCalc 결과, same = bylSame. 평가액 = 달러 평가 금액 × 지금 환율(fxNow).
+// 매입액 = 평균 단가 × 주 수 × 살 때 환율. 살 때 환율은 ① 산 기록(보유 값과 같고 환율을 다 알 때) ② "지금 모두 판다면 세금은" 카드에 적은 살 때 환율(fxTyped) ③ 둘 다 없으면 지금 환율(how "now" — 화면에 반드시 알린다)
+// → {items [{sym, value, cost, fx, how "rec" | "typed" | "now"}](평가액 큰 순), balance 원 · cost 원(정수) 또는 null, none 배당이 없어 뺀 것, unk 배당 자료를 확인하지 못해 뺀 것}
+function l2TaxAsset(hold, div, recs, fxNow, fxTyped, today, same) {
+  const from = new Date(Date.parse(today) - 365 * 86400000).toISOString().slice(0, 10), S = div.symbols, zero = Array.isArray(div.checked_none) ? div.checked_none : [], items = [], none = [], unk = [];
+  hold.forEach(h => {
+    const d = Object.prototype.hasOwnProperty.call(S, h.sym) ? S[h.sym] : null; if (!d || !Array.isArray(d.history)) { (zero.includes(h.sym) ? none : unk).push(h.sym); return; }
+    if (!d.history.some(x => x && x.amount > 0 && typeof x.ex === "string" && x.ex >= from)) { none.push(h.sym); return; }
+    const r = recs.find(x => x.sym === h.sym), rec = !!r && !r.over && r.fx > 0 && same(h, r), how = rec ? "rec" : fxTyped > 0 ? "typed" : "now", fx = rec ? r.fx : how === "typed" ? fxTyped : fxNow;
+    items.push({ sym: h.sym, value: h.value * fxNow, cost: h.cost * fx, fx, how });
+  });
+  items.sort((a, b) => b.value - a.value || (a.sym < b.sym ? -1 : 1)); const add = k => (items.length ? Math.round(items.reduce((t, x) => t + x[k], 0)) : null);
+  return { items, balance: add("value"), cost: add("cost"), none, unk };
+}
 // 커넥터 실패 안내(2026-12-19 13:51 개발 작업): 칸마다 기록한 커넥터 오류를 같은 안내끼리 묶어 한 줄씩 만든다.
 // cerr = { 칸 이름: {server, code, message} }, names = { 칸 이름: 화면 이름 }(이 순서대로), why = ui.js 의 connWhy(없으면 짧은 예전 문구).
 // 2026-12-19 18:11 개발 작업: x.relay(ui.js connRelay 가 돌려준 {why, raw, status?, msg?})가 있으면 relayWhy(= connRelayWhy)로 "받은 값을 읽지 못함·응답 코드 N·서버가 거절함" 한 줄을 만든다. x.what = 무엇을 받으려 했는지.
@@ -223,7 +286,7 @@ function l2FxParse(payload) {
   if (o && typeof o === "object" && (o.status === "error" || o.code >= 400)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(o.message || "") } };
   return { err: { ok: false, why: !t.trim() ? "shape" : o ? "shape" : "json", raw } };
 }
-if (typeof module !== "undefined") module.exports = { l2ConnLines, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2CleanMsg, l2AvEarnParse, l2FxParse };
+if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
 
 // ───────────────────────── 화면 ─────────────────────────
 (function () {
@@ -397,6 +460,7 @@ if (typeof module !== "undefined") module.exports = { l2ConnLines, l2Ncdf, l2Bs,
       const b = el("button", "wbtn", sym + " 진입 기록"); b.type = "button"; b.dataset.l2 = "add"; c.appendChild(b);
       c.appendChild(el("p", "foot", "기록하면 지금의 규칙서 점검 결과가 함께 저장됩니다" + (fails.length ? " — 지금 미달: " + fails.join(", ") + " (기록은 되지만 '게이트 건너뜀'으로 표시)" : " — 지금 미달 없음") + ". 진입 시간대(미국 동부 기준)와 그날 환율도 자동으로 붙습니다. 실제 주문은 넣지 않습니다. 저장 위치: " + (M.where === "db" ? "내 계정(다른 기기에서도 보임)" : M.where === "local" ? "이 기기" : "확인 중")));
       const open = (M.trades || []).filter(t => !(t.exit > 0)), done = (M.trades || []).filter(t => t.exit > 0);
+      if (open.length || done.length) c.dataset.lead = [open.length ? "보유 중 " + open.length + "건" : "", done.length ? "청산 " + done.length + "건" : ""].filter(Boolean).join(" · ");   // 접힌 카드의 요약 맨 앞
       if (open.length) { c.appendChild(el("p", "lsub", "보유 중 " + open.length + "건")); open.forEach(t => { const now = t.sym === sym ? px : M.px[t.sym], R = now > 0 && t.entry > t.stop ? (now - t.entry) / (t.entry - t.stop) : null, wk = Math.floor((Date.now() - t.opened) / (7 * 86400000)), fx = l2Fx(t.entry, now, t.fx, M.fx && M.fx[0] ? M.fx[0].c : null);
           row(c, t.sym + " · " + new Date(t.opened + 9 * 3600000).toISOString().slice(5, 10).replace("-", "/") + " 진입 " + f2(t.entry), now > 0 ? pc((now / t.entry - 1) * 100) + (R != null ? " (" + (R >= 0 ? "+" : "") + R.toFixed(1) + "R)" : "") : "시세 없음", "손절 " + f2(t.stop) + (t.target > 0 ? " · 목표 " + f2(t.target) : "") + " · " + t.qty + "주 · " + wk + "주째 · " + t.session + " · " + t.emotion + (t.skipped ? " · 게이트 건너뜀" : "") + (now > 0 && now <= t.stop ? " · 손절선 아래 — 문서: 예외 없이 나온다" : "") + (fx ? " · 원화 기준 " + pc(fx.krw) + " (주가 " + pc(fx.stock) + ", 환율 " + pc(fx.fx) + ")" : ""), now > 0 && now <= t.stop ? "warn" : "");
           const ff = el("div", "lform"); inp(ff, "cl" + t.id, "exit", "청산가", now > 0 ? f2(now).replace(/,/g, "") : ""); sel(ff, "cl" + t.id, "reason", "청산 사유", ["① 목표 도달", "② 손절", "③ 추세 이탈(매도 신호)", "④ 시간 손절"], "① 목표 도달"); sel(ff, "cl" + t.id, "kept", "손절선에 닿았을 때", [["na", "닿지 않았음"], ["y", "닿았고 지켰음"], ["n", "닿았지만 안 지켰음"]], "na"); c.appendChild(ff);
@@ -418,8 +482,8 @@ if (typeof module !== "undefined") module.exports = { l2ConnLines, l2Ncdf, l2Bs,
       const out = el("div", "lout"); out.id = "l2SellOut"; c.appendChild(out); paintSell(); }
     // ⑰ 절세 계좌
     c = card("⑰ 세후로 보기 — 계좌와 문턱(한국)", "문서 제10장: 설계 기준은 세전이 아니라 세후. 세율·한도는 문서에 적힌 값(설정 파일)이며 개정될 수 있다. 세무 자문이 아니다.");
-    { const T = Object.assign({ dividend: "", otherFin: "", balance: "", cost: "", gain: "", isaPaid: "", pensionPaid: "" }, read("l2-tax", {})), f = el("div", "lform"); [["dividend", "올해 받을 배당(원)"], ["otherFin", "그 밖의 이자·배당(원)"], ["balance", "배당 자산 평가액(원)"], ["cost", "배당 자산 매입액(원)"], ["gain", "올해 해외주식 실현 차익(원)"], ["isaPaid", "올해 ISA 납입(원)"], ["pensionPaid", "올해 연금저축·IRP 납입(원)"]].forEach(([k, n]) => inp(f, "tax", k, n, T[k])); c.appendChild(f);
-      const out = el("div", "lout"); out.id = "l2TaxOut"; c.appendChild(out); paintTax(); }
+    { const T = Object.assign({ dividend: "", otherFin: "", balance: "", cost: "", gain: "", isaPaid: "", pensionPaid: "" }, read("l2-tax", {})), f = el("div", "lform"), yr = el("div", "l2yr"); yr.id = "l2TaxYr"; c.appendChild(yr); [["dividend", "올해 받을 배당(원)"], ["otherFin", "그 밖의 이자·배당(원)"], ["balance", "배당 자산 평가액(원)"], ["cost", "배당 자산 매입액(원)"], ["gain", "올해 해외주식 실현 차익(원)"], ["isaPaid", "올해 ISA 납입(원)"], ["pensionPaid", "올해 연금저축·IRP 납입(원)"]].forEach(([k, n]) => inp(f, "tax", k, n, T[k])); c.appendChild(f); const dv = el("div", "l2yr l2ys"); dv.id = "l2TaxDiv"; c.appendChild(dv); M.dvBad = false; const as = el("div", "l2yr l2ys"); as.id = "l2TaxAsset"; c.appendChild(as); const sold = el("div", "l2yr l2ys"); sold.id = "l2TaxSold"; c.appendChild(sold); M.sfxBad = false; const same = el("div", "l2yr l2ys"); same.id = "l2TaxSame"; same.hidden = true; c.appendChild(same);
+      const out = el("div", "lout"); out.id = "l2TaxOut"; c.appendChild(out); const old = el("div", "l2yr"); old.id = "l2TaxOld"; c.appendChild(old); paintTax(); }
     // 남은 것
     c = card("자료가 없어 넣지 못한 것", null);
     ["예상 EPS·매출(컨센서스) 기반 Forward PER·PEG — 쓸 수 있는 무료 자료가 없어 지난 실적 기준 값으로 대신했습니다.", "옵션 체결 전체 기록이 필요한 등급 B·C, 단일 대형 체결 여부, 롤 묶기(제14장) — 무료 자료는 계약별 하루 합계와 마지막 체결만 줍니다.", "섹터별 PMI·하이일드 OAS 원자료(제4장) — 제조업·서비스업 PMI 와 HYG÷IEF 로 대신했습니다.", "휴대폰 알림(무효 조건 도달·실적 7일 전) — 이 화면은 열려 있을 때만 계산합니다. 대신 규칙서 점검표와 보유 종목 줄에 경고로 표시합니다."].forEach(t => c.appendChild(el("p", "foot", t)));
@@ -432,19 +496,137 @@ if (typeof module !== "undefined") module.exports = { l2ConnLines, l2Ncdf, l2Bs,
     if (X.fold) setTimeout(X.fold, 0);
   };
   const box = () => document.getElementById("lensBody");
-  { const st = document.createElement("style"); st.textContent = ".lform select{width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg,#0b1220);color:inherit;font:inherit}.lform input[type=text]{width:100%}.lbtns{display:flex;gap:8px;flex-wrap:wrap}.lbtns .wbtn{min-height:44px}"; document.head.appendChild(st); }
+  { const st = document.createElement("style"); st.textContent = ".lform select{width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg,#0b1220);color:inherit;font:inherit}.lform input[type=text]{width:100%}.lbtns{display:flex;gap:8px;flex-wrap:wrap}.lbtns .wbtn{min-height:44px}.l2yr{font-size:13px;color:var(--soft)}.l2yr p{margin:0}.l2yr.on{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--ma5);border-radius:10px}.l2yr.on b{color:var(--ma5);font-size:15px}.l2yr summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--ink)}.l2yr summary::before{content:\"▸\";margin-right:6px}.l2yr details[open] summary::before{content:\"▾\"}.l2yr .lrow{margin-bottom:8px}.l2ys{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px}.l2ys[hidden]{display:none}.l2ys b{font-size:15px;font-weight:600;color:var(--ink)}.l2ys b.up{color:var(--up)}.l2ys b.down{color:var(--down)}.l2ys .wbtn{min-height:44px;white-space:normal;text-align:left}"; document.head.appendChild(st); }
   function line(out, k, val, note, tone) { const X = window.LENS, e = X.el("div", "lrow"); e.appendChild(X.el("span", "lk", k)); e.appendChild(X.el("b", "num" + (tone ? " " + tone : ""), val)); if (note) e.appendChild(X.el("i", "", note)); out.appendChild(e); }
   function vals(group) { const v = {}; box().querySelectorAll("[data-" + group + "]").forEach(i => { v[i.dataset[group]] = i.value; }); return v; }
-  function paintSell() { const X = window.LENS, out = document.getElementById("l2SellOut"); if (!out) return; const v = vals("sell"); write("l2-sell", v); out.textContent = ""; const L = X.L, px = L.daily[L.daily.length - 1].c, S = read("lens-size", {}), iv = +v.iv > 0 ? +v.iv / 100 : L.opt && !L.opt.err && L.opt.call.iv ? L.opt.call.iv : null;
+  function paintSell() { sellRows(); if (window.LENS.sumOf) window.LENS.sumOf(document.getElementById("l2SellOut")); }   // 접힌 카드의 요약 줄도 같이 고친다
+  function sellRows() { const X = window.LENS, out = document.getElementById("l2SellOut"); if (!out) return; const v = vals("sell"); write("l2-sell", v); out.textContent = ""; const L = X.L, px = L.daily[L.daily.length - 1].c, S = read("lens-size", {}), iv = +v.iv > 0 ? +v.iv / 100 : L.opt && !L.opt.err && L.opt.call.iv ? L.opt.call.iv : null;
     const r = iv ? l2SellStress({ kind: v.kind, px, short: v.short, long: v.long, credit: v.credit, contracts: v.contracts, dte: v.dte, iv, equity: S.equity }) : null; if (!r) { out.appendChild(X.el("p", "foot", "매도 행사가와 받는 프리미엄을 넣으면 계산합니다(스프레드는 매수 행사가도)." + (iv ? "" : " IV 값이 없어 IV 칸도 채워야 합니다."))); return; }
     line(out, "최대 손실", r.infinite ? "무한" : "$" + X.f2(r.maxLoss), r.infinite ? "네이키드 콜 — 문서: 개인 투자자에게 권하지 않는다" : v.kind === "cc" ? "주가가 0 이 될 때(주식 100주 × 계약 수 보유 가정)" : v.kind === "csp" || v.kind === "np" ? "주가가 0 이 될 때" + (r.cash ? " · 배정 대금 $" + X.f2(r.cash) + " 을 실제로 들고 있어야 함" : "") : "두 행사가 차이 − 받은 프리미엄", "down");
     line(out, "받는 프리미엄", "$" + X.f2(r.credit), "이 금액이 최대 이익"); r.scenarios.forEach(s => line(out, "주가 " + (s.move > 0 ? "+" : "") + s.move + "% · IV " + s.ivx + "배", (s.pnl >= 0 ? "+$" : "−$") + X.f2(Math.abs(s.pnl)), "하루 뒤 이론 손익(지금 IV " + (iv * 100).toFixed(0) + "%)", s.pnl < 0 ? "down" : ""));
     line(out, "스트레스 판정", r.breach == null ? "순자산 필요" : r.breach ? "초과 — 계약 수를 줄일 것" : "한도 안", r.breach == null ? "⑤ 칸에 계좌 순자산을 넣으면 최악 손실을 순자산의 50%와 견줍니다" : "최악 손실 $" + X.f2(-r.worst) + " vs 순자산의 50% $" + X.f2(+S.equity * 0.5) + " · 증권사 증거금 규정은 반영하지 않음", r.breach ? "warn" : ""); }
-  function paintTax() { const X = window.LENS, out = document.getElementById("l2TaxOut"); if (!out) return; const v = vals("tax"); write("l2-tax", v); out.textContent = ""; if (!M.tax) { out.appendChild(X.el("p", "foot", "세율 설정 파일을 불러오는 중입니다.")); return; } const r = l2Tax(M.tax, v), won = n => Math.round(n).toLocaleString("ko-KR") + "원";
-    if (!(+v.dividend > 0) && !(+v.gain > 0) && !(+v.isaPaid > 0) && !(+v.pensionPaid > 0)) { out.appendChild(X.el("p", "foot", "숫자를 넣으면 세후 금액과 문턱까지 남은 거리를 계산합니다. 입력값은 이 기기에만 저장됩니다.")); return; }
+  // "올해" 칸이 몇 년 값인지 알리고(지난해 값이면 고르는 단추 둘), 옮겨 둔 지난해 값을 아래에 보인다
+  function paintTaxYear(W) { const X = window.LENS, h = document.getElementById("l2TaxYr"), old = document.getElementById("l2TaxOld"), ny = l2KrYear(Date.now()), won = n => Math.round(n).toLocaleString("ko-KR") + "원"; if (!h || !old) return;
+    box().querySelectorAll("[data-tax]").forEach(i => { const t = i.parentNode.firstChild; if (!L2_TAX_Y.includes(i.dataset.tax) || !t || t.nodeType !== 3) return; const n = i.dataset.name || (i.dataset.name = t.nodeValue), s = W.stale ? n.replace("올해", W.year + "년") : n; if (t.nodeValue !== s) t.nodeValue = s; });
+    const P = read(L2_TAX_PREV, {}) || {}, key = JSON.stringify([W, ny, P, !!M.tax]); if (h.dataset.key === key) return; h.dataset.key = key; h.textContent = ""; h.className = "l2yr" + (W.stale ? " on" : "");
+    if (W.stale) { h.appendChild(X.el("b", "", W.year + "년에 적은 값입니다")); h.appendChild(X.el("p", "", "지금은 " + ny + "년입니다. 아래 계산은 " + W.year + "년 값으로 본 것이며, 공제와 한도는 해마다 새로 셉니다.")); const d = X.el("div", "lbtns"); [["roll", ny + "년 값 새로 적기"], ["keep", "이 값을 " + ny + "년 값으로 쓰기"]].forEach(([k, n]) => { const b = X.el("button", "wbtn", n); b.type = "button"; b.dataset.l2yr = k; d.appendChild(b); }); h.appendChild(d); h.appendChild(X.el("p", "", "새로 적기를 누르면 " + W.year + "년 값은 지우지 않고 이 카드 맨 아래로 옮깁니다. 평가액과 매입액은 그대로 둡니다.")); }
+    else h.appendChild(X.el("p", "", "올해 칸은 " + ny + "년 값으로 저장합니다. 해가 바뀌면 여기에서 알려 줍니다."));
+    old.textContent = "";
+    Object.keys(P).filter(y => /^\d{4}$/.test(y) && P[y] && typeof P[y] === "object").sort().reverse().forEach(y => { const p = P[y], D = X.el("details"), nm = { dividend: "받은 배당", otherFin: "그 밖의 이자·배당", gain: "해외주식 실현 차익", isaPaid: "ISA 납입", pensionPaid: "연금저축·IRP 납입" }; D.open = M.taxOld === y; D.addEventListener("toggle", () => { if (D.isConnected) M.taxOld = D.open ? y : ""; }); D.appendChild(X.el("summary", "", y + "년에 적은 값 보기"));
+      L2_TAX_Y.forEach(k => { if (p[k] != null && String(p[k]).trim() !== "" && isFinite(+p[k])) line(D, nm[k], won(+p[k]), ""); }); if (+p.gain > 0 && M.tax) line(D, "해외주식 양도세", won(l2Tax(M.tax, p).gainTax), "(차익 − 250만원 공제) × 22% · 지금 설정 파일의 세율로 셈한 값 · 세무 자문이 아닙니다"); old.appendChild(D); }); }
+  // 배당 자료와 환율을 한 번만 읽는다(배당 칸 · 배당 자산 칸이 함께 쓴다). 다 읽거나 실패하면 다시 그린다
+  function taxLoad() { if (M.dvf && M.dfx || M.dvBad || M.dvAsk) return; M.dvAsk = true; Promise.all([fetch("data/dividends.json", { cache: "no-store" }).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }), window.krwFxFile()]).then(([j, f]) => { if (!j || !j.symbols || typeof j.symbols !== "object") throw new Error("모양"); M.dvf = j; M.dfx = f; }).catch(() => { M.dvBad = true; }).then(() => { M.dvAsk = false; paintTax(); }); }
+  // "산 기록"으로 셈한 올해 배당(세전)을 보이고, 누를 때만 칸에 넣는다. 지난해 값이 남아 있는 동안에는 숨긴다
+  function paintTaxDiv(W) { const X = window.LENS, h = document.getElementById("l2TaxDiv"), i = box().querySelector('[data-tax="dividend"]'); if (!h || !i) return;
+    if (W.stale || typeof bylClean !== "function" || typeof slgClean !== "function" || typeof tdvCalc !== "function" || typeof hdvdDay !== "function" || typeof HDVD_TAX !== "number" || typeof dspFx !== "function" || typeof window.krwFxFile !== "function") { h.hidden = true; h.dataset.key = ""; return; } h.hidden = false;
+    const buys = bylClean(read(BYL_KEY, [])), sells = slgClean(read(SLG_KEY, [])), today = hdvdDay(Date.now()), won = n => Math.round(n).toLocaleString("ko-KR") + "원", day = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
+    if (buys.length) taxLoad();
+    const ready = M.dvf && M.dfx, fx = ready ? window.krwFxRows(M.dfx) : [], last = fx.length ? fx[fx.length - 1] : null, splitsOf = s => { const m = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return m && m.splits; };
+    const fxOf = d => { const f = d <= today ? dspFx(fx, d) : null; return f ? { f, est: false } : last && d > last[0] ? { f: last[1], est: true } : null; };
+    const R = buys.length && ready ? l2TaxDiv(buys, sells, M.dvf, splitsOf, fxOf, W.year, today, tdvCalc, TDV_WAIT, TDV_EDGE) : null; M.divRes = R; const cur = i.value.trim() === "" ? null : +i.value, same = !!R && R.sum != null && cur != null && Math.abs(cur - R.sum) < 1, back = same && M.divBack && M.divBack.sum === R.sum ? M.divBack.v : null;
+    let typed = []; try { const H = typeof window.hsmGet === "function" ? window.hsmGet() : null; if (H) typed = H.rows.map(x => x.sym).concat(H.miss || []).filter(s => !buys.some(b => b.sym === s)); } catch (e) { /* 이름을 못 적을 뿐 */ }
+    const key = JSON.stringify([W.year, today, buys.length, M.dvBad, R, last, cur, back, typed]); if (h.dataset.key === key) return; h.dataset.key = key; h.textContent = "";
+    const p = t => { const e = X.el("p", "", t); h.appendChild(e); return e; }, btn = (k, t, on) => { const b = X.el("button", "wbtn" + (on ? " on" : ""), t); b.type = "button"; b.dataset.l2yd = k; h.appendChild(b); }, go = t => { if (typeof window.qfGo === "function") btn("go", t); }, names = L => L.map(x => x.sym + "(" + (x.pay ? day(x.pay) + " 지급" : day(x.ex) + " 배당락") + ")").join(", ");
+    const tail = () => { if (R.later.length) p("지급일을 몰라 넣지 않은 배당: " + names(R.later) + "."); if (R.unk.length) p("배당 자료를 확인하지 못해 넣지 않은 종목: " + R.unk.join(", ") + "."); if (typed.length) p("산 기록이 없어 셈하지 않은 종목: " + typed.join(", ") + "."); if (R.prev.length) p(names(R.prev) + "는 " + (W.year - 1) + "년 배당으로 보고 뺐습니다. 한국 계좌에 " + W.year + "년에 들어왔다면 더해 주세요."); };
+    if (!buys.length) { p("관심종목 탭의 \"산 기록\"에 산 것을 적어 두면 올해 배당을 셈해 여기에 바로 넣을 수 있습니다."); go("산 기록 적으러 가기"); return; }
+    if (!R) { p(M.dvBad ? "배당이나 환율 자료를 읽지 못했습니다. 화면을 다시 열어 주세요." : "올해 배당을 셈할 자료를 불러오는 중입니다."); return; }
+    if (!R.items.length) { p("\"산 기록\"으로 보면 " + W.year + "년에 지급됐거나 지급이 발표된 배당이 없습니다."); tail(); return; }
+    if (R.sum == null) { p("\"산 기록\"의 " + W.year + "년 배당 " + R.items.length + "번은 환율이 없어 원화로 셈하지 못했습니다."); tail(); return; }
+    const a = p("\"산 기록\"으로 셈한 " + W.year + "년 배당 " + (R.items.length - R.noFx) + "번은 세전 "); a.appendChild(X.el("b", "", won(R.sum))); a.appendChild(document.createTextNode("입니다. 미국 세금 15%를 떼면 " + won(R.sum * (1 - HDVD_TAX)) + "입니다."));
+    if (R.ahead.n) p("이 가운데 " + R.ahead.n + "번, " + won(R.ahead.won) + "은 아직 지급 전입니다." + (R.items.some(x => x.ahead && x.ex >= today) ? " 배당락일까지 지금 주 수를 그대로 갖고 있다고 봤습니다." : ""));
+    if (R.est) p(R.est + "번은 지급일 환율이 아직 없어 " + day(last[0]) + " 환율 " + last[1].toLocaleString("ko-KR") + "원으로 셈했습니다."); if (R.noFx) p(R.noFx + "번은 그날 환율이 없어 뺐습니다.");
+    if (R.edge.length) p(names(R.edge) + "는 한국 계좌에 " + (W.year + 1) + "년에 들어올 수 있습니다. 그렇다면 빼고 적어 주세요.");
+    if (R.lost.length) p("옛 배당 자료가 잘려 빠진 것이 있을 수 있는 종목: " + R.lost.join(", ") + "."); tail();
+    if (same) { p("위 \"올해 받을 배당\" 칸에 이 값이 들어 있습니다."); if (back != null) btn("back", back === "" ? "넣기 전으로 되돌리기" : "전에 적은 " + won(+back) + "으로 되돌리기"); }
+    else { if (cur != null) p("위 칸에는 " + won(cur) + "이 적혀 있습니다."); btn("fill", cur == null ? "배당 칸에 넣기" : "이 값으로 바꾸기", true); h.lastChild.dataset.sum = String(R.sum); }
+    const D = X.el("details"); D.style.alignSelf = "stretch"; D.open = !!M.divOpen; D.addEventListener("toggle", () => { if (D.isConnected) M.divOpen = D.open; }); D.appendChild(X.el("summary", "", "배당 하나씩 보기")); h.appendChild(D);
+    R.items.forEach(x => line(D, x.sym + " · " + (x.pay ? day(x.pay) + (x.ahead ? " 지급 예정" : " 지급") : day(x.ex) + " 배당락"), x.won == null ? "환율 없음" : won(x.won), x.q.toLocaleString("en-US", { maximumFractionDigits: 4 }) + "주 × 주당 $" + x.ps + " = $" + X.f2(x.usd) + (x.pay ? "" : " · 지급일 미확인")));
+    p("실제 입금 기록이 아니라 산 기록과 주당 배당금으로 셈한 값입니다. 회사가 아직 발표하지 않은 배당은 넣지 않았습니다. 아래 \"세후 배당\"은 15.4%로 셈하므로 미국 배당의 15%와 조금 다릅니다. 배당 출처: " + R.src.join(" / ") + " 한국시간 받음."); }
+  document.addEventListener("click", e => { const b = e.target && e.target.closest ? e.target.closest("[data-l2yd]") : null; if (!b) return; const k = b.dataset.l2yd, i = box().querySelector('[data-tax="dividend"]');
+    if (k === "go") { if (typeof window.qfGo === "function") window.qfGo("watch:산 기록 · 평균 단가"); return; } if (!i) return;
+    if (k === "fill") { M.divBack = { v: i.value.trim(), sum: +b.dataset.sum }; i.value = b.dataset.sum; } else if (k === "back" && M.divBack) { i.value = M.divBack.v; M.divBack = null; } else return;
+    paintTax(); const n = document.querySelector("#l2TaxDiv button"); if (n) n.focus({ preventScroll: true }); });
+  // 지금 보유 가운데 배당이 있는 종목의 평가액 · 매입액(원화)을 보이고, 누를 때만 두 칸에 함께 넣는다. 지난해 값이 남아 있는 동안에는 숨긴다
+  function paintTaxAsset(W) { const X = window.LENS, h = document.getElementById("l2TaxAsset"), iB = box().querySelector('[data-tax="balance"]'), iC = box().querySelector('[data-tax="cost"]'); if (!h || !iB || !iC) return;
+    if (W.stale || typeof window.hsmGet !== "function" || typeof hdvdDay !== "function" || typeof bylClean !== "function" || typeof bylCalc !== "function" || typeof bylSame !== "function" || typeof bylHow !== "function" || typeof slgClean !== "function" || typeof dspFx !== "function" || typeof window.krwFxFile !== "function") { h.hidden = true; h.dataset.key = ""; return; } h.hidden = false;
+    let H = null; try { H = window.hsmGet(); } catch (e) { /* 아래에서 기다린다고 적는다 */ } const today = hdvdDay(Date.now()), won = n => Math.round(n).toLocaleString("ko-KR") + "원", day = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10)), has = !!H && H.rows.length > 0; if (has) taxLoad();
+    const ready = has && M.dvf && M.dfx, fx = ready ? window.krwFxRows(M.dfx) : [], last = fx.length ? fx[fx.length - 1] : null; let typed = null; try { const t = typeof window.htxGet === "function" ? window.htxGet().buy : null; if (t > 0) typed = t; } catch (e) { /* 적은 환율 없이 셈한다 */ }
+    const splitsOf = s => { const m = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return m && m.splits; };
+    const R = ready && last && last[1] > 0 ? l2TaxAsset(H.rows, M.dvf, bylCalc(bylClean(read(BYL_KEY, [])), slgClean(read(SLG_KEY, [])), splitsOf, d => dspFx(fx, d), bylHow()), last[1], typed, today, bylSame) : null;
+    const num = i => (i.value.trim() === "" ? null : +i.value), cb = num(iB), cc = num(iC), near = (a, b) => a != null && b != null && Math.abs(a - b) < 1, same = !!R && near(cb, R.balance) && near(cc, R.cost), back = same && M.assetBack && M.assetBack.sum === R.balance + "|" + R.cost ? M.assetBack : null;
+    const D = M.divRes, gone = R && D ? D.items.filter(x => x.won != null && !R.items.some(y => y.sym === x.sym)) : [], fresh = R && D ? R.items.filter(y => !D.items.some(x => x.sym === y.sym)).map(y => y.sym) : [];
+    const key = JSON.stringify([!!H, has, H && H.miss, M.dvBad, !!ready, R, last, cb, cc, back, gone.map(x => [x.sym, x.won]), fresh]); if (h.dataset.key === key) return; h.dataset.key = key; h.textContent = "";
+    const p = t => { const e = X.el("p", "", t); h.appendChild(e); return e; }, btn = (k, t, on) => { const b = X.el("button", "wbtn" + (on ? " on" : ""), t); b.type = "button"; b.dataset.l2ya = k; h.appendChild(b); }, go = t => { if (typeof window.qfGo === "function") btn("go", t); }, uniq = L => [...new Set(L)].join(", ");
+    if (!H) { p("내 보유를 불러오는 중입니다."); return; }
+    if (!has) { p(H.miss.length ? "가격을 몰라 평가액을 셈하지 못했습니다: " + H.miss.join(", ") + "." : "관심종목 탭의 \"내 보유 한눈에\"에 평균 단가와 주식 수를 적어 두면 배당 자산 평가액과 매입액을 여기에 바로 넣을 수 있습니다."); go(H.miss.length ? "내 보유 보러 가기" : "내 보유 적으러 가기"); return; }
+    if (!R) { p(M.dvBad || ready ? "배당이나 환율 자료를 읽지 못했습니다. 화면을 다시 열어 주세요." : "배당 자산을 셈할 자료를 불러오는 중입니다."); return; }
+    const tail = () => { if (R.none.length) p("최근 1년 배당이 없어 뺀 종목: " + R.none.join(", ") + "."); if (R.unk.length) p("배당 자료를 확인하지 못해 뺀 종목: " + R.unk.join(", ") + "."); if (H.miss.length) p("가격을 몰라 뺀 종목: " + H.miss.join(", ") + "."); };
+    if (!R.items.length) { p("\"내 보유 한눈에\"에 최근 1년 배당이 있었던 종목이 없습니다."); tail(); return; }
+    const a = p("\"내 보유 한눈에\"에서 배당이 있는 " + R.items.length + "종목은 평가액 "); a.appendChild(X.el("b", "", won(R.balance))); a.appendChild(document.createTextNode(", 매입액 ")); a.appendChild(X.el("b", "", won(R.cost))); a.appendChild(document.createTextNode("입니다."));
+    const by = k => R.items.filter(x => x.how === k).map(x => x.sym), now = by("now"), ty = by("typed");
+    if (ty.length) p("매입액에 \"지금 모두 판다면 세금은\" 카드에 적은 살 때 환율 " + typed.toLocaleString("ko-KR") + "원을 쓴 종목: " + ty.join(", ") + "."); if (now.length) p("살 때 환율을 몰라 매입액도 지금 환율로 셈한 종목: " + now.join(", ") + ". 실제로 낸 원화와 다를 수 있습니다.");
+    tail();
+    if (gone.length) p("올해 배당에는 이 자산에 없는 " + uniq(gone.map(x => x.sym)) + "의 배당 " + won(gone.reduce((t, x) => t + x.won, 0)) + "이 들어 있어, 아래 배당률이 높게 나올 수 있습니다."); if (fresh.length) p("\"산 기록\"으로 셈한 올해 배당에 없는 종목: " + fresh.join(", ") + ". 아래 배당률이 낮게 나올 수 있습니다.");
+    if (same) { p("위 평가액과 매입액 칸에 이 값이 들어 있습니다."); if (back) btn("back", back.b === "" && back.c === "" ? "넣기 전으로 되돌리기" : "전에 적은 값으로 되돌리기"); }
+    else { if (cb != null || cc != null) p("위 칸에는 평가액 " + (cb == null ? "빈칸" : won(cb)) + ", 매입액 " + (cc == null ? "빈칸" : won(cc)) + "이 적혀 있습니다. 가격이나 환율이 바뀌어도 달라집니다."); btn("fill", cb == null && cc == null ? "평가액 · 매입액 칸에 넣기" : "이 값으로 바꾸기", true); h.lastChild.dataset.b = String(R.balance); h.lastChild.dataset.c = String(R.cost); }
+    const T = X.el("details"); T.style.alignSelf = "stretch"; T.open = !!M.assetOpen; T.addEventListener("toggle", () => { if (T.isConnected) M.assetOpen = T.open; }); T.appendChild(X.el("summary", "", "종목 하나씩 보기")); h.appendChild(T);
+    R.items.forEach(x => { const r = H.rows.find(y => y.sym === x.sym); line(T, x.sym + " · " + r.qty.toLocaleString("en-US", { maximumFractionDigits: 4 }) + "주", won(x.value), "$" + X.f2(r.px) + " × " + last[1].toLocaleString("ko-KR") + "원 · 매입액 " + won(x.cost) + " = 평균 단가 $" + X.f2(r.avg) + " × " + (Math.round(x.fx * 100) / 100).toLocaleString("ko-KR") + "원" + (x.how === "now" ? "(지금 환율)" : "")); });
+    p("평가액은 \"내 보유 한눈에\"와 같은 가격(받은 지금 가격, 없으면 가장 최근 종가)에 " + day(last[0]) + " 환율 " + last[1].toLocaleString("ko-KR") + "원을 곱한 값입니다. 수수료는 넣지 않았습니다. 지금 주 수로 셈하므로 올해 사고판 것이 있으면 아래 배당률은 어림입니다."); }
+  document.addEventListener("click", e => { const b = e.target && e.target.closest ? e.target.closest("[data-l2ya]") : null; if (!b) return; const k = b.dataset.l2ya, iB = box().querySelector('[data-tax="balance"]'), iC = box().querySelector('[data-tax="cost"]');
+    if (k === "go") { if (typeof window.qfGo === "function") window.qfGo("watch:내 보유 한눈에"); return; } if (!iB || !iC) return;
+    if (k === "fill") { M.assetBack = { b: iB.value.trim(), c: iC.value.trim(), sum: b.dataset.b + "|" + b.dataset.c }; iB.value = b.dataset.b; iC.value = b.dataset.c; } else if (k === "back" && M.assetBack) { iB.value = M.assetBack.b; iC.value = M.assetBack.c; M.assetBack = null; } else return;
+    paintTax(); const n = document.querySelector("#l2TaxAsset button"); if (n) n.focus({ preventScroll: true }); });
+  document.addEventListener("books-ready", () => setTimeout(paintTax, 0));   // 저장 종가를 읽기 전에 열었으면 다시 그린다
+  // "판 기록"의 올해 확정 손익을 보이고, 누를 때만 칸에 넣는다(스스로 바꾸지 않는다). 지난해 값이 남아 있는 동안에는 위 안내의 단추를 먼저 고르게 숨긴다
+  function paintTaxSold(W) { const X = window.LENS, h = document.getElementById("l2TaxSold"), i = box().querySelector('[data-tax="gain"]'); if (!h || !i) return;
+    if (W.stale || typeof slgClean !== "function" || typeof slgCalc !== "function" || typeof slgCost !== "function" || typeof dspFx !== "function" || typeof window.krwFxFile !== "function") { h.hidden = true; h.dataset.key = ""; return; } h.hidden = false;
+    const rows = slgClean(read(SLG_KEY, [])), mine = rows.filter(x => x.d.startsWith(String(W.year))), sign = n => (n < 0 ? "\u2212" : n > 0 ? "+" : "") + Math.abs(n).toLocaleString("ko-KR") + "원";
+    if (mine.length && !M.sfx && !M.sfxBad && !M.sfxAsk) { M.sfxAsk = true; window.krwFxFile().then(j => { M.sfx = j; }).catch(() => { M.sfxBad = true; }).then(() => { M.sfxAsk = false; paintTax(); }); }
+    let F = null; try { if (localStorage.getItem(SLG_FEE) === "1" && typeof window.slpRates === "function") F = window.slpRates(); } catch (e) { /* 수수료를 빼지 않은 셈 */ }
+    const fx = M.sfx ? window.krwFxRows(M.sfx) : null, wait = mine.length && !fx && !M.sfxBad, R = mine.length && !wait ? l2TaxSold(rows, W.year, d => dspFx(fx, d), F, { calc: slgCalc, cost: slgCost }) : null;
+    const cur = i.value.trim() === "" ? null : +i.value, same = !!R && R.sum != null && cur != null && Math.abs(cur - R.sum) < 1, back = same && M.soldBack && M.soldBack.sum === R.sum ? M.soldBack.v : null;
+    const key = JSON.stringify([W.year, rows.length, wait, R, cur, back]); if (h.dataset.key === key) return; h.dataset.key = key; h.textContent = "";
+    const p = t => { const e = X.el("p", "", t); h.appendChild(e); return e; }, btn = (k, t, on) => { const b = X.el("button", "wbtn" + (on ? " on" : ""), t); b.type = "button"; b.dataset.l2ys = k; h.appendChild(b); };
+    if (!rows.length) { p("관심종목 탭의 \"판 기록\"에 판 것을 적어 두면 올해 실현 차익을 여기에 바로 넣을 수 있습니다."); if (typeof window.qfGo === "function") btn("go", "판 기록 적으러 가기"); return; }
+    if (!mine.length) { p("\"판 기록\"에 " + W.year + "년에 판 것이 없습니다."); return; } if (wait) { p("\"판 기록\"을 원화로 셈할 환율을 불러오는 중입니다."); return; }
+    if (R.sum == null) { p("\"판 기록\"의 " + W.year + "년 " + R.n + "건은 환율이 없어 원화로 셈하지 못했습니다. \"판 기록\"에서 판 날 환율을 적어 주세요."); if (typeof window.qfGo === "function") btn("go", "판 기록 보러 가기"); return; }
+    const a = p("\"판 기록\"의 " + W.year + "년 " + R.used + "건 확정 손익은 "); a.appendChild(X.el("b", R.sum < 0 ? "down" : R.sum > 0 ? "up" : "", sign(R.sum))); a.appendChild(document.createTextNode("입니다. " + (R.fee ? "매매수수료를 뺀 값입니다." : "수수료는 빼지 않았습니다.")));
+    if (R.noFx) p(R.noFx + "건은 그날 환율이 없어 뺐습니다."); if (R.guess) p(R.guess + "건은 살 때 환율을 적지 않아 판 날 환율로 셈했습니다. 실제 세금과 다를 수 있습니다.");
+    if (same) { p("위 \"올해 해외주식 실현 차익\" 칸에 이 값이 들어 있습니다."); if (back != null) btn("back", back === "" ? "넣기 전으로 되돌리기" : "전에 적은 " + sign(Math.round(+back)) + "으로 되돌리기"); }
+    else { if (cur != null) p("위 칸에는 " + sign(Math.round(cur)) + "이 적혀 있습니다."); btn("fill", cur == null ? "실현 차익 칸에 넣기" : "이 값으로 바꾸기", true); h.lastChild.dataset.sum = String(R.sum); }
+    p("\"판 기록\"에 적은 것만 더했습니다. 적지 않은 판매가 있으면 더해 주세요."); }
+  document.addEventListener("click", e => { const b = e.target && e.target.closest ? e.target.closest("[data-l2ys]") : null; if (!b) return; const k = b.dataset.l2ys, i = box().querySelector('[data-tax="gain"]');
+    if (k === "go") { if (typeof window.qfGo === "function") window.qfGo("watch:판 기록 · 확정 손익"); return; } if (!i) return;
+    if (k === "fill") { M.soldBack = { v: i.value.trim(), sum: +b.dataset.sum }; i.value = b.dataset.sum; } else if (k === "back" && M.soldBack) { i.value = M.soldBack.v; M.soldBack = null; } else return;
+    paintTax(); const n = document.querySelector("#l2TaxSold button"); if (n) n.focus({ preventScroll: true }); });
+  // 관심종목 탭 "지금 모두 판다면 세금은" 카드에도 같은 해의 확정 손익을 적는다. 두 값이 다르면 알리고, 누를 때만 이 칸을 바꾼다(그 카드는 바꾸지 않는다). 견줌은 holdtax.js 의 htxMatch
+  function paintTaxSame(W) { const X = window.LENS, h = document.getElementById("l2TaxSame"), i = box().querySelector('[data-tax="gain"]'); if (!h || !i) return; const hide = () => { h.hidden = true; h.dataset.key = ""; };
+    if (typeof htxMatch !== "function" || typeof window.htxGet !== "function" || typeof window.htxOldAt !== "function") return hide();
+    let card = null; if (W.stale) { const o = window.htxOldAt(W.year); card = o.bad ? null : o.won; } else card = window.htxGet().done; if (typeof card !== "number" || !isFinite(card)) card = null;
+    const cur = i.value.trim() === "" || !isFinite(+i.value) ? null : +i.value, T = M.tax ? { rate: M.tax.rates.overseas_gain, free: M.tax.thresholds.overseas_gain_deduction } : null, R = card == null ? null : htxMatch(card, cur, T), back = M.sameBack && i.value.trim() === M.sameBack.put ? M.sameBack.v : null;
+    if (!(R && (R.kind === "diff" || R.kind === "card")) && back == null) return hide(); h.hidden = false;
+    const key = JSON.stringify([W, card, cur, back, !!T]); if (h.dataset.key === key) return; h.dataset.key = key; h.textContent = "";
+    const won = n => Math.round(n).toLocaleString("ko-KR").replace("-", "\u2212") + "원", p = t => { const e = X.el("p", "", t); h.appendChild(e); return e; }, btn = (k, t) => { const b = X.el("button", "wbtn", t); b.type = "button"; b.dataset.l2yc = k; h.appendChild(b); return b; };
+    if (R && (R.kind === "diff" || R.kind === "card")) {
+      const a = p("관심종목 탭 \"지금 모두 판다면 세금은\" 카드에는 " + W.year + "년 확정 손익이 "); a.appendChild(X.el("b", card < 0 ? "down" : card > 0 ? "up" : "", (card > 0 ? "+" : "") + won(card))); a.appendChild(document.createTextNode("으로 적혀 있습니다" + (R.kind === "card" ? "." : ". 위 실현 차익 칸과 " + won(R.gap) + " 다릅니다.")));
+      if (R.kind === "diff") p((!T ? "" : Math.round(R.cardTax) === Math.round(R.lensTax) ? "어느 쪽이든 양도세 어림은 " + won(R.lensTax) + "으로 같습니다. " : "양도세 어림도 이 칸은 " + won(R.lensTax) + ", 그 카드는 " + won(R.cardTax) + "으로 갈립니다. ") + "어느 쪽이 맞는지는 \"판 기록\" 합계나 증권사 내역으로 확인해 주세요.");
+      btn("take", R.kind === "card" ? "그 값을 실현 차익 칸에 넣기" : "이 칸을 그 값으로 바꾸기").dataset.sum = String(Math.round(card)); const g = document.getElementById("htx"); if (g && !g.hidden && typeof window.qfGo === "function") btn("go", "그 카드 고치러 가기"); }
+    else p("관심종목 탭 세금 카드의 " + W.year + "년 값을 넣었습니다.");
+    if (back != null) btn("back", back === "" ? "넣기 전으로 되돌리기" : "전에 적은 " + won(+back) + "으로 되돌리기"); }
+  document.addEventListener("click", e => { const b = e.target && e.target.closest ? e.target.closest("[data-l2yc]") : null; if (!b) return; const k = b.dataset.l2yc, i = box().querySelector('[data-tax="gain"]');
+    if (k === "go") { window.qfGo("watch:지금 모두 판다면 세금은"); return; } if (!i) return;
+    if (k === "take") { M.sameBack = { v: i.value.trim(), put: b.dataset.sum }; i.value = b.dataset.sum; } else if (k === "back" && M.sameBack) { i.value = M.sameBack.v; M.sameBack = null; } else return;
+    paintTax(); const n = document.querySelector("#l2TaxSame button"); (n || i).focus({ preventScroll: true }); });
+  document.addEventListener("click", e => { const b = e.target && e.target.closest ? e.target.closest("[data-l2yr]") : null; if (!b) return; const ny = l2KrYear(Date.now()), T = Object.assign({}, vals("tax"), { year: read("l2-tax", {}).year });
+    if (b.dataset.l2yr === "roll") { const r = l2TaxRoll(T, read(L2_TAX_PREV, {}), ny); write(L2_TAX_PREV, r.prev); if (JSON.stringify(read(L2_TAX_PREV, {})) !== JSON.stringify(r.prev)) return; /* 옮겨 적지 못했으면 칸을 비우지 않는다 */ write("l2-tax", r.tax); box().querySelectorAll("[data-tax]").forEach(i => { if (L2_TAX_Y.includes(i.dataset.tax)) i.value = r.tax[i.dataset.tax] || ""; }); }
+    else write("l2-tax", Object.assign(T, { year: ny })); paintTax(); });
+  function paintTax() { taxRows(); if (window.LENS.sumOf) window.LENS.sumOf(document.getElementById("l2TaxOut")); }
+  function taxRows() { const X = window.LENS, out = document.getElementById("l2TaxOut"); if (!out) return; const v = vals("tax"), W = l2TaxYear(Object.assign({}, v, { year: read("l2-tax", {}).year }), l2KrYear(Date.now())); write("l2-tax", Object.assign({}, v, { year: W.year })); paintTaxYear(W); M.divRes = null; paintTaxDiv(W); paintTaxAsset(W); paintTaxSold(W); paintTaxSame(W); out.textContent = ""; if (!M.tax) { out.appendChild(X.el("p", "foot", "세율 설정 파일을 불러오는 중입니다.")); return; } const r = l2Tax(M.tax, v), won = n => Math.round(n).toLocaleString("ko-KR") + "원";
+    if (!(+v.dividend > 0) && !+v.gain && !(+v.isaPaid > 0) && !(+v.pensionPaid > 0)) { out.appendChild(X.el("p", "foot", "숫자를 넣으면 세후 금액과 문턱까지 남은 거리를 계산합니다. 입력값은 이 기기에만 저장됩니다.")); return; }
     if (+v.dividend > 0) { line(out, "세후 배당", won(r.afterTax), "세전 " + won(+v.dividend) + " − 원천징수 15.4% " + won(r.dividendTax) + (r.yieldAfter != null ? " · 세후 배당률 " + r.yieldAfter.toFixed(2) + "%" : "") + (r.yoc != null ? " · 매입가 대비(YOC) " + r.yoc.toFixed(2) + "%" : ""));
       line(out, "건보 피부양자 문턱까지", r.toHealth > 0 ? won(r.toHealth) + " 남음" : won(-r.toHealth) + " 초과", "금융소득 1,000만원 초과 시 전액 합산(문서 값) · 재산·다른 소득 요건은 따로 확인", r.toHealth <= 0 ? "warn" : ""); line(out, "금융소득종합과세 문턱까지", r.toComprehensive > 0 ? won(r.toComprehensive) + " 남음" : won(-r.toComprehensive) + " 초과", "연 2,000만원 초과분은 다른 소득과 합산 누진", r.toComprehensive <= 0 ? "warn" : ""); }
     if (+v.gain > 0) line(out, "해외주식 양도세(직접투자)", won(r.gainTax), "(차익 − 250만원 공제) × 22% · 같은 차익이 ISA 안이면 (차익 − 200만원) × 9.9% = " + won(r.gainIsa) + " (ISA 는 국내 상장 상품만 담을 수 있음)");
+    else if (+v.gain < 0) line(out, "해외주식 양도세(직접투자)", "0원", "올해 확정한 손익이 손실이라 낼 양도세가 없습니다");
     line(out, "ISA 납입 한도", r.isaLeft >= 0 ? won(r.isaLeft) + " 남음" : "한도 초과", "연 2,000만원"); line(out, "연금저축·IRP 세액공제 한도", r.pensionLeft >= 0 ? won(r.pensionLeft) + " 남음" : "한도 초과", "연 900만원 · 중도 인출 시 기타소득세 16.5%");
     out.appendChild(X.el("p", "foot", "출처: " + M.tax.source + ". " + M.tax.note)); }
   document.addEventListener("input", e => { const t = e.target; if (!t || !t.dataset) return; if (t.dataset.sell != null) paintSell(); else if (t.dataset.tax != null) paintTax(); });

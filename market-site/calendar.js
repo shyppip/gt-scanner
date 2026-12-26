@@ -124,6 +124,25 @@ function calMonthGrid(ym) {
 function calMonthPick(days, ym, today) { return days.filter(d => d.slice(0, 7) === ym && d >= today).sort()[0] || ""; }
 if (typeof module !== "undefined") module.exports = { calMonthDay, calMonthAdd, calMonthGrid, calMonthPick, calKst, calPick, calStars, calStarText, CAL_RULES, CAL_CAP, kxP, kxPrev, kxEtDay, kxExclusive, kxLadder, KX_SERIES, calDivEvents, calDivSummary, calDivPrev, calDivUsd, calDivYield };
 
+// ── 기간 바로가기(2026-12-23 개발 작업) — 목록 보기에서 "이번 주 · 다음 주 · 달" 단추로 그 기간의 첫 날짜 머리로 내려간다. 계산만 하는 함수라 node 로 테스트할 수 있다
+// 날짜 글자(yyyy-mm-dd)에 n 일을 더한 날짜 글자
+function calJumpAdd(day, n) { return new Date(Date.parse(day + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10); }
+// 그 날이 든 주(월요일 ~ 일요일)의 일요일
+function calJumpSunday(day) { const w = new Date(day + "T00:00:00Z").getUTCDay(); return calJumpAdd(day, (7 - w) % 7); }
+// days: [{ d: "yyyy-mm-dd"(화면 날짜 머리와 같은 날), big: 별 4개 이상인가 }], today: 오늘(한국 날짜)
+// → [{ key: "w0"|"w1"|"m<yyyy-mm>", label, n(일정 수), big(별 4개 이상 수), first(그 기간 첫 날), last }] — 일정이 없는 기간은 뺀다
+function calJumpGroups(days, today) {
+  if (!Array.isArray(days) || !/^\d{4}-\d{2}-\d{2}$/.test(today || "")) return [];
+  const s0 = calJumpSunday(today), s1 = calJumpAdd(s0, 7), out = [], at = {};
+  days.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.d || "")).slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).forEach(x => {
+    const ym = x.d.slice(0, 7), key = x.d <= s0 ? "w0" : x.d <= s1 ? "w1" : "m" + ym;
+    let g = at[key];
+    if (!g) { const m = +ym.slice(5, 7), far = ym.slice(0, 4) !== today.slice(0, 4) && ym >= calJumpAdd(today, 365).slice(0, 7);
+      g = at[key] = { key, label: key === "w0" ? "이번 주" : key === "w1" ? "다음 주" : (far ? ym.slice(2, 4) + "년 " : "") + m + "월" + (ym <= s1.slice(0, 7) ? " 나머지" : ""), n: 0, big: 0, first: x.d, last: x.d }; out.push(g); }
+    g.n++; if (x.big) g.big++; g.last = x.d;
+  });
+  return out;
+}
 if (typeof document !== "undefined") (function () {
   const box = document.getElementById("calBody"); if (!box || typeof onShow === "undefined") return;
   const C = { data: null, state: "loading", kind: "all", mine: false, min: 1, caps: {}, rules: false, view: "list", ym: "", day: "" };
@@ -213,6 +232,8 @@ if (typeof document !== "undefined") (function () {
     return card;
   }
   // 한 달 달력: 날짜 칸마다 종류별 점과 건수, 아래에는 고른 날의 일정(목록과 같은 줄). 거르기 버튼이 그대로 적용된다
+  { const y = document.createElement("style"); y.textContent = "#calJump{display:flex;flex-direction:column;gap:6px}#calJump>p{margin:0;font-size:12px;color:var(--soft)}#calJump .nchips .tog{min-height:40px}#calJump .tog small{font-size:11.5px;color:var(--ma5);margin-left:4px}"
+    + "#calBody .calday{scroll-margin-top:12px}#calBody .calday:focus{outline:none}#calBody .calday.calhit b{color:var(--ma5)}"; document.head.appendChild(y); }   // 2026-12-23 개발 작업: 기간 바로가기
   { const y = document.createElement("style"); y.textContent = "#calBody .calviewseg{align-self:flex-start}#calBody .calviewseg button{min-height:40px;padding:6px 18px}"
     + ".calmon{background:var(--panel);border-radius:16px;padding:10px 8px 12px;display:flex;flex-direction:column;gap:8px;width:100%;max-width:620px}.calmonh{display:flex;align-items:center;justify-content:space-between;gap:8px}.calmonh b{font-size:16px;font-weight:600}.calmonh button{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:999px;font-size:14px}.calmonh button:disabled{opacity:.35;cursor:default}"
     + ".calmong{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.calmong .calmonw{text-align:center;font-size:12px;color:var(--soft);padding:2px 0}"
@@ -273,11 +294,21 @@ if (typeof document !== "undefined") (function () {
     if (!list.length) { box.appendChild(el("p", "foot", "이 조건에 맞는 앞으로의 일정이 없습니다.")); }
     const entries = list.map(it => ({ it, k: calKst(it.date, it.time_et, etMs) })).sort((a, b) => a.k.ms - b.k.ms);
     { const g = el("div", "seg calviewseg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", "일정 보기 방식"); [["list", "목록"], ["month", "달력"]].forEach(([v, t]) => { const b = el("button", "", t); b.type = "button"; b.dataset.calview = v; b.setAttribute("aria-pressed", String(C.view === v)); g.appendChild(b); }); box.appendChild(g); }
+    if (typeof calexPaint === "function") calexPaint(box, entries, { stars: it => calStars(it, C.caps[it.sym]).n, updated: C.data.updated_at_kst,   // 2026-12-23 개발 작업: 일정 내보내기(calexport.js)
+      words: [C.kind === "all" ? "전체" : CAL_KINDS[C.kind]].concat(C.mine ? "실적·배당은 내 관심종목만" : [], C.min === 5 ? "★5만" : C.min > 1 ? "★" + C.min + " 이상" : []) });
+    if (C.view !== "month") {   // 2026-12-23 개발 작업: 기간 바로가기 — 기간이 둘 이상일 때만(하나뿐이면 내려갈 곳이 없다)
+      const gs = calJumpGroups(entries.map(x => ({ d: calMonthDay(x.k.ms), big: calStars(x.it, C.caps[x.it.sym]).n >= 4 })), calMonthDay(now));
+      if (gs.length >= 2) { const w = el("div", ""), g = el("div", "nchips"); w.id = "calJump"; g.setAttribute("role", "group"); g.setAttribute("aria-label", "기간 바로가기");
+        w.appendChild(el("p", "", "기간 바로가기 — 누르면 그 기간의 첫 일정으로 내려갑니다. 숫자는 일정 수, ★ 는 그 가운데 별 4개 이상."));
+        gs.forEach(x => { const b = el("button", "tog", x.label + " " + x.n); b.type = "button"; b.dataset.caljump = x.first; if (x.big) b.appendChild(el("small", "", "★" + x.big));
+          b.setAttribute("aria-label", x.label + " 일정 " + x.n + "건" + (x.big ? ", 별 4개 이상 " + x.big + "건" : "") + " — " + x.first.slice(5).replace("-", "/") + " 부터"); g.appendChild(b); });
+        w.appendChild(g); box.appendChild(w); }
+    }
     const shown = C.view === "month" && list.length ? monthBox(entries, now) : entries;   // 달력이면 고른 날의 일정만 아래에
     let lastDay = "", ul = null;
     shown.forEach(({ it, k }) => {
       if (k.day !== lastDay) { lastDay = k.day; const days = Math.round((Date.parse(new Date(k.ms + 9 * 3600000).toISOString().slice(0, 10)) - Date.parse(new Date(now + 9 * 3600000).toISOString().slice(0, 10))) / 86400000);
-        const h = el("div", "calday"); h.appendChild(el("b", "", k.day + (k.us ? " 미국 날짜" : ""))); h.appendChild(el("span", "", days <= 0 ? "오늘" : days === 1 ? "내일" : days + "일 뒤")); box.appendChild(h); ul = el("ul", "callist"); box.appendChild(ul); }
+        const h = el("div", "calday"); h.dataset.caldayh = calMonthDay(k.ms); h.appendChild(el("b", "", k.day + (k.us ? " 미국 날짜" : ""))); h.appendChild(el("span", "", days <= 0 ? "오늘" : days === 1 ? "내일" : days + "일 뒤")); box.appendChild(h); ul = el("ul", "callist"); box.appendChild(ul); }
       const li = el("li", "calitem cal-" + it.kind), top = el("div", "caltop");
       top.appendChild(el("span", "caltag", CAL_KINDS[it.kind]));
       const st = calStars(it, C.caps[it.sym]), sv = el("span", "calstar s" + st.n, calStarText(st.n)); sv.setAttribute("aria-label", "증시 영향 중요도 별 " + st.n + "개"); sv.title = st.why; top.appendChild(sv);
@@ -305,6 +336,11 @@ if (typeof document !== "undefined") (function () {
     if (e.target.closest("button[data-kx]")) { K.stop = false; kxLoad(true); render(); return; }
     // 다시 그리면 누른 버튼이 새로 만들어지므로 초점을 같은 자리로 돌려 놓는다
     const back = q => { const b = box.querySelector(q); if (b && !b.disabled) b.focus({ preventScroll: true }); };
+    const cj = e.target.closest("button[data-caljump]");   // 2026-12-23 개발 작업: 기간 바로가기 — 다시 그리지 않고 그 날짜 머리로만 내려간다
+    if (cj) { const h = box.querySelector('.calday[data-caldayh="' + cj.dataset.caljump + '"]'); if (!h) return;
+      let calm = false; try { calm = matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e2) { /* 못 물으면 부드럽게 */ }
+      h.tabIndex = -1; h.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" }); h.focus({ preventScroll: true });
+      box.querySelectorAll(".calday.calhit").forEach(x => x.classList.remove("calhit")); h.classList.add("calhit"); setTimeout(() => h.classList.remove("calhit"), 2500); return; }
     const cv = e.target.closest("button[data-calview]"); if (cv) { C.view = cv.dataset.calview === "month" ? "month" : "list"; C.ym = C.day = ""; try { localStorage.setItem("cal-view", C.view); } catch (e2) { /* 이번에만 적용 */ } render(); back('[data-calview="' + C.view + '"]'); return; }
     const cy = e.target.closest("button[data-calym]"); if (cy) { C.ym = cy.dataset.calym; C.day = ""; render(); back('[data-calstep="' + (cy.dataset.calstep || "1") + '"]'); return; }
     const cd = e.target.closest("button[data-calday]"); if (cd) { C.day = cd.dataset.calday; render(); back('[data-calday="' + C.day + '"]'); return; }

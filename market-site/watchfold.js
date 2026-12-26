@@ -11,6 +11,7 @@ function wfoldParts(g, M, R, x) {
   const has = !!(g && g.price > 0 && g.at > 0), facts = [];
   if (M && !M.short && M.times != null) {
     if (M.now && !M.whole) facts.push("평소와 견주기 어려움(시간외 몫만)");
+    else if (M.bar) facts.push(md(M.d) + " 하루는 평소의 " + M.times.toFixed(1) + "배");   // 받아 둔 마지막 거래일(정규장 종가끼리)
     else if (M.now === has) facts.push("평소의 " + M.times.toFixed(1) + "배" + (M.open ? "(장중)" : ""));   // 지금 가격이 오래돼(6시간 넘음) 마지막 거래일로 센 값이면 섞지 않는다
   } else if (M && M.short) facts.push("평소의 N배: 표본 부족");
   if (R) {
@@ -19,8 +20,8 @@ function wfoldParts(g, M, R, x) {
     else if (R.pos != null) facts.push(nm + " 범위 위치 " + Math.round(R.pos) + "%");
   }
   const close = x.closeDay ? md(x.closeDay) + " 종가" : "";
-  return { now: has ? { tag: x.session || "지금", price: g.price, pct: g.pct != null && isFinite(g.pct) ? g.pct : null, basis: g.basis || "" } : null, facts,
-    src: has ? kst(g.at) + " 한국시간 " + (g.live ? "실시간 참고 호가" : "15분 늦은 체결가") + (close ? " · 위 숫자는 " + close : "") : close ? close + " 기준" : "",
+  return { now: has ? { tag: x.now - g.at > 6 * 3600000 ? "마지막 체결가" : x.session || "지금", price: g.price, pct: g.pct != null && isFinite(g.pct) ? g.pct : null, basis: g.basis || "" } : null, facts,
+    src: has ? kst(g.at) + " 한국시간 " + (x.now - g.at > 6 * 3600000 ? "값(그 뒤 거래 없음)" : g.live ? "실시간 참고 호가" : "15분 늦은 체결가") + (close ? " · 위 숫자는 " + close : "") : close ? close + " 기준" : "",
     warn: x.lag > 0 ? "저장 종가 " + x.lag + "거래일 늦음" : "" };
 }
 if (typeof module !== "undefined") module.exports = { wfoldParts };

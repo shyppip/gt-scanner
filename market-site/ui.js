@@ -213,11 +213,12 @@ function uiJumpCur(list, line, atEnd) {
     "#view-compare.ui2col>.lead{grid-column:1/-1;grid-row:1}",
     /* ⑧-4 비교 탭 아래쪽 표도 두 칸씩 나란히(2026-12-22 05:55 개발 작업, 로드맵 W). 예전엔 섹터 표(#cmpRelBox)가 끝난 뒤 오른쪽 칸이 끝까지 비어 있었다.
        1~29번째 줄 = 위쪽(왼쪽 그래프·등락률·24시간), 30번째 줄(1fr) = 오른쪽 섹터 표가 더 길 때 남는 높이, 31번째 줄부터 = 낙폭|월별 · 나스닥|실적 · 원화|적립 · 연속|요일 · 밤사이·장중(35, 가로 전체) · 이동평균선과의 거리(36, 가로 전체) · 거래량 많았던 날 뒤(37, 가로 전체) · 신고가·신저가(38, 가로 전체) · 들고 있었다면(39, 가로 전체) · 섞어 담았다면(40, 가로 전체).
-       #cmpDdBox 뒤에 새로 생기는 표는 따로 정하지 않으면 41번째 줄(맨 아래 가로 전체)에 놓인다 — 둘 이상 더하면 여기에 줄 번호를 정한다. */
-    "#view-compare.ui2col:not([hidden]){grid-template-rows:repeat(29,auto) 1fr repeat(11,auto)}",
+       31~34번째 줄의 짝(낙폭|월별 · 나스닥|실적 · 원화|적립 · 연속|요일)은 cmphide.js 의 CMH_WIDE 와 같은 순서다 — 표를 감추면 그 파일이 보이는 표끼리 다시 짝짓는다. 짝을 바꾸거나 더하면 CMH_WIDE 도 맞춘다(2026-12-23 08:11 개발 작업).
+       #cmpDdBox 뒤에 새로 생기는 표는 따로 정하지 않으면 42번째 줄(맨 아래 가로 전체)에 놓인다 — 둘 이상 더하면 여기에 줄 번호를 정한다. */
+    "#view-compare.ui2col:not([hidden]){grid-template-rows:repeat(29,auto) 1fr repeat(17,auto)}",
     "#view-compare.ui2col>#cmpRelBox{grid-column:2;grid-row:2/31}",
     "#view-compare.ui2col>#cmpDdBox{grid-row:31}",
-    "#view-compare.ui2col>#cmpDdBox~*{grid-column:1/-1;grid-row:41}",
+    "#view-compare.ui2col>#cmpDdBox~*{grid-column:1/-1;grid-row:42}",
     "#view-compare.ui2col>#cmpMonBox{grid-column:2;grid-row:31}",
     "#view-compare.ui2col>#cmpUdBox{grid-column:1;grid-row:32}",
     "#view-compare.ui2col>#cmpEmBox{grid-column:2;grid-row:32}",
@@ -231,6 +232,15 @@ function uiJumpCur(list, line, atEnd) {
     "#view-compare.ui2col>#cmpHilBox{grid-column:1/-1;grid-row:38}",   /* 신고가 · 신저가 — 5칸 표라 가로 전체 (2026-12-22 11:50 개발 작업) */
     "#view-compare.ui2col>#cmpHoldBox{grid-column:1/-1;grid-row:39}",   /* 들고 있었다면 — 5칸 표라 가로 전체 (2026-12-22 12:51 개발 작업) */
     "#view-compare.ui2col>#cmpMixBox{grid-column:1/-1;grid-row:40}",   /* 섞어 담았다면 — 가로 전체 (2026-12-22 13:35 개발 작업) */
+    "#view-compare.ui2col>#cmpFinBox{grid-column:1/-1;grid-row:41}",   /* 실적 · 주가 배수 — 5칸 표라 가로 전체 (2026-12-22 개발 작업) */
+    "#view-compare.ui2col>#cmpYtdBox{grid-column:1/-1;grid-row:43}",   /* 올해 들어 · 분기별 — RSI·밴드 표(42번째 줄) 아래 가로 전체 (2026-12-23 개발 작업) */
+    "#view-compare.ui2col>#cmpWkyBox{grid-column:1/-1;grid-row:44}",   /* 한 주 단위 — 올해 표(43번째 줄) 아래 가로 전체 (2026-12-23 개발 작업) */
+    "#view-compare.ui2col>#cmpDrgBox{grid-column:1/-1;grid-row:45}",   /* 하루 폭 — 한 주 단위 표(44번째 줄) 아래 가로 전체 (2026-12-23 개발 작업) */
+    "#view-compare.ui2col>#cmpMcxBox{grid-column:1/-1;grid-row:46}",   /* MACD · 신호선 — 하루 폭 표(45번째 줄) 아래 가로 전체 (2026-12-23 개발 작업) */
+    "#view-compare.ui2col>#cmpVrlBox{grid-column:1/-1;grid-row:47}",
+    "#view-compare.ui2col>#cmpRtdBox{grid-column:1/-1;grid-row:48}",
+    "#view-compare.ui2col>#cmpRkrBox{grid-column:1/-1;grid-row:49}",   /* 수익과 흔들림 — 등락 분포 표(48번째 줄) 아래 가로 전체 (2026-12-23 개발 작업) */     /* 등락 분포 — 요즘 흔들림 표(47번째 줄) 아래 가로 전체 (2026-12-23 개발 작업) */   /* 요즘 흔들림 — MACD 표(46번째 줄) 아래 가로 전체 (2026-12-23 개발 작업) */
+    "#view-compare.ui2col>#cmpDgrBox{grid-column:1/-1;grid-row:50}",   /* 날마다 등락 — 수익과 흔들림 표(49번째 줄) 아래 가로 전체 (2026-12-23 개발 작업) */
     /* ⑧-2 렌즈 탭 넓은 배치(2026-12-19 19:31 개발 작업, 로드맵 W 남은 일). 1100px 이상에서 렌즈 카드를 2단(신문처럼 왼쪽 단을 채운 뒤 오른쪽 단)으로.
        카드가 아닌 줄(제목·설명·커넥터 안내)과 첫 카드(규칙서 점검 요약)는 두 단을 가로질러 위에 둔다. 카드 한 장이 두 단으로 쪼개지지 않게 한다.
        #lensBody 의 인라인 display:flex 를 이기려고 !important 를 쓴다(이 미디어 조건 안에서만). 휴대폰·820~1099px 은 그대로 한 단. */
@@ -294,13 +304,13 @@ function uiJumpCur(list, line, atEnd) {
   function foldAll() {
     document.querySelectorAll(SEL).forEach(foldOne);
     document.querySelectorAll(".view p").forEach(p => { if (p.matches(SEL) || p.classList.contains("uifold") && p.dataset.uiAuto) return;
-      const fs = parseFloat(getComputedStyle(p).fontSize); if (fs <= 12.5 && (p.textContent || "").length > 160) { p.dataset.uiAuto = "1"; foldOne(p); } });
+      const fs = parseFloat(getComputedStyle(p).fontSize); if (fs / (window.tszK || 1) <= 12.51 && (p.textContent || "").length > 160) { p.dataset.uiAuto = "1"; foldOne(p); } });
     document.querySelectorAll("p[data-ui-auto]").forEach(foldOne);
   }
 
   /* ③ 차트 탭 바로가기 */
   const JUMPS = [["요약", "#glance"], ["차트", "#rtBox"], ["뉴스", "#chartNews"], ["신호", "#odds"], ["확률", "#odds .odcard:nth-of-type(4), #odds [data-od='opt']"], ["지표", "#stats"],
-    ["평단", "#chartAvc"], ["낙폭", "#chartDd"], ["월별", "#chartMon"], ["나스닥", "#chartUd"], ["평소", "#chartMv"], ["실적", "#chartEm"], ["원화", "#chartKrw"], ["적립", "#chartDca"], ["연속", "#chartStk"], ["요일", "#chartWkd"], ["갭", "#chartGap"], ["평균선", "#chartMav"], ["거래량", "#chartVsp"], ["신고가", "#chartHil"], ["보유", "#chartHold"]];   // 아래쪽 "기록" 칸 3개와 맨 위 한눈에 보기(2026-12-22 개발 작업)
+    ["평단", "#chartAvc"], ["낙폭", "#chartDd"], ["월별", "#chartMon"], ["나스닥", "#chartUd"], ["평소", "#chartMv"], ["실적", "#chartEm"], ["원화", "#chartKrw"], ["적립", "#chartDca"], ["연속", "#chartStk"], ["요일", "#chartWkd"], ["월말·만기", "#chartMtn"], ["갭", "#chartGap"], ["평균선", "#chartMav"], ["거래량", "#chartVsp"], ["신고가", "#chartHil"], ["보유", "#chartHold"], ["레버리지", "#chartLev"], ["날짜", "#chartDsp"], ["닿기", "#chartRch"], ["경제", "#chartEcm"], ["하락", "#chartDfp"], ["큰 날", "#chartBst"], ["상대", "#chartRsl"], ["흔들림", "#chartVrl"], ["하루 폭", "#chartDrg"], ["주간", "#chartWky"], ["RSI", "#chartRsz"], ["밴드", "#chartBdz"], ["MACD", "#chartMcx"], ["올해", "#chartYtd"], ["분포", "#chartRtd"], ["수익·흔들림", "#chartRkr"], ["베타", "#chartBtr"], ["달력", "#chartDcl"], ["비용", "#chartFee"], ["바뀔 값", "#chartFlp"], ["따라 팔기", "#chartTrl"], ["거래 쏠림", "#chartVsd"], ["잠잠", "#chartSqz"], ["멈춘 가격", "#chartStz"], ["엇갈림", "#chartDvw"], ["그날부터", "#chartAvf"]];   // 아래쪽 "기록" 칸 3개와 맨 위 한눈에 보기(2026-12-22 개발 작업)
   function jumpBar() {
     const v = $("#view-chart"); if (!v || $("#uiJump")) return;
     const bar = document.createElement("nav"); bar.id = "uiJump"; bar.setAttribute("aria-label", "차트 탭 바로가기");

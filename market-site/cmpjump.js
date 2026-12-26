@@ -3,7 +3,7 @@
 // 줄(nav#cmpJump)은 #view-compare 안이 아니라 바로 앞에 둔다 — 넓은 화면의 2단 배치(grid) 안에서는 sticky 가 칸 밖으로 못 따라오기 때문. 다른 탭에서는 감춘다.
 // 멈추는 자리는 compare.js 의 cddGoTo(이 줄 높이만큼 아래에 멈춤), 지금 보는 표 고르기는 ui.js 의 uiJumpCur 를 그대로 쓴다. 커넥터는 부르지 않는다.
 // index.html 에서 compare.js·ui.js 다음에 둔다. 비교 탭에 새 표를 더하면 CMP_JUMPS 에 화면 순서대로 넣는다.
-const CMP_JUMPS = [["그래프", "cmpPick"], ["등락률", "cmpTable"], ["24시간", "cmp24Box"], ["섹터", "cmpRelBox"], ["낙폭", "cmpDdBox"], ["월별", "cmpMonBox"], ["나스닥", "cmpUdBox"], ["실적", "cmpEmBox"], ["원화", "cmpKrwBox"], ["적립", "cmpDcaBox"], ["연속", "cmpStkBox"], ["요일", "cmpWkdBox"], ["갭", "cmpGapBox"], ["평균선", "cmpMavBox"], ["거래량", "cmpVspBox"], ["신고가", "cmpHilBox"], ["보유", "cmpHoldBox"], ["섞기", "cmpMixBox"]];
+const CMP_JUMPS = [["그래프", "cmpPick"], ["등락률", "cmpTable"], ["24시간", "cmp24Box"], ["섹터", "cmpRelBox"], ["낙폭", "cmpDdBox"], ["월별", "cmpMonBox"], ["나스닥", "cmpUdBox"], ["실적", "cmpEmBox"], ["원화", "cmpKrwBox"], ["적립", "cmpDcaBox"], ["연속", "cmpStkBox"], ["요일", "cmpWkdBox"], ["갭", "cmpGapBox"], ["평균선", "cmpMavBox"], ["거래량", "cmpVspBox"], ["신고가", "cmpHilBox"], ["보유", "cmpHoldBox"], ["섞기", "cmpMixBox"], ["재무", "cmpFinBox"], ["RSI·밴드", "cmpZonBox"], ["올해", "cmpYtdBox"], ["주간", "cmpWkyBox"], ["하루 폭", "cmpDrgBox"], ["MACD", "cmpMcxBox"], ["흔들림", "cmpVrlBox"], ["분포", "cmpRtdBox"], ["수익·흔들림", "cmpRkrBox"], ["날마다", "cmpDgrBox"], ["시장 몫", "cmpMpcBox"], ["바뀔 값", "cmpFlpBox"], ["따라 팔기", "cmpTrlBox"], ["그날부터", "cmpAvxBox"], ["함께 내림", "cmpTgdBox"]];
 // 방금 누른 버튼을 계속 표시할지: 자리를 맞추는 동안(until 까지)은 그대로, 그 뒤에 사람이 4px 넘게 스크롤하면 그만둔다
 // pick = {name, until, y(맞춘 뒤의 자리, 아직이면 null)} → 계속이면 pick, 아니면 null
 function cmpJumpKeep(pick, y, now) {

@@ -3,7 +3,7 @@
 // 달 수익률 = 그 달 마지막 종가 ÷ 앞 달 마지막 종가 − 1. 시세가 시작된 첫 달은 앞 달 종가가 없어 "첫 종가부터"(부분), 끝 달은 그 달이 끝나기 전이면 "DD일까지"(부분).
 // 해 수익률도 같은 방식(그 해 마지막 종가 ÷ 앞 해 마지막 종가 − 1). 같은 달 QQQ 값이 있으면 견줌 수를 센다.
 // 버튼으로 붙인 장중 봉(live, 확정 전)은 계산에서 뺀다. 값은 모두 textContent 로 넣는다. 지난 기록일 뿐 계절성·예측·추천이 아니다.
-// 계산만 하는 monReturns·monYears·monSummary·monLastWeekday 는 node 로 require 해서 테스트할 수 있다. app.js 가 render() 끝에서 paintChartMon() 을 부른다.
+// 계산만 하는 monReturns·monYears·monSummary·monLastWeekday 는 node 로 require 해서 테스트할 수 있다. app.js 가 render() 끝에서 paintCards() 로 monSteps 를 그린다.
 
 // 그 달(YYYY-MM)의 마지막 평일 날짜(YYYY-MM-DD). 미국 휴장일은 보지 않는다.
 function monLastWeekday(ym) {
@@ -65,7 +65,7 @@ const MON_NAMES = ["1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월
 const monPct = v => (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v * 100).toFixed(1) + "%";
 const monYm = ym => ym.slice(2, 4) + "/" + ym.slice(5, 7);
 
-function paintChartMon() {
+function paintMonCard() {
   if (typeof document === "undefined" || typeof books === "undefined" || typeof state === "undefined") return;
   const note = document.getElementById("statNote"); if (!note) return;
   let box = document.getElementById("chartMon");
@@ -126,7 +126,18 @@ function paintChartMon() {
     + "'부분' = 시세가 그 달 중간부터 있어 그 달 첫 종가부터 잰 값, 'DD일까지'·'진행 중' = 그 달·해가 아직 끝나지 않아 마지막 저장 종가까지 잰 값(완성된 달 수·가장 좋은/나쁜 달에서는 뺌). "
     + "초록·빨강 바탕 = 완성된 달 중 가장 좋은 달·나쁜 달. 같은 달 몇 해치밖에 없어 '몇 월에 잘 오른다' 같은 계절성을 말할 근거가 아닙니다. 지난 기록이며 앞으로도 같다는 뜻이 아니고, 매수·매도 추천이 아닙니다.");
 }
-if (typeof document !== "undefined") { try { paintChartMon(); } catch (e) { /* 차트 탭 나머지는 그대로 */ } }
+// 차트 아래 기록 칸 묶음(2026-12-26). 칸마다 js 파일이 "const prev = window.paintChartMon; window.paintChartMon = function () { prev(); 내 칸 그리기 }" 로 이어 붙인다. 그 방식은 그대로 두고,
+// 붙을 때마다 monSteps 에 한 걸음씩 모아 app.js 의 paintCards 가 몇 칸씩 끊어 그릴 수 있게 한다. 걸음 안에서 부르는 prev() 는 아무것도 하지 않으므로 한 걸음 = 그 파일의 칸 하나다.
+// paintChartMon() 을 밖에서 부르면 예전처럼 모든 칸을 차례로 한 번에 그린다.
+const monSteps = [];
+let monInside = false;
+function monStep(s) { if (monInside) return; monInside = true; try { s.run(); } catch (e) { /* 이 칸이 실패해도 차트와 다른 칸은 그대로 */ } finally { monInside = false; } }
+if (typeof document !== "undefined") {
+  const all = () => { if (!monInside) monSteps.forEach(monStep); };
+  monSteps.push({ run: paintMonCard, ids: [] });
+  Object.defineProperty(window, "paintChartMon", { configurable: true, get: () => all, set: f => { if (typeof f === "function" && f !== all) monSteps.push({ run: f, ids: [] }); } });
+  monStep(monSteps[0]);
+}
 
 // ───── 비교 탭: 관심종목 전체 "월별 수익률 견주기" (2026-12-19 23:50 개발 작업, 23:33 회차 남은 일 ③) ─────
 // 위 monReturns 와 같은 계산으로 종목(세로) × 최근 달(가로) 표를 만든다. 달마다 가장 많이 오른 종목 칸을 굵게, 맨 아래에 그 달의 가운데 값.
@@ -246,6 +257,11 @@ function cmpMonRender(keepScroll) {   // keepScroll: 머리글로 줄만 다시 
     if (hasRef) mr.appendChild(cell("td", "", ""));
     tb.appendChild(mr);
   }
+  try {   // 표 내보내기(cmpexport.js) — 방금 그린 줄을 그대로 넘긴다
+    if (typeof cmpExpGive === "function") cmpExpGive("mon", { scope: scoped ? cmpScopeName() : "관심종목", months: g.months, med: cmpMonShowMed(g.rows.length) ? g.med : null,
+      sort: cmpMon.sortKey === "order" ? "내 순서" : (cmpMon.sortKey === "beat" ? "QQQ보다 나은 달 비율 " : monYm(cmpMon.sortKey) + " 수익률 ") + (cmpMon.sortDir < 0 ? "높은" : "낮은") + " 순",
+      rows: !g.months.length ? [] : cmpMonSort(g.rows, cmpMon.sortKey, cmpMon.sortDir).map(r => ({ sym: r.sym, date: Object.values(r.cells).map(m => m.to).sort().pop() || "", cells: r.cells, beat: r.beat, both: r.both })) });
+  } catch (e) { /* 내보내기 칸이 실패해도 표는 그대로 둔다 */ }
   const wrap = document.getElementById("cmpMonWrap");
   if (wrap) wrap.hidden = !g.rows.length || !g.months.length;   // 보일 종목이 없으면 머리글만 남은 빈 표를 숨기고 위 안내 글만 보인다   // 휴대폰에서는 표가 화면보다 넓어 가장 최근 달이 오른쪽에 숨으므로, 처음·달 수를 바꿀 때 오른쪽 끝(최근 달)을 보이게 민다
   if (wrap && !keepScroll) wrap.scrollLeft = wrap.scrollWidth;

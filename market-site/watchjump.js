@@ -4,7 +4,7 @@
 // 숨은 카드(보유를 안 적었거나 해당 없음)의 버튼은 숨긴다. 값을 계산하거나 바꾸지 않고 커넥터·db 도 부르지 않는다.
 // 줄(nav#watchJump)은 cmpjump.js 와 같이 #view-watch 바로 앞에 둔다. ui.js(uiJumpCur·uiJumpAim)·cmpjump.js(cmpJumpKeep) 다음에 불러온다.
 // 관심종목 탭에 새 카드를 더하면 WATCH_JUMPS 에 화면 순서대로 [이름, id, 접힘 저장 이름("" 이면 접히지 않는 칸)] 을 넣는다.
-const WATCH_JUMPS = [["모아보기", "wsum", "watch-sum-open"], ["내 보유", "hsm", "watch-hold-open"], ["1년", "hrk", "watch-risk-open"], ["배당", "hdvd", "watch-div-open"], ["세금", "htx", "watch-tax-open"], ["속 보기", "hmx", "watch-mix-open"], ["추가", "watchForm", ""], ["목록", "wfBar", ""], ["백업", "bakBox", "watch-bak-open"]];
+const WATCH_JUMPS = [["모아보기", "wsum", "watch-sum-open"], ["내 보유", "hsm", "watch-hold-open"], ["1년", "hrk", "watch-risk-open"], ["손익 달력", "hcal", "watch-holdcal-open"], ["바뀐다면", "hwi", "watch-what-open"], ["실적", "hern", "watch-earn-open"], ["경제 발표", "hecn", "watch-econ-open"], ["배당", "hdvd", "watch-div-open"], ["세금", "htx", "watch-tax-open"], ["일부 팔기", "hsell", "watch-sell-open"], ["산 기록", "hblog", "watch-buylog-open"], ["같은 돈이면", "hbvs", "watch-buybench-open"], ["판 기록", "hslog", "watch-soldlog-open"], ["모두 합치면", "htsm", "watch-symsum-open"], ["마지막 날", "hstl", "watch-settle-open"], ["속 보기", "hmx", "watch-mix-open"], ["목표", "hgo", "watch-goal-open"], ["추가", "watchForm", ""], ["목록", "wfBar", ""], ["백업", "bakBox", "watch-bak-open"]];
 // 지금 보이는 칸 이름만 고른다. seen(id) → 보이는지
 function wjpShown(list, seen) { return list.filter(x => seen(x[1])).map(x => x[0]); }
 if (typeof module !== "undefined") module.exports = { WATCH_JUMPS, wjpShown };

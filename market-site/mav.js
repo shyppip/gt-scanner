@@ -3,8 +3,9 @@
 // 마지막 종가가 각 선보다 몇 % 위·아래인지, 같은 쪽에 며칠째 있는지, 선이 최근 20거래일 동안 오르내린 폭,
 // 고른 기간 중 선 위에 있던 날의 비율, 지금보다 더 멀리 떨어져 있던 날이 며칠이었는지, 50일선과 200일선이 마지막으로 엇갈린 날을 보인다.
 // 지난 기록을 재고 센 것일 뿐 — 선을 넘는 것을 신호로 쓰지 않고, 방향·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-25: 같은 칸 안에 "종가가 선을 넘은 날 뒤"(mavAfter) — 넘은 날 찾기·며칠 뒤 등락·겹침 없이 세기·윌슨 구간은 macdx.js 의 mcx… 함수를 그대로 쓴다(MACD 칸과 같은 셈).
 // gap.js 다음에 불러온다. mavSma·mavLine·mavCross 는 node 로 테스트할 수 있다.
-const MAV_LINES = [20, 50, 200], MAV_SPANS = [["1년", 252], ["전체", 0]], MAV_SLOPE = 20;   // 표시용 관습값: 흔히 쓰는 세 선, 기울기는 20거래일 전 선 값과 견줌
+const MAV_LINES = [20, 50, 200], MAV_SPANS = [["1년", 252], ["전체", 0]], MAV_SLOPE = 20, MAV_HS = [5, 10, 20], MAV_NMIN = 10, MAV_SHORT = 3, MAV_LIST = 6;   // 표시용 관습값: 흔히 쓰는 세 선, 기울기는 20거래일 전 선 값과 견줌
 // 값 배열의 n개 단순 평균(그날 포함). 앞의 n−1개는 null
 function mavSma(values, n) {
   const out = new Array(values.length).fill(null); let s = 0;
@@ -40,10 +41,29 @@ function mavCross(rows, a, b) {
   for (let i = first + 1; i <= L; i++) { const s = sg(i); if (!s) continue; if (prev && s !== prev) { crosses.push({ d: R[i].d, dir: s }); lastI = i; } prev = s; }   // 두 선이 같은 값인 날은 건너뛰고 그 앞뒤 쪽을 견준다
   return { ready: true, gap: (A[L] / B[L] - 1) * 100, side: sg(L), crosses, last: crosses.length ? crosses[crosses.length - 1] : null, since: lastI == null ? null : L - lastI, first: R[first].d, to: R[L].d };
 }
-if (typeof module !== "undefined") module.exports = { mavSma, mavLine, mavCross, MAV_LINES, MAV_SLOPE };
+// 종가가 n일선을 넘은 날과 그 뒤 움직임. 그날의 선은 그날까지의 종가만으로 셈한다(뒤의 날을 쓰지 않음). span = 최근 거래일 수(0 = 선이 있는 날 전부)
+// F = macdx.js 의 셈 함수 묶음. 종가가 선과 꼭 같은 날은 넘은 것으로 세지 않고 앞 상태를 잇는다(mcxCross)
+// {ok, R, from, total, state("up"|"dn"|"flat"), run(넘은 날 = 1일째), up·dn {idx, segs, last, since, after, seg, hs[{h, sp, apart, ci, wait}]}, base[h 마다 모든 날]}
+function mavAfter(rows, n, span, F) {
+  const R = mavRows(rows), L = R.length - 1, first = n - 1; if (R.length < n + 1) return { ok: false, n, have: R.length, need: n + 1 };
+  const C = R.map(x => x.c), M = mavSma(C, n), X = F.mcxCross(M.map((m, i) => (m == null ? null : C[i] - m))), from = span ? Math.max(first, R.length - span) : first;
+  const all = []; for (let i = from; i <= L; i++) all.push(i);
+  const lastX = X.list.length ? X.list[X.list.length - 1] : null, st = X.sign[L];
+  const side = k => {
+    const pick = []; X.list.forEach((x, j) => { if (x.k === k && x.i >= from) pick.push(j); });
+    const idx = pick.map(j => X.list[j].i), segs = F.mcxSegs(R, X.list, pick), done = segs.filter(s => !s.open), last = idx.length ? idx[idx.length - 1] : null;
+    return { idx, segs, last, since: last == null ? null : L - last, after: last == null || last === L ? null : (C[L] / C[last] - 1) * 100,
+      seg: { n: done.length, days: F.mcxMed(done.map(s => s.n)), short: done.filter(s => s.n <= MAV_SHORT).length, ret: F.mcxSum(done.map(s => s.ret)) },
+      hs: MAV_HS.map(h => { const ok = idx.filter(i => i + h <= L), as = F.mcxSum(F.mcxFwd(R, F.mcxApart(ok, h), h));
+        return { h, sp: F.mcxSum(F.mcxFwd(R, idx, h)), apart: as, ci: as.n >= MAV_NMIN ? F.mcxWilson(as.up, as.n) : null, wait: idx.length - ok.length }; }) };
+  };
+  return { ok: true, n, R, from, total: all.length, state: st > 0 ? "up" : st < 0 ? "dn" : "flat", run: lastX ? L - lastX.i + 1 : null, lastX, up: side("up"), dn: side("dn"), base: MAV_HS.map(h => F.mcxSum(F.mcxFwd(R, all, h))) };
+}
+if (typeof module !== "undefined") module.exports = { mavSma, mavLine, mavCross, mavAfter, MAV_LINES, MAV_SLOPE, MAV_HS };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
-  let span = 252; try { const v = localStorage.getItem("chart-mav-n"); if (v != null && MAV_SPANS.some(x => String(x[1]) === v)) span = +v; } catch (e) { /* 기본 1년 */ }
+  let span = 252, xn = 20, xs = "up";   // 기억: "252"(예전 꼴) 또는 "252|50|dn"(센 기간 | 넘은 선 | 쪽)
+  try { const v = String(localStorage.getItem("chart-mav-n") || "").split("|"); if (MAV_SPANS.some(x => String(x[1]) === v[0])) span = +v[0]; if (MAV_LINES.indexOf(+v[1]) >= 0) xn = +v[1]; if (v[2] === "dn") xs = "dn"; } catch (e) { /* 기본 1년 · 20일선 · 위로 */ }
   const pct = (v, k) => (Math.abs(v) < 0.5 * Math.pow(10, -(k == null ? 1 : k)) ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(k == null ? 1 : k) + "%";
   const tone = v => (v > 0 ? "up" : v < 0 ? "down" : ""), ymd = d => d.slice(2).replace(/-/g, "/"), per = (k, n) => (n ? Math.round(k / n * 100) : 0) + "%";
   const usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -57,11 +77,15 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "#chartMav .mvt{position:relative;height:12px;border-radius:4px;background:var(--bg);overflow:hidden}#chartMav .mvt::after{content:\"\";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--muted)}"
       + "#chartMav .mvt i{position:absolute;top:0;bottom:0;border-radius:3px}#chartMav .mvt i.up{background:var(--up)}#chartMav .mvt i.down{background:var(--down)}"
       + "#chartMav .mvm small{font-size:11.5px;color:var(--muted);line-height:1.4}#chartMav .mvm small span{white-space:nowrap}#chartMav .mvp{display:flex;flex-direction:column;align-items:flex-end;min-width:0}"
+      + "#chartMav .mvxh{font-size:14px;color:var(--ink);font-weight:600;margin-top:10px;padding-top:12px;border-top:1px solid var(--line)}#chartMav .mvxg{display:flex;flex-wrap:wrap;gap:8px}#chartMav table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}"
+      + "#chartMav th,#chartMav td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere}#chartMav thead th{font-size:11.5px;color:var(--soft)}#chartMav th:first-child{text-align:left;width:21%}"
+      + "#chartMav td small,#chartMav th small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.35}#chartMav details summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var(--soft)}#chartMav details summary::before{content:\"▸\";margin-right:6px}#chartMav details[open] summary::before{content:\"▾\"}"
       + "#chartMav .mvp>span{font-weight:600}#chartMav .mvp small{font-size:11px;color:var(--muted);white-space:nowrap}#chartMav .mvr.wait>span:nth-child(2){grid-column:2/-1;color:var(--muted)}";
     document.head.appendChild(st);
     const box = document.createElement("section"); box.id = "chartMav"; box.className = "cdd"; box.setAttribute("aria-label", "이동평균선과의 거리");
-    box.addEventListener("click", e => { const b = e.target.closest("button[data-mvn]"); if (!b) return; span = +b.dataset.mvn; try { localStorage.setItem("chart-mav-n", String(span)); } catch (x) {}
-      paint(); const f = box.querySelector('[data-mvn="' + span + '"]'); if (f) f.focus({ preventScroll: true }); });
+    box.addEventListener("click", e => { const b = e.target.closest("button[data-mvn],button[data-mvxn],button[data-mvxs]"); if (!b) return; const D = b.dataset, q = D.mvn != null ? '[data-mvn="' + D.mvn + '"]' : D.mvxn != null ? '[data-mvxn="' + D.mvxn + '"]' : '[data-mvxs="' + D.mvxs + '"]';
+      if (D.mvn != null) span = +D.mvn; else if (D.mvxn != null) xn = +D.mvxn; else xs = D.mvxs; try { localStorage.setItem("chart-mav-n", span + "|" + xn + "|" + xs); } catch (x) {}
+      paint(); const f = box.querySelector(q); if (f) f.focus({ preventScroll: true }); });
     return box;
   }
   function row(wrap, x, top) {
@@ -75,6 +99,44 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (x.slope != null) { sm.appendChild(document.createTextNode(" · ")); add(sm, "span", "선 20일 변화 " + pct(x.slope)); }
     if (x.side) { sm.appendChild(document.createTextNode(" · ")); add(sm, "span", (x.side > 0 ? "더 멀리 위였던 날 " : "더 멀리 아래였던 날 ") + x.further + "일 / " + x.days + "일"); }
     const p = add(r, "div", null, "mvp"); add(p, "span", pct(x.dist), "num " + tone(x.dist)); add(p, "small", "위에 " + per(x.above, x.days), "num");
+  }
+  const segX = (to, label, list, cur, key) => { const g = add(to, "div", null, "seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
+    list.forEach(([t, v]) => { const x = add(g, "button", t); x.type = "button"; x.dataset[key] = String(v); x.setAttribute("aria-pressed", String(v === cur)); }); };
+  // "종가가 선을 넘은 날 뒤" — macdx.js 의 셈 함수가 아직 없으면(파일을 못 읽음) 그리지 않는다
+  function crossPart(box, rows) {
+    if (typeof mcxCross !== "function" || typeof mcxSegs !== "function" || typeof mcxSum !== "function" || typeof mcxFwd !== "function") return;
+    const T = mavAfter(rows, xn, span, { mcxCross, mcxSegs, mcxSum, mcxFwd, mcxApart, mcxWilson, mcxMed }), LN = xn + "일선", h = add(box, "p", "종가가 " + LN + "을 넘은 날 뒤", "mvxh"); h.id = "chartMavX";
+    const g = add(box, "div", null, "mvxg"); segX(g, "넘은 선", MAV_LINES.map(n => [n + "일선", n]), xn, "mvxn"); segX(g, "어느 쪽으로 넘은 날", [["위로 넘은 날", "up"], ["아래로 넘은 날", "dn"]], xs, "mvxs");
+    if (!T.ok) { add(box, "p", "저장 일봉이 " + T.have + "일뿐이라 " + LN + "을 넘은 날을 아직 셀 수 없습니다(" + T.need + "일 이상일 때 셉니다).", "cddw"); return; }
+    const R = T.R, E = R.length - 1, Z = T[xs], lab = xs === "up" ? "위로 넘은 날" : "아래로 넘은 날", back = xs === "up" ? "아래로" : "위로";
+    const big = add(box, "p", "지금 종가는 ", "mvbig"); add(big, "span", LN + (T.state === "flat" ? "과 같음" : T.state === "up" ? " 위" : " 아래"), "num");
+    big.appendChild(document.createTextNode(T.lastX ? " · " + ymd(R[T.lastX.i].d) + "에 " + (T.lastX.k === "up" ? "위로" : "아래로") + " 넘은 날부터 " + T.run + "거래일째" : " · 저장된 기록에서는 한 번도 넘지 않음"));
+    add(box, "p", ymd(R[T.from].d) + " ~ " + ymd(R[E].d) + " " + T.total + "거래일에 위로 넘은 날 " + T.up.idx.length + "번 · 아래로 넘은 날 " + T.dn.idx.length + "번."
+      + (Z.idx.length ? " 가장 최근 " + lab + "은 " + ymd(R[Z.last].d) + (Z.since ? " — 그 뒤 " + Z.since + "거래일 동안 " + pct(Z.after) + "." : " — 마지막 거래일입니다.") : " " + lab + "이 없어 아래에는 모든 날의 움직임만 적습니다."));
+    const t = add(box, "table"); t.setAttribute("aria-label", LN + "을 " + lab + "과 모든 날의 며칠 뒤 등락"); const hr = add(add(t, "thead"), "tr");
+    [["뒤", ""], [lab, "가운데 값"], ["오른 비율", "겹침 없이"], ["모든 날", "가운데 · 오른"]].forEach(([a, s]) => { const th = add(hr, "th", a); th.scope = "col"; if (s) add(th, "small", s); });
+    const tb = add(t, "tbody"), rate = r => (r == null ? "–" : Math.round(r * 100) + "%"), val = v => (v == null ? "–" : pct(v)), tn = v => (v == null || Math.abs(v) < 0.05 ? "" : tone(v));
+    Z.hs.forEach((x, j) => {
+      const tr = add(tb, "tr"), th = add(tr, "th", x.h + "거래일"), B = T.base[j]; th.scope = "row"; add(th, "small", x.sp.n + "번" + (x.wait ? " · 대기 " + x.wait : ""));
+      const a = add(tr, "td", val(x.sp.med), "num " + tn(x.sp.med)); add(a, "small", x.sp.n ? "평균 " + val(x.sp.mean) : "기록 없음");
+      const r = add(tr, "td", rate(x.sp.ratio), "num"); add(r, "small", !x.sp.n ? "" : !x.ci ? "표본 부족(" + x.apart.n + "번)" : rate(x.apart.ratio) + " (" + rate(x.ci[0]) + "~" + rate(x.ci[1]) + ")");
+      const d = add(tr, "td", val(B.med), "num " + tn(B.med)); add(d, "small", "오른 " + rate(B.ratio) + " · " + B.n + "번");
+    });
+    if (Z.hs.some(x => x.sp.n && !x.ci)) add(box, "p", "\"표본 부족\"은 서로 겹치지 않는 날이 " + MAV_NMIN + "번이 안 된다는 뜻입니다. 그 줄만으로 높다·낮다를 말하기 어렵습니다.", "cddw");
+    if (Z.idx.length) {
+      const G = Z.seg, open = Z.segs.find(s => s.open);
+      add(box, "p", G.n ? lab.replace(" 날", "") + " 뒤 " + back + " 다시 넘을 때까지 가운데 값 " + G.days + "거래일이 걸렸습니다(끝난 " + G.n + "번 가운데 " + G.short + "번은 " + MAV_SHORT + "거래일 안에 되돌아감). 그 사이 종가 등락은 가운데 값 " + pct(G.ret.med) + ", 오른 것 " + G.ret.up + "번."
+        + (open ? " 지금 이어지는 " + open.n + "거래일(" + pct(open.ret) + ")은 아직 끝나지 않아 세지 않았습니다." : "") : "넘은 뒤 " + back + " 다시 넘은 적이 아직 없습니다.");
+      const dt = add(box, "details"); add(dt, "summary", "최근 " + lab + " (" + Math.min(MAV_LIST, Z.segs.length) + "개)"); const t2 = add(dt, "table"); t2.setAttribute("aria-label", "최근 " + lab);
+      const h2 = add(add(t2, "thead"), "tr"); [["넘은 날", "이어진 날"], ["그 사이 등락", "다시 넘은 날까지"], ["5일 뒤", ""], ["20일 뒤", ""]].forEach(([a, s]) => { const th = add(h2, "th", a); th.scope = "col"; if (s) add(th, "small", s); });
+      const tb2 = add(t2, "tbody");
+      Z.segs.slice(-MAV_LIST).reverse().forEach(u => { const tr = add(tb2, "tr"), th = add(tr, "th", ymd(R[u.a].d), "num"); th.scope = "row"; add(th, "small", u.n + "거래일" + (u.open ? " · 진행 중" : ""));
+        const c = add(tr, "td", u.n ? pct(u.ret) : "–", "num " + (u.n ? tn(u.ret) : "")); add(c, "small", u.open ? "아직 안 끝남" : ymd(R[u.b].d));
+        [5, 20].forEach(k => { const f = u.a + k <= E ? (R[u.a + k].c / R[u.a].c - 1) * 100 : null; add(tr, "td", f == null ? "아직" : pct(f), "num " + tn(f)); }); });
+    }
+    const xg = add(box, "button", "비교 탭에서 넘은 횟수 견주기", "wbtn"); xg.type = "button"; xg.id = "chartMavXGo"; xg.dataset.v = ["x", xn, xs, span].join("|");   // 누르면 mavcmp.js 가 같은 선 · 쪽 · 기간으로 "선을 넘은 횟수" 보기를 연다(2026-12-25)
+    add(box, "small", "넘은 날 = 종가가 그날의 선 반대쪽으로 처음 간 날(그날까지의 종가만으로 셈). 며칠 뒤 = 넘은 날 종가에서 그 거래일 수 뒤 종가까지. 모든 날 = 센 기간의 모든 날에서 같은 거래일 수 뒤(견줄 기준). \"오른 비율\" 아래 작은 글씨 = 서로 겹치지 않는 날만 남겨 센 비율과 95% 윌슨 구간(" + MAV_NMIN + "번 이상일 때만). "
+      + "넘었는지는 장이 끝나야 알 수 있고 수수료·세금·환율·배당은 넣지 않았습니다. 지난 기록을 센 것일 뿐 신호가 아닙니다.");
   }
   function paint() {
     if (typeof books === "undefined" || typeof state === "undefined") return;
@@ -101,6 +163,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
           : "두 선이 다 있는 " + ymd(X.first) + " 이후 엇갈린 적이 없습니다."), "cddq");
     }
     if (span && ok.some(x => x.days < span)) add(box, "p", "선이 생긴 뒤 날이 " + span + "거래일보다 짧은 선은 있는 날만 셌습니다(" + ok.filter(x => x.days < span).map(x => x.n + "일선 " + x.days + "일").join(", ") + ").", "cddw");
+    crossPart(box, b.rows);
     add(box, "small", "N일선 = 그날까지 N거래일 종가의 단순 평균(차트의 5일선·20일선과 같은 방식). 거리 = 마지막 종가 ÷ 선 − 1. 며칠째 = 종가가 선의 같은 쪽에 이어서 있었던 거래일 수(\"이상\"은 선이 처음 생긴 날까지 이어짐). "
       + "선 20일 변화 = 지금 선 값 ÷ 20거래일 전 선 값 − 1. 위에 있던 날·더 멀리 있던 날 = 고른 기간(1년 = 최근 252거래일, 선이 있는 날만) 중 종가가 선 위였던 날 비율과, 지금보다 같은 쪽으로 더 멀리 떨어져 있던 날 수. "
       + "50일선이 200일선을 위로 넘는 것을 흔히 골든크로스, 아래로 넘는 것을 데드크로스라고 부르지만 여기서는 날짜만 적고 신호로 쓰지 않습니다. "

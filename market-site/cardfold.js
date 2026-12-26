@@ -3,11 +3,12 @@
 // 내용·계산은 지우거나 바꾸지 않는다(CSS 로 감추기만 함). 이 파일을 빼면 예전처럼 모두 펼친 화면으로 돌아간다. 커넥터는 부르지 않는다.
 // 처음 모습: 폭 820px 미만(휴대폰)은 접힘, 그보다 넓으면 펼침. 사용자가 누른 칸은 이 기기에 기억("ui-card-fold").
 // 바로가기 줄·"비교 탭에서 관심종목 전체와 보기"로 찾아간 칸은 저절로 펼친다(기억하지는 않음 — 다시 열면 원래대로).
+// 2026-12-23: 맨 끝에 "storage" 듣기 한 줄 — 백업 되살리기(mybackup.js ui.fold)가 접힘을 바꾸면 바로 반영한다.
 // 새 칸을 더하면 CF_CHART·CF_CMP 에 넣는다. cmpjump.js 다음(맨 끝)에 불러온다. cfParse·cfOpen·cfCount 는 node 로 테스트할 수 있다.
 // CF_CHART = [바로가기 이름(ui.js JUMPS), 칸 id]
-const CF_CHART = [["평단", "chartAvc"], ["낙폭", "chartDd"], ["나스닥", "chartUd"], ["평소", "chartMv"], ["실적", "chartEm"], ["원화", "chartKrw"], ["적립", "chartDca"], ["연속", "chartStk"], ["요일", "chartWkd"], ["갭", "chartGap"], ["평균선", "chartMav"], ["거래량", "chartVsp"], ["신고가", "chartHil"], ["보유", "chartHold"]];
+const CF_CHART = [["평단", "chartAvc"], ["낙폭", "chartDd"], ["나스닥", "chartUd"], ["평소", "chartMv"], ["실적", "chartEm"], ["원화", "chartKrw"], ["적립", "chartDca"], ["연속", "chartStk"], ["요일", "chartWkd"], ["월말·만기", "chartMtn"], ["갭", "chartGap"], ["평균선", "chartMav"], ["거래량", "chartVsp"], ["신고가", "chartHil"], ["보유", "chartHold"], ["레버리지", "chartLev"], ["날짜", "chartDsp"], ["닿기", "chartRch"], ["경제", "chartEcm"], ["하락", "chartDfp"], ["큰 날", "chartBst"], ["상대", "chartRsl"], ["흔들림", "chartVrl"], ["하루 폭", "chartDrg"], ["주간", "chartWky"], ["RSI", "chartRsz"], ["밴드", "chartBdz"], ["MACD", "chartMcx"], ["올해", "chartYtd"], ["분포", "chartRtd"], ["수익·흔들림", "chartRkr"], ["베타", "chartBtr"], ["달력", "chartDcl"], ["비용", "chartFee"], ["바뀔 값", "chartFlp"], ["따라 팔기", "chartTrl"], ["거래 쏠림", "chartVsd"], ["잠잠", "chartSqz"], ["멈춘 가격", "chartStz"], ["엇갈림", "chartDvw"], ["그날부터", "chartAvf"]];
 // CF_CMP = [칸 id, 접었을 때 보일 요약 id("" 이면 요약 없음)]
-const CF_CMP = [["cmpRelBox", ""], ["cmpDdBox", "cmpDdSum"], ["cmpMonBox", "cmpMonSum"], ["cmpUdBox", "cmpUdSum"], ["cmpEmBox", "cmpEmSum"], ["cmpKrwBox", "cmpKrwSum"], ["cmpDcaBox", "cmpDcaSum"], ["cmpStkBox", "cmpStkSum"], ["cmpWkdBox", "cmpWkdSum"], ["cmpGapBox", "cmpGapSum"], ["cmpMavBox", "cmpMavSum"], ["cmpVspBox", "cmpVspSum"], ["cmpHilBox", "cmpHilSum"], ["cmpHoldBox", "cmpHoldSum"], ["cmpMixBox", "cmpMixSum"]];
+const CF_CMP = [["cmpRelBox", ""], ["cmpDdBox", "cmpDdSum"], ["cmpMonBox", "cmpMonSum"], ["cmpUdBox", "cmpUdSum"], ["cmpEmBox", "cmpEmSum"], ["cmpKrwBox", "cmpKrwSum"], ["cmpDcaBox", "cmpDcaSum"], ["cmpStkBox", "cmpStkSum"], ["cmpWkdBox", "cmpWkdSum"], ["cmpGapBox", "cmpGapSum"], ["cmpMavBox", "cmpMavSum"], ["cmpVspBox", "cmpVspSum"], ["cmpHilBox", "cmpHilSum"], ["cmpHoldBox", "cmpHoldSum"], ["cmpMixBox", "cmpMixSum"], ["cmpFinBox", "cmpFinSum"], ["cmpZonBox", "cmpZonSum"], ["cmpYtdBox", "cmpYtdSum"], ["cmpWkyBox", "cmpWkySum"], ["cmpDrgBox", "cmpDrgSum"], ["cmpMcxBox", "cmpMcxSum"], ["cmpVrlBox", "cmpVrlSum"], ["cmpRtdBox", "cmpRtdSum"], ["cmpRkrBox", "cmpRkrSum"], ["cmpDgrBox", "cmpDgrSum"], ["cmpMpcBox", "cmpMpcSum"], ["cmpFlpBox", "cmpFlpSum"], ["cmpTrlBox", "cmpTrlSum"], ["cmpAvxBox", "cmpAvxSum"], ["cmpTgdBox", "cmpTgdSum"]];
 const CF_WIDE = 820;
 // 저장된 글자 → {id: 1(펼침)|0(접힘)}. 못 읽거나 모르는 id 는 버린다
 function cfParse(text) {
@@ -28,7 +29,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* 기억만 못 함 */ } };
   const $id = id => document.getElementById(id), sumOf = {}; CF_CMP.forEach(([id, s]) => { sumOf[id] = s; });
   const ids = { chart: CF_CHART.map(x => x[1]), compare: CF_CMP.map(x => x[0]) }, all = ids.chart.concat(ids.compare);
-  const isOpen = id => cfOpen(id, visit, saved, window.innerWidth);
+  // 화면 폭은 창 크기가 바뀔 때만 다시 묻는다. 칸마다 물으면 그때마다 브라우저가 화면 배치를 다시 셈해 느려진다(2026-12-25 속도 개선)
+  let winW = window.innerWidth; addEventListener("resize", () => { winW = window.innerWidth; }, true);
+  const isOpen = id => cfOpen(id, visit, saved, winW);
   const st = document.createElement("style");
   st.textContent = ".cfshut>*:not(.cfhead):not(.cfkeep){display:none!important}"
     + ".cfhead{align-self:stretch;display:flex!important;align-items:center;justify-content:space-between;gap:10px;min-height:40px;cursor:pointer;-webkit-tap-highlight-color:transparent}"
@@ -70,7 +73,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     }
     if (tab === "chart") { if (b.nextElementSibling !== first) first.before(b); }
     else if (first.firstElementChild !== b) first.prepend(b);
-    const L = ids[tab].map($id).filter(x => x && !x.hidden && x.firstElementChild).map(x => ({ open: !x.classList.contains("cfshut") })), o = L.filter(x => x.open).length, t = cfCount(L);
+    const L = ids[tab].map($id).filter(x => x && !x.hidden && x.firstElementChild && !(typeof window.cmhIsOff === "function" && window.cmhIsOff(x.id)))   /* cmphide.js 가 감춘 표는 세지 않는다 */
+      .map(x => ({ open: !x.classList.contains("cfshut") })), o = L.filter(x => x.open).length, t = cfCount(L);
     if (b.hidden !== !L.length) b.hidden = !L.length;
     if (b.firstChild.textContent !== t) b.firstChild.textContent = t;
     [...b.querySelectorAll("button")].forEach(x => { const off = x.dataset.cfall === "1" ? o === L.length : !o; if (x.disabled !== off) x.disabled = off; });
@@ -80,6 +84,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const told = () => requestAnimationFrame(() => { try { window.dispatchEvent(new Event("resize")); } catch (e) {} });
   function flip(id) { const v = isOpen(id) ? 0 : 1; saved[id] = v; delete visit[id]; save(); paint(); told(); }
   function goOpen(id) { if (!all.includes(id) || isOpen(id)) return; visit[id] = 1; paint(); told(); }
+  window.cfReveal = goOpen;   // 자리를 옮기지 않고 이번에만 펼친다(quickfind.js 가 접힌 표 안의 내보내기 단추로 갈 때)
 
   document.addEventListener("click", e => { const h = e.target.closest && e.target.closest(".cfhead"); if (h) flip(h.dataset.cf); });
   document.addEventListener("keydown", e => { const h = e.target.classList && e.target.classList.contains("cfhead") ? e.target : null; if (h && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); flip(h.dataset.cf); } });
@@ -89,6 +94,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   if (typeof window.cddGoTo === "function") { const prev = window.cddGoTo; window.cddGoTo = function (id = "cmpDdBox") { try { goOpen(id); } catch (e) {} return prev(id); }; }
   // 칸은 종목·기간을 바꾸거나 1분마다 가격이 올 때 다시 그려진다 → 다시 입힌다. 화면에 그려지기 전에 끝나 깜빡이지 않는다
   new MutationObserver(() => paint()).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  // mybackup.js 가 백업을 되살리거나 되돌리면 "ui-card-fold" 를 쓰고 "storage" 이벤트를 보낸다 → 다시 읽어 접고 편다(다른 창에서 바뀐 것도 같은 길)
+  addEventListener("storage", e => { if (e.key !== KEY && e.key !== null) return; try { saved = cfParse(localStorage.getItem(KEY)); } catch (x) { return; } Object.keys(visit).forEach(id => { delete visit[id]; }); paint(); told(); });
   let wide = window.innerWidth >= CF_WIDE; addEventListener("resize", () => { const w = window.innerWidth >= CF_WIDE; if (w !== wide) { wide = w; paint(); } });
   paint();
 })();

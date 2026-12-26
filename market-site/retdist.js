@@ -1,0 +1,131 @@
+// retdist.js — 차트 탭 "등락 분포 — 어디까지가 흔했나" 칸 (2026-12-23 개발 작업).
+// 저장된 확정 일봉 종가로 하루(또는 5·20거래일) 등락률을 모아, 그 값들이 어디에 얼마나 몰려 있었는지 센다.
+// 보이는 것: 가운데 절반·열에 아홉이 든 범위(분위수), 마지막 등락이 그 가운데 어디쯤인지, 오름·내림 방향을 나눈 구간별 날 수 막대,
+//           분위수 표(아래 1% ~ 위 1%), 가장 크게 오른·내린 날, 평균에서 표준편차의 2배·3배 넘게 벗어난 날 수와 종 모양(정규분포)이라면 나왔을 날 수.
+// movesize.js("오늘 움직임, 평소와 견주면")는 크기(절댓값)만 센다 — 이 칸은 오름·내림을 나눠 분포 전체를 본다.
+// 지난 기록을 세기만 한다 — 다음 날 방향·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// ytdview.js 다음에 불러온다. rtdRets·rtdWindow·rtdQuant·rtdStep·rtdBins·rtdStats·rtdPlace 는 node 로 테스트할 수 있다.
+const RTD_SPANS = [["1년", 252], ["전체", 0]], RTD_HS = [[1, "하루"], [5, "5거래일"], [20, "20거래일"]], RTD_MIN = 60;   // 표시용 관습값(60개 미만이면 세지 않음)
+const RTD_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10, 15, 20, 25, 50], RTD_HALF = 6, RTD_CORE = 4;   // 막대 한 칸의 폭 후보(%p). 0 을 가운데 두고 양쪽 6칸 + 그 밖 1칸씩 = 14칸, 아래 5% ~ 위 5% 범위가 양쪽 4칸 안에 들게 폭을 고른다
+const RTD_QS = [1, 5, 25, 50, 75, 95, 99], RTD_N2 = 0.0455003, RTD_N3 = 0.0026998;   // 정규분포에서 평균 ± 표준편차 2배·3배 밖에 놓일 비율
+// 확정 일봉 → h 거래일 등락률 [{d(끝 날), from(시작 날), r(%)}] (오래된 날이 앞). 확정 전 봉(live)과 이상한 값은 뺀다. h > 1 이면 하루씩 옮겨 가며 세므로 서로 겹친다
+function rtdRets(rows, h) {
+  const H = h > 0 ? Math.floor(h) : 1, R = (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0), out = [];
+  for (let i = H; i < R.length; i++) out.push({ d: R[i].d, from: R[i - H].d, r: (R[i].c / R[i - H].c - 1) * 100 });
+  return out;
+}
+// 최근 n 개(0 = 전부)
+function rtdWindow(rets, n) { const R = Array.isArray(rets) ? rets : []; return n ? R.slice(-n) : R.slice(); }
+// 분위수(0~100). 작은 순으로 줄 세운 값 사이를 곧게 이어 읽는다(흔히 쓰는 선형 보간, numpy 기본과 같음)
+function rtdQuant(sorted, p) {
+  const n = sorted.length; if (!n) return null;
+  const x = (n - 1) * Math.min(100, Math.max(0, p)) / 100, i = Math.floor(x), f = x - i;
+  return i + 1 < n ? sorted[i] + (sorted[i + 1] - sorted[i]) * f : sorted[n - 1];
+}
+// 막대 한 칸의 폭: 아래 5% ~ 위 5% 범위를 양쪽 4칸으로 덮는 가장 작은 후보(그 밖 2칸씩은 양 끝 몫)
+function rtdStep(lo, hi) {
+  const need = Math.max(Math.abs(lo), Math.abs(hi)) / RTD_CORE;
+  return RTD_STEPS.find(s => s >= need - 1e-9) || RTD_STEPS[RTD_STEPS.length - 1];
+}
+// 구간별 개수. 칸 = [lo, hi) — 아래 값은 들고 위 값은 안 든다(0.00% 는 "0 ~ +한 칸"에 든다). 맨 끝 두 칸은 그 밖 전부(lo·hi 가 null)
+function rtdBins(vals, step) {
+  const K = RTD_HALF, bins = [];
+  for (let k = -K - 1; k <= K; k++) bins.push({ lo: k < -K ? null : k * step, hi: k >= K ? null : (k + 1) * step, n: 0 });
+  vals.forEach(v => { if (!isFinite(v)) return; const k = Math.floor(v / step + 1e-9); bins[Math.min(2 * K + 1, Math.max(0, k + K + 1))].n++; });
+  return bins;
+}
+// rets = [{d, from, r}] → 요약. 표준편차는 표본 표준편차(n − 1 로 나눔)
+function rtdStats(rets) {
+  const L = (Array.isArray(rets) ? rets : []).filter(x => x && isFinite(x.r)), n = L.length; if (!n) return null;
+  const v = L.map(x => x.r), s = v.slice().sort((a, b) => a - b), mean = v.reduce((a, b) => a + b, 0) / n;
+  const sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (n - 1)) : 0;
+  const up = L.filter(x => x.r > 0), dn = L.filter(x => x.r < 0), avg = a => (a.length ? a.reduce((t, x) => t + x.r, 0) / a.length : null);
+  const q = {}; RTD_QS.forEach(p => { q[p] = rtdQuant(s, p); });
+  const out2 = sd > 0 ? L.filter(x => Math.abs(x.r - mean) > 2 * sd) : [], out3 = sd > 0 ? L.filter(x => Math.abs(x.r - mean) > 3 * sd) : [];
+  const step = rtdStep(q[5], q[95]);
+  return { n, mean, sd, q, step, bins: rtdBins(v, step), min: L.reduce((a, x) => (x.r < a.r ? x : a)), max: L.reduce((a, x) => (x.r > a.r ? x : a)),
+    nUp: up.length, nDown: dn.length, nFlat: n - up.length - dn.length, avgUp: avg(up), avgDown: avg(dn),
+    t2: out2.length, t2dn: out2.filter(x => x.r < mean).length, t3: out3.length, t3dn: out3.filter(x => x.r < mean).length, e2: n * RTD_N2, e3: n * RTD_N3 };
+}
+// 값 v 가 다른 값들(자기 자신 1개는 뺌) 가운데 어디인지: 더 낮았던 개수·더 높았던 개수·같은 개수, 아래에서 몇 %(같은 값은 절반씩)
+function rtdPlace(rets, v) {
+  const L = (Array.isArray(rets) ? rets : []).filter(x => x && isFinite(x.r)); let below = 0, above = 0, same = -1;
+  L.forEach(x => { if (x.r < v) below++; else if (x.r > v) above++; else same++; });
+  if (same < 0) same = 0; const m = below + above + same;
+  return { below, above, same, others: m, pct: m ? (below + same / 2) / m * 100 : null };
+}
+if (typeof module !== "undefined") module.exports = { rtdRets, rtdWindow, rtdQuant, rtdStep, rtdBins, rtdStats, rtdPlace, RTD_MIN, RTD_HALF, RTD_STEPS };
+
+if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
+  let span = 252, hz = 1;
+  try { const v = localStorage.getItem("chart-rtd-n"); if (v != null && RTD_SPANS.some(x => String(x[1]) === v)) span = +v;
+    const w = localStorage.getItem("chart-rtd-h"); if (w != null && RTD_HS.some(x => String(x[0]) === w)) hz = +w; } catch (e) { /* 기본 1년·하루 */ }
+  const pct = (v, d) => (Math.abs(v) < 0.5 * Math.pow(10, -(d == null ? 1 : d)) ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(d == null ? 1 : d) + "%", ymd = d => d.slice(2).replace(/-/g, "/");
+  const num = v => String(+Math.abs(v).toFixed(2)), edge = v => (v < 0 ? "\u2212" : v > 0 ? "+" : "") + num(v) + "%";
+  const add = (to, tag, text, c) => { const x = document.createElement(tag); if (c) x.className = c; if (text != null) x.textContent = text; to.appendChild(x); return x; };
+  function make() {
+    const st = document.createElement("style");
+    st.textContent = "#chartRtd{align-items:stretch}#chartRtd .seg{align-self:flex-start;background:var(--bg);flex-wrap:wrap}#chartRtd .seg button{min-height:40px}#chartRtd .rtdsegs{display:flex;flex-wrap:wrap;gap:6px 8px}#chartRtd .rtdbig{font-size:15px;color:var(--ink);font-weight:500}#chartRtd #chartRtdGo{align-self:flex-start}"
+      + "#chartRtd .rtdb{display:flex;flex-direction:column;gap:4px;margin:4px 0}#chartRtd .rtdr{display:grid;grid-template-columns:104px minmax(0,1fr) 34px;gap:8px;align-items:center;font-size:12.5px;color:var(--soft)}"
+      + "#chartRtd .rtdr .num{text-align:right;white-space:nowrap}#chartRtd .rtdt{height:12px;border-radius:4px;background:var(--bg);overflow:hidden}#chartRtd .rtdt i{display:block;height:100%;border-radius:4px}"
+      + "#chartRtd .rtdt i.up{background:var(--up)}#chartRtd .rtdt i.down{background:var(--down)}#chartRtd .rtdr.me{color:var(--ink);font-weight:600}#chartRtd .rtdr.me .rtdt{outline:2px solid var(--ma20);outline-offset:1px}"
+      + "#chartRtd .rtdz{border-top:1px dashed var(--line);margin:2px 0}#chartRtd .rtdq{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:6px;margin:4px 0}"
+      + "#chartRtd .rtdq div{background:var(--bg);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;gap:2px;min-width:0}#chartRtd .rtdq span{font-size:11.5px;color:var(--muted)}#chartRtd .rtdq b{font-size:13px;font-weight:600}";
+    document.head.appendChild(st);
+    const box = document.createElement("section"); box.id = "chartRtd"; box.className = "cdd"; box.setAttribute("aria-label", "등락 분포");
+    box.addEventListener("click", e => { const b = e.target.closest("button[data-rtn],button[data-rth]"); if (!b) return;
+      if (b.dataset.rtn != null) { span = +b.dataset.rtn; try { localStorage.setItem("chart-rtd-n", String(span)); } catch (x) {} }
+      else { hz = +b.dataset.rth; try { localStorage.setItem("chart-rtd-h", String(hz)); } catch (x) {} }
+      const q = b.dataset.rtn != null ? '[data-rtn="' + span + '"]' : '[data-rth="' + hz + '"]';
+      paint(); const f = box.querySelector(q); if (f) f.focus({ preventScroll: true }); });
+    return box;
+  }
+  function paint() {
+    if (typeof books === "undefined" || typeof state === "undefined") return;
+    const after = ["chartYtd", "chartMcx", "chartBdz", "chartRsz", "chartWky", "chartDrg", "chartVrl", "chartRsl", "chartBst", "chartDfp", "chartEcm", "chartRch", "chartDsp", "chartLev", "chartHold", "chartHil", "chartDd"].map(i => document.getElementById(i)).find(Boolean); if (!after || !after.parentNode) return;
+    const box = document.getElementById("chartRtd") || make(); if (after.nextElementSibling !== box) after.after(box);
+    const sym = state.sym, b = sym ? books[sym] : null; if (!b || !b.rows) { box.hidden = true; return; }
+    box.hidden = false; box.textContent = ""; add(box, "b", "등락 분포 — 어디까지가 흔했나 · " + sym);
+    const hname = (RTD_HS.find(x => x[0] === hz) || RTD_HS[0])[1], all = rtdRets(b.rows, hz), W = rtdWindow(all, span);
+    const segs = add(box, "div", null, "rtdsegs");
+    const s1 = add(segs, "div", null, "seg"); s1.setAttribute("role", "group"); s1.setAttribute("aria-label", "센 기간");
+    RTD_SPANS.forEach(([t, n]) => { const x = add(s1, "button", t); x.type = "button"; x.dataset.rtn = String(n); x.setAttribute("aria-pressed", String(n === span)); });
+    const s2 = add(segs, "div", null, "seg"); s2.setAttribute("role", "group"); s2.setAttribute("aria-label", "등락을 재는 길이");
+    RTD_HS.forEach(([h, t]) => { const x = add(s2, "button", t); x.type = "button"; x.dataset.rth = String(h); x.setAttribute("aria-pressed", String(h === hz)); });
+    if (W.length < RTD_MIN) { add(box, "p", "표본 부족: " + hname + " 등락을 " + W.length + "개밖에 셀 수 없습니다(" + RTD_MIN + "개 이상이어야 셉니다).", "cddw"); return; }
+    const S = rtdStats(W), last = W[W.length - 1], P = rtdPlace(W, last.r), Q = S.q;
+    add(box, "p", hname + " 등락의 절반은 " + pct(Q[25]) + " ~ " + pct(Q[75]) + ", 열에 아홉은 " + pct(Q[5]) + " ~ " + pct(Q[95]) + " 사이였습니다.", "rtdbig");
+    const lp = add(box, "p", (hz > 1 ? "마지막 " + hname + "(" + ymd(last.from) + " → " + ymd(last.d) + " 종가) " : "마지막 거래일(" + ymd(last.d) + ") "));
+    add(lp, "span", pct(last.r, 2), "num " + (last.r < 0 ? "down" : last.r > 0 ? "up" : ""));
+    lp.appendChild(document.createTextNode(" — 다른 " + P.others + "개 가운데 이보다 낮았던 것 " + P.below + "개 · 높았던 것 " + P.above + "개" + (P.same ? " · 같은 것 " + P.same + "개" : "") + "(아래에서 " + P.pct.toFixed(0) + "% 자리)."));
+    add(box, "p", "가장 크게 내린 " + (hz > 1 ? "구간 " : "날 ") + ymd(S.min.d) + " " + pct(S.min.r) + " · 가장 크게 오른 " + (hz > 1 ? "구간 " : "날 ") + ymd(S.max.d) + " " + pct(S.max.r) + (hz > 1 ? "(끝 날 기준)." : "."));
+    add(box, "p", "오른 것 " + S.nUp + "개(평균 " + (S.avgUp == null ? "—" : pct(S.avgUp, 2)) + ") · 내린 것 " + S.nDown + "개(평균 " + (S.avgDown == null ? "—" : pct(S.avgDown, 2)) + ")" + (S.nFlat ? " · 보합 " + S.nFlat + "개" : "")
+      + ". 전체 평균 " + pct(S.mean, 2) + ", 가운데 값 " + pct(Q[50], 2) + ".", "cddq");
+    if (span && W.length < span) add(box, "p", "시세가 짧아 " + W.length + "개만 셌습니다.", "cddw");
+    if (hz > 1) add(box, "p", hname + " 등락은 하루씩 옮겨 가며 센 것이라 서로 겹칩니다(겹치지 않게 세면 약 " + Math.floor(W.length / hz) + "개). 개수가 많아 보여도 서로 다른 정보는 그만큼뿐입니다.", "cddw");
+    // 구간별 막대 — 위가 가장 크게 오른 쪽
+    const wrap = add(box, "div", null, "rtdb"), top = Math.max(1, ...S.bins.map(x => x.n)), st = S.step;
+    const meK = Math.min(2 * RTD_HALF + 1, Math.max(0, Math.floor(last.r / st + 1e-9) + RTD_HALF + 1));
+    for (let k = S.bins.length - 1; k >= 0; k--) {
+      const B = S.bins[k], isUp = B.lo != null && B.lo >= 0, r = add(wrap, "div", null, "rtdr" + (k === meK ? " me" : ""));
+      add(r, "span", B.lo == null ? edge(B.hi) + " 미만" : B.hi == null ? edge(B.lo) + " 이상" : (B.lo === 0 ? "0%" : edge(B.lo)) + " ~ " + (B.hi === 0 ? "0%" : edge(B.hi)), "num");
+      const t = add(r, "div", null, "rtdt"); t.setAttribute("aria-hidden", "true"); add(t, "i", null, isUp ? "up" : "down").style.width = (B.n / top * 100).toFixed(1) + "%";
+      add(r, "span", String(B.n), "num");
+      if (k === RTD_HALF + 1) { const z = add(wrap, "div", null, "rtdz"); z.setAttribute("aria-hidden", "true"); }
+    }
+    // 분위수 표
+    const qb = add(box, "div", null, "rtdq"); qb.setAttribute("role", "group"); qb.setAttribute("aria-label", "분위수");
+    [[1, "아래 1%"], [5, "아래 5%"], [25, "아래 25%"], [50, "가운데"], [75, "위 25%"], [95, "위 5%"], [99, "위 1%"]].forEach(([p, t]) => { const c = add(qb, "div"); add(c, "span", t); add(c, "b", pct(Q[p], 2), "num"); });
+    add(box, "p", "평균에서 표준편차(" + S.sd.toFixed(2) + "%p)의 2배 넘게 벗어난 것 " + S.t2 + "개(내림 쪽 " + S.t2dn + " · 오름 쪽 " + (S.t2 - S.t2dn) + ") — 종 모양(정규분포)이었다면 약 " + S.e2.toFixed(1) + "개. 3배 넘게는 " + S.t3 + "개(내림 쪽 " + S.t3dn + " · 오름 쪽 " + (S.t3 - S.t3dn) + ") — 정규분포라면 약 " + S.e3.toFixed(1) + "개."
+      + (hz > 1 ? " 겹쳐 센 값이라 큰 움직임 하나가 여러 번 세어집니다." : ""), "cddq");
+    if (typeof cmp !== "undefined" && typeof order !== "undefined" && Array.isArray(order) && order.length > 1) { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartRtdGo"; go.dataset.n = String(span); go.dataset.h = String(hz); }   // 누르면 distcmp.js 가 비교 탭 "분포" 표를 같은 기간·길이로 연다(2026-12-23)
+    add(box, "small", (hz > 1 ? hname + " 등락 = " + hz + "거래일 전 종가 대비 그날 종가. " : "하루 등락 = 전일 종가 대비 그날 종가(정규장 종가끼리). ")
+      + "\"아래 5%\" = 스무 번에 한 번꼴로 이 값보다 더 내렸다는 뜻(분위수, 값 사이는 곧게 이어 읽음). 막대 = 구간별 개수(한 칸 " + num(st) + "%p, 아래 값은 들고 위 값은 안 듦 — 0.00% 는 \"0% ~\" 칸), 점선 = 0%, 파란 테두리 = 마지막 값이 든 칸. "
+      + "표준편차의 2배·3배 비교는 실제 등락이 종 모양보다 양 끝이 두꺼운지 보는 참고 값입니다. "
+      + "센 것 " + W.length + "개(" + W[0].d + " ~ " + last.d + "), 저장된 확정 일봉 종가(분할 조정, 배당 미반영) 기준이라 받아 둔 지금 가격은 넣지 않았습니다. "
+      + "지난 기록을 센 것일 뿐 앞으로의 등락 범위나 확률이 아니며, 매수·매도 추천이 아닙니다.");
+  }
+  window.paintChartRtd = paint;
+  // app.js 의 render() 가 부르는 paintChartMon(ytdview.js 까지 감싼 것) 뒤에 이어서 그린다
+  if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
+})();

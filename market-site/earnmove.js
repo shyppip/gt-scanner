@@ -88,6 +88,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     add(box, "small", "막대 = 발표 직전 정규장 종가에서 발표 뒤 첫 정규장 종가까지, 날짜 = 발표일(미국 동부), 시가 = 같은 기준에서 그날 시작 가격까지, 이후 5일 = 그 종가에서 5거래일 뒤 종가까지. ±값은 오름·내림 구분 없는 크기의 가운데 값, 평소 하루는 최근 1년에서 발표 직후 날을 뺀 "
       + S.usualDays + "거래일. 발표일: SEC 8-K 접수 시각(" + (m || "시각 미확인") + " 한국시간 확인), 가격: 저장된 확정 일봉 " + b.rows[0].d + "부터(분할 조정, 배당 미반영). 지난 기록일 뿐 예측이나 매수·매도 추천이 아닙니다.");
     const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartEmGo";   // 누르면 earncmp.js 가 연다
+    if (typeof window.epaPaint === "function") { try { window.epaPaint(box, sym, F.data.items); } catch (e) { /* 발표 앞뒤 흐름(earnpath.js)만 빠진다 */ } }
   }
   window.paintChartEm = paint;
   // app.js 의 render() 가 부르는 paintChartMon(updown.js·movesize.js 가 감싼 것) 뒤에 이어서 그린다

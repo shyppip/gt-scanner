@@ -459,7 +459,7 @@ function coSplitLine(sym, rows) {
 }
 function paintCompany() {
   const box = $("xCoView"); if (!box || !CO.sym) return;
-  const s = CO.sym, u = X.data, x = u ? u.items.find(v => v.sym === s) : null, b = books[s];
+  const s = CO.sym, u = X.data, ow = typeof clsOwnOf === "function" ? clsOwnOf(u, s) : null, x = u ? u.items.find(v => v.sym === s) : null, b = books[s];
   const name = (x && x.name) || (b && b.name) || "", isEtf = (x && x.type === "etf") || (b && b.type === "etf");
   const listed = new Set(watchItems(order, W.docs).map(v => v.sym)).has(s);
   const fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, none = `<span class="conone">확인된 자료 없음</span>`;
@@ -480,6 +480,9 @@ function paintCompany() {
       + fact("속한 지수", esc(indexText(x)) || none)
       + fact("시가총액", x.cap_b == null ? none : `<b class="num">${capText(x.cap_b)}</b>${day}`)
       + (all ? fact("시가총액 크기", `수집된 회사 ${all.total}곳 중 <b class="num">${all.rank}</b>번째` + (sec ? ` · ${esc(sectorName(x.sector))} ${sec.total}곳 중 <b class="num">${sec.rank}</b>번째` : "")) : "");
+  } else if (u && ow) {   // 목록 밖이지만 섹터·산업을 확인해 둔 내 종목
+    facts += fact("섹터", esc(sectorName(ow.sector) || ow.sector)) + fact("산업", ow.industry ? esc(ow.industry) : none)
+      + fact("시가총액", none + " <small>— 시장 탐색 목록에 없는 종목</small>");
   } else if (u) {
     facts += fact("분류·시가총액", `시장 탐색 목록(수집된 ${u.items.length}개)에 없는 종목이라 섹터·산업·시가총액 자료가 없습니다.`);
   } else {
@@ -533,21 +536,21 @@ function paintCompany() {
       : "관심종목에 추가하면 다음 자동 업데이트(최대 1시간) 때 시세를 찾아 채웁니다."}</p>`;
   }
 
-  // ── 같은 산업 종목 ──
+  // ── 같은 산업 종목 ── (목록 밖 종목 ow 는 이 줄 목록에 넣지 않고, 같은 산업의 다른 종목만 보인다)
   let peers = "";
-  if (x) {
-    const list = peersOf(u.items, x);
-    if (list.length > 1) {
+  if (x || ow) {
+    const px = x || ow, list = peersOf(u.items, px);
+    if (list.length > (x ? 1 : 0)) {
       const max = Math.max(...list.map(v => v.cap_b || 0)) || 1, me = list.findIndex(v => v.sym === s);
       let show = list.slice(0, CO.shown); if (me >= CO.shown) show = show.concat(list[me]);   // 지금 보는 종목은 항상 보이게
-      peers = `<h2 class="dsh">같은 산업 종목 <small>${esc(x.industry)} · ${list.length}개</small></h2>
+      peers = `<h2 class="dsh">같은 산업 종목 <small>${esc(px.industry)} · ${list.length}개</small></h2>
         <ul class="copeers">${show.map(v => `<li><button type="button" data-co-open="${esc(v.sym)}"${v.sym === s ? ' class="me" aria-current="true"' : ""}>
           <span class="cpn"><b>${esc(v.sym)}</b><small>${esc(v.name || "")}</small></span><span class="num">${capText(v.cap_b)}</span>
           <span class="sbar"><i style="width:${Math.max(1, (v.cap_b || 0) / max * 100).toFixed(1)}%"></i></span></button></li>`).join("")}</ul>
         <div class="xacts coacts">${list.length > CO.shown ? `<button type="button" class="wbtn" data-co="more">${Math.min(10, list.length - CO.shown)}개 더 보기</button>` : ""}<button type="button" class="wbtn" data-co="ind">시장 탐색에서 이 산업만 보기</button></div>
-        <p class="foot">시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다. 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
-    } else if (x.industry) {
-      peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(x.industry)})의 다른 종목이 없습니다.</p>`;
+        <p class="foot">시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
+    } else if (px.industry) {
+      peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(px.industry)})의 다른 종목이 없습니다.</p>`;
     }
   }
   const back = CO.from === "chart" ? "차트로" : CO.from === "watch" ? "관심종목으로" : CO.from === "explore-sector" ? "섹터 비교로" : "종목 목록으로";
@@ -578,7 +581,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     if (act === "back") { X.msg = ""; closeCompany(); }
     else if (act === "chart") { const sym = CO.sym; X.msg = ""; CO.sym = null; X.mode = "list"; exploreMode("list"); openChart(sym); }
     else if (act === "more") { CO.shown += 10; paintCompany(); }
-    else if (act === "ind" && x) { CO.sym = null; exploreShow(x.sector, x.industry); }
+    else if (act === "ind" && (x || clsOwnOf(X.data, CO.sym))) { const c = x || clsOwnOf(X.data, CO.sym); CO.sym = null; exploreShow(c.sector, c.industry); }
     else if (act === "add") {
       const keep = $("watchAdd").value;   // 관심종목 탭에 쓰던 입력은 건드리지 않는다
       Promise.resolve(watchAdd(CO.sym)).then(() => { $("watchAdd").value = keep; X.msg = W.msg; paintCompany(); });

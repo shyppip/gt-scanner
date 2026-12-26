@@ -1,0 +1,151 @@
+// symcopy.js — 차트 탭 "한눈에 보기" 카드 안 "이 종목 요약 복사" (2026-12-25 개발 작업).
+// 보고 있는 종목 하나의 값(종가 · 지금 가격 · 기간 등락 · QQQ 와 견주기 · 1년 범위 · 이동평균선 · RSI · MACD · 볼린저 밴드 · ATR · 거래량 · 실적 · 다음 일정 · 옵션 시장 · 뉴스 분위기 · 내 브리핑)을 글 하나로 모아 복사한다. 메모나 Claude 대화에 붙여 넣을 때 쓴다.
+// 새 셈법은 없다. 이미 있는 함수를 부른다 — glance.js glRange · glNext · glDays · glWeekday, flipview.js flpState, indicators.js atrOf · volAvgOf, volroll.js vrlSeries, cmpexport.js cxpPct · cxpFill · cxpSource, 안내 문구 XEX_FOOT(xexport.js).
+// 확정된 일봉만 쓴다(live 행 제외). 지금 가격은 watchnow.js 가 이미 받아 둔 값을 trailview.js trlLiveOf 의 규칙(6시간 안 · 마지막 종가 뒤 · 분할 의심 없음)으로 거른 것만 한 줄 넣고, 지표는 지금 가격으로 다시 셈하지 않는다.
+// 평균 단가 · 주식 수 · 손익 · 메모 같은 내 보유 값은 넣지 않는다(다른 곳에 붙여 넣는 글이라서). 점수 · 추천 · 예측도 만들지 않는다(고정 규칙 1-6).
+// 옵션 시장 · 뉴스 분위기(2026-12-25 20시대 개발 작업)는 odds.js 의 window.odds.give 가 넘기는, 그 화면이 이미 받아 둔 값이다. 고정 규칙 6-6 에 걸리면(정규장 밖이라 호가가 오래됨 · 가까운 계약 없음) 확률 대신 "판단 불가(이유)"를 적는다.
+// "질문도 붙이기"는 글 맨 앞에 Claude 에게 물을 말을 더할 뿐, 이 화면이 Claude 를 부르지는 않는다. 커넥터 호출 0, 저장하는 값 0.
+// glance.js 의 paint 가 카드를 다시 그릴 때마다 window.sycGive(카드 몸통, 자료)를 부른다. sycText · sycBack 은 node 로 테스트할 수 있다(전역 함수들을 먼저 넣어 줄 것).
+const SYC_SPANS = [["5거래일", 5], ["1개월(22거래일)", 22], ["3개월(63거래일)", 63], ["1년(252거래일)", 252]];
+const SYC_ASK = "아래 값만 근거로 이 종목의 지금 상태를 정리해 줘. ① 확인된 사실 ② 서로 어긋나는 점 ③ 더 확인할 것 순서로 짧게. 기준일이 오래됐으면 먼저 알려 주고, 사실과 추정을 구분해 줘. 매수·매도 결론과 가격 예측은 빼 줘.";
+const sycRows = rows => (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0);
+// n 거래일 전 종가 대비 등락 %와 그 시작 날. 같은 두 날의 QQQ 종가가 둘 다 있을 때만 QQQ 등락 q 도
+function sycBack(R, n, Q) {
+  const L = R.length - 1; if (L < n) return null;
+  const a = R[L - n], z = R[L], at = d => { const x = Q && Q.find(r => r.d === d); return x ? x.c : null; }, qa = at(a.d), qz = at(z.d);
+  return { from: a.d, pct: (z.c / a.c - 1) * 100, q: qa && qz ? (qz / qa - 1) * 100 : null };
+}
+const sycUsd = v => (v < 0 ? "\u2212$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const sycEok = t => (t.val < 0 ? "\u2212$" : "$") + (Math.abs(t.val) / 1e8).toLocaleString("en-US", { maximumFractionDigits: Math.abs(t.val) >= 1e11 ? 0 : 1 }) + "억";
+// 옵션 확률을 적을 수 없는 이유(고정 규칙 6-6). 적어도 되면 "" — op = odds.js give().op
+function sycOpStop(op) {
+  const R = op.res, C = R.cmp || {}, g = C.dg || {};
+  if (!(R.S > 0) || R.up == null) return "기준가나 확률 값이 없음";
+  if (R.days <= 5) return "만기가 5일 안";
+  if (!R.St) return "기준가 체결 시각을 모름(저장 종가)";
+  if (op.F && op.F.off) return "정규장 밖 — 기준가가 계산 때보다 " + op.F.lagAgo + " 전 체결";
+  if (C.atmK == null || Math.abs(C.atmK / R.S - 1) > 0.05) return "기준가 ±5% 안에 쓸 계약이 없음";
+  if (g.p == null) return g.why || "콜 가격 차이로 견줄 수 없음";
+  return g.n < 5 ? "쓸 수 있는 계약이 5개 미만" : "";
+}
+// 옵션 시장 줄들. (가) 호가 범위 (나) 스큐 영향 (다) 통계적 신뢰구간 없음을 나눠 적는다(고정 규칙 6-1)
+function sycOpt(op) {
+  if (!op) return ["아직 읽지 못함"]; const R = op.res, L = [], p = v => (v * 100).toFixed(0) + "%";
+  if (op.state === "busy") return ["옵션 값을 아직 받지 못함"]; if (op.state === "err" || !R) return ["옵션 값을 받지 못함"];
+  const C = R.cmp || {}, g = C.dg || {}, V = C.verdict, why = sycOpStop(op);
+  L.push(R.exp + " 만기(" + R.days + "일 뒤) 콜옵션 · 기준가 " + sycUsd(R.S) + "(" + op.F.fr.replace(/^기준가 /, "") + ", 한국시간)");
+  if (why) L.push("위에 있을 확률: 판단 불가(" + why + ")");
+  else {
+    L.push("만기 때 기준가보다 위에 있을 위험중립 확률: 가운데 IV 하나로 " + p(R.up) + (C.upLo != null ? "(호가 범위 " + (C.upLo * 100).toFixed(1) + "~" + (C.upHi * 100).toFixed(1) + "%)" : "") + (C.upSkew != null ? " · IV 기울기(스큐) 반영 " + p(C.upSkew) : "") + " · 콜 가격 차이로 " + p(g.p) + "(호가 범위 " + p(g.lo) + "~" + p(g.hi) + ")");
+    if (V) L.push("두 계산의 차이: " + (V.kind === "noise" ? "호가 폭 안이라 구분 불가" : V.kind === "skew" ? "스큐 영향" : "설명 안 됨 — 판단 보류") + (V.warn ? " · 10%p 넘게 달라 덜 믿을 만함" : "") + (g.breaks > 0 ? " · 호가 잡음 큼" : "") + (g.hi - g.lo > 0.5 ? " · 콜 가격 차이의 호가 범위가 50%p 를 넘어 그 값은 근거가 약함" : ""));
+    L.push("80% 범위" + (R.est ? "(일부 추정)" : "") + ": " + sycUsd(R.lo80) + " ~ " + sycUsd(R.hi80));
+  }
+  L.push("옵션 변동성(IV) " + p(R.iv) + (op.rv != null ? " · 최근 20거래일 실제 변동성(RV) " + p(op.rv) : ""));
+  L.push(op.evOk ? (op.ev.length ? "만기 전 큰 일정: " + op.ev.join(", ") : "만기 전 큰 일정: 일정 목록에 없음") : "만기 전 큰 일정: 일정 자료를 읽지 못함");
+  if (op.F.stale && !why) L.push("주의: " + op.F.why.map(x => x.replace(/\(종목을.*\)$/, "")).join(" · "));
+  L.push((why ? "" : "위험중립 확률은 실제 확률과 다를 수 있음 · 호가 범위는 신뢰구간이 아님 · 통계적 신뢰구간 없음(시장 가격 기반 값) · ") + "금리 4% · 배당 0 가정" + " · Alpaca 참고 호가(indicative)");
+  return L;
+}
+// 뉴스 분위기 줄들. mood = odds.js give().mood
+function sycMood(m, etf) {
+  if (!m || m.kind === "loading") return ["불러오는 중 — 잠시 뒤 다시 복사"]; if (m.kind === "fail") return ["자료를 읽지 못함"];
+  if (m.kind !== "ok" || !m.T) return [etf ? "ETF 는 자료를 모으지 않음" : "이 종목은 자료 없음"];
+  const T = m.T, s = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(2), N = Array.isArray(T.news) ? T.news : [], one = x => String(x == null ? "" : x).replace(/\s+/g, " ").trim(), L = [];
+  if (m.F.stale) L.push("주의: 오래된 자료(" + m.F.fr + "). 지금 분위기와 다를 수 있음");
+  L.push("기사 어조 " + s(T.cur) + "(" + m.tone + ", \u22121 부정 ~ +1 긍정)" + (typeof T.base === "number" ? " · 1주 평균 " + s(T.base) : "") + (m.vol ? " · 보도량 " + m.vol : ""));
+  if (T.summary_ko) L.push("요약: " + one(T.summary_ko));
+  [["긍정 기사", n => n.sent > 0], ["부정 기사", n => n.sent < 0]].forEach(([k, f]) => N.filter(f).slice(0, 2).forEach(n => L.push(k + " " + s(n.sent) + ": " + one(n.title) + " (" + one(n.src) + ", " + one(n.date) + ")")));
+  L.push("출처: Bigdata.com 감성 보고서 · " + m.F.fr + "(한국시간)");
+  return L;
+}
+// o = {sym, name, etf, rows, q(QQQ 일봉 | null), today(미국 동부 날짜), live(trlLiveOf 결과 | null), kst(ms → 글자), odds(odds.js give 결과 | null), fin{state "ok|none|failed|loading|etf", F glFinFacts}, next(glNext 결과 | null), brief(report.js 의 한 종목 | null), briefDay, base(이어 붙인 종목의 저장본 마지막 날 | null), source, ask}
+function sycText(o) {
+  const R = sycRows(o.rows); if (R.length < 2) return "";
+  const n = R.length, z = R[n - 1], C = R.map(r => r.c), S = flpState(C), P = (v, k = 1) => cxpPct(v, k), L = [], head = t => L.push("", "[" + t + "]"), gap = p => P((z.c / p - 1) * 100);
+  if (o.ask) L.push(SYC_ASK, "");
+  L.push(o.sym + (o.name ? " " + o.name : "") + (o.etf ? " (ETF)" : "") + " — 종목 요약", "마지막 확정 종가 " + sycUsd(z.c) + " (" + z.d + ") · 하루 " + P((z.c / C[n - 2] - 1) * 100, 2) + " · 실시간 아님");
+  const late = glDays(z.d, o.today); if (late > 4) L.push("주의: 저장된 종가가 오늘(미국 " + o.today + ")보다 " + late + "일 앞선 것. 아래 등락 · 지표는 모두 " + z.d + "까지의 값");
+  if (o.live && o.live.why) L.push("지금 가격은 뺌 — " + o.live.why);
+  else if (o.live) L.push("지금 가격 " + sycUsd(o.live.px) + " (" + o.kst(o.live.at) + " 한국시간, " + (o.live.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ") · 위 종가보다 " + P((o.live.px / z.c - 1) * 100, 2) + " · 아래 지표에는 넣지 않음");
+
+  head("기간 등락"); let qn = false;
+  SYC_SPANS.forEach(([t, k]) => { const b = sycBack(R, k, o.sym === "QQQ" ? null : sycRows(o.q)); if (!b) return L.push(t + ": 저장 일봉이 모자람");
+    if (b.q != null) qn = true; L.push(t + " " + P(b.pct) + (b.q != null ? " · 같은 기간 QQQ " + P(b.q) + " · 차이 " + P(b.pct - b.q).replace("%", "%p") : "") + " (" + b.from + " 종가부터)"); });
+  const G = glRange(R);
+  if (G) L.push((G.full ? "1년(252거래일)" : "저장된 " + G.span + "거래일") + " 장중 범위 " + sycUsd(G.lo) + "(" + G.loDay + ") ~ " + sycUsd(G.hi) + "(" + G.hiDay + ") · 최고가 대비 " + P(G.fromHi) + " · 최저가 대비 " + P(G.fromLo) + " · 범위 안 위치 " + G.pos.toFixed(0) + "%");
+
+  head("이동평균선 · 지표");
+  L.push([20, 50, 200].map(k => k + "일선 " + (S.ma[k] == null ? "일봉 모자람" : sycUsd(S.ma[k]) + "(종가가 " + gap(S.ma[k]) + ")")).join(" · "));
+  if (S.rsi != null) L.push("RSI 14: " + S.rsi.toFixed(1) + (S.rsi >= 70 ? " (70 이상)" : S.rsi <= 30 ? " (30 이하)" : " (30과 70 사이)"));
+  if (S.macd != null) L.push("MACD 12·26·9: " + S.macd.toFixed(2).replace("-", "\u2212") + " · 신호선 " + S.sig.toFixed(2).replace("-", "\u2212") + " → 신호선 " + (S.macd > S.sig ? "위" : "아래") + ", 0선 " + (S.macd > 0 ? "위" : "아래"));
+  if (S.up != null) L.push("볼린저 밴드 20·2: " + sycUsd(S.dn) + " ~ " + sycUsd(S.up) + " · 종가는 " + (z.c > S.up ? "위 밴드 밖" : z.c < S.dn ? "아래 밴드 밖" : "밴드 안"));
+  const at = atrOf(R)[n - 1], va = volAvgOf(R)[n - 1], V = vrlSeries(R, 20), v = V[V.length - 1];
+  if (at != null) L.push("ATR 14(하루 폭): " + sycUsd(at) + " · 종가의 " + (at / z.c * 100).toFixed(1) + "%");
+  if (v) L.push("최근 20거래일 변동성(연환산): " + v.v.toFixed(0) + "%");
+  if (va > 0 && z.v > 0) L.push("거래량: " + z.v.toLocaleString("en-US") + "주 · 앞 20거래일 평균의 " + (z.v / va).toFixed(2) + "배");
+
+  head("실적"); const f = o.fin || {}, F = f.F;
+  if (o.etf) L.push("ETF 라 회사 실적이 없음");
+  else if (f.state === "ok" && F && (F.rev || F.ni || F.eps)) {
+    const y = q => (q == null ? "" : "(1년 전 4분기보다 " + P(q) + ")"), a = [];
+    if (F.rev) a.push("매출 " + sycEok(F.rev) + y(F.revYoy)); if (F.ni) a.push("순이익 " + sycEok(F.ni) + y(F.niYoy)); if (F.eps) a.push("EPS " + sycUsd(F.eps.val) + y(F.epsYoy)); else if (F.epsOld) a.push("EPS 는 분할 앞뒤 기준이 달라 뺌");
+    L.push("최근 4분기 합: " + a.join(" · "), "SEC 공시 값(억 달러) · 마지막 분기 끝 " + (F.lastEnd || "–") + " · 공시일 " + (F.filed || "–") + (F.derived ? " · 일부 분기는 연간에서 3개 분기를 빼서 구함" : ""));
+  } else L.push(f.state === "none" ? "SEC 실적 자료 수집 전" : f.state === "loading" ? "불러오는 중 — 잠시 뒤 다시 복사" : "실적 자료를 읽지 못함");
+
+  head("다음 일정(미국 날짜)"); const N = o.next, D = d => { const k = glDays(o.today, d); return d + "(" + glWeekday(d) + (k === 0 ? ", 오늘)" : ", " + k + "일 뒤)"); };
+  if (!N) L.push("일정 자료를 읽지 못함");
+  else {
+    if (!o.etf) L.push(N.earn ? "실적 발표 " + D(N.earn.date) + (N.earn.when === "pre" ? " 장 전" : N.earn.when === "post" ? " 장 후" : "") + " · 예정일이라 바뀔 수 있음" : "실적 발표일: 일정 목록에 없음");
+    if (N.divUp) L.push("배당락 " + D(N.divUp.ex) + " · 주당 $" + N.divUp.amount); else if (N.divLast) L.push("다음 배당락: 발표 없음 · 최근 " + N.divLast.ex + " 주당 $" + N.divLast.amount); else if (N.divNone) L.push("배당: 최근 기록 없음"); else if (!N.divChecked) L.push("배당: 확인하지 못함");
+    if (N.fed) L.push("FOMC 금리 결정 " + D(N.fed.date));
+  }
+  head("옵션 시장"); L.push(...sycOpt(o.odds && o.odds.op)); head("뉴스 분위기"); L.push(...sycMood(o.odds && o.odds.mood, o.etf));
+  const b = o.brief; if (b) { head("내 브리핑(" + (o.briefDay || "날짜 없음") + ")"); [[null, [b.role, b.theme].filter(Boolean).join(" · ")], ["촉매", b.catalyst], ["다음 일정", b.next_event]].forEach(([k, t]) => { if (t) L.push((k ? k + ": " : "") + t); }); }
+
+  L.push("", "일봉 " + n + "개 · 분할 조정, 배당 미반영 · 지표는 정규장 종가로 셈" + (qn ? " · QQQ 차이는 두 등락률을 뺀 값" : ""));
+  const w = cxpFill([{ sym: o.sym, base: o.base || null }]); if (w) L.push(w);
+  if (o.source) L.push("일봉 출처: " + o.source);
+  L.push(XEX_FOOT);
+  return L.join("\n");
+}
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycText };
+
+if (typeof document !== "undefined") (() => {
+  const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
+  // 칸 모양(.wxbox · .wxpanel · .cxpbox)은 cmpexport.js 의 것을 그대로 쓴다
+  const css = mk("style"); css.textContent = "#sycBox{padding:8px 0;border-top:1px dashed var(--line)}#sycBox .wxpanel{background:var(--bg)}#sycBox textarea{background:var(--panel)}"; document.head.appendChild(css);
+  const box = mk("section", "sycBox", "wxbox cxpbox"), btn = mk("button", "sycBtn", "wbtn", "이 종목 요약 복사 ▾"), panel = mk("div", "sycPanel", "wxpanel");
+  box.setAttribute("aria-label", "이 종목 요약 복사"); panel.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", "sycPanel");
+  const seg = mk("div", "", "seg"), say = mk("span", "sycState", "wqstate"), ta = mk("textarea", "sycText"), acts = mk("div", "", "cxpa"), copy = mk("button", "sycCopy", "wbtn on", "복사"), note = mk("p", "sycNote", "wqnote");
+  seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "담을 것"); say.setAttribute("role", "status"); ta.readOnly = true; ta.rows = 11; ta.spellcheck = false; ta.style.whiteSpace = "pre-wrap"; ta.setAttribute("aria-label", "복사할 요약 글");
+  let ask = false, now = null;
+  [[false, "값만"], [true, "질문도 붙이기"]].forEach(([v, w]) => { const b = mk("button", "", "", w); b.setAttribute("aria-pressed", String(v === ask)); b.addEventListener("click", () => { ask = v; [...seg.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); fill(); }); seg.appendChild(b); });
+  acts.append(copy, say); panel.append(seg, ta, acts, note); box.append(btn, panel);
+  const kst = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ");
+  function fill() {
+    if (panel.hidden || !now) return;
+    const b = books[now.sym]; if (!b) return;
+    const R = sycRows(b.rows), end = R[R.length - 1], metas = (typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers) || [];
+    let live = null; try { live = window.trlLiveOf(now.sym, end, end.c, 10); } catch (e) { live = null; }
+    let od = null; try { od = window.odds && window.odds.give ? window.odds.give(now.sym) : null; } catch (e) { od = null; }
+    const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, rows: R, q: books.QQQ ? books.QQQ.rows : null, today: now.today, live, kst, fin: now.fin, next: now.next, brief: now.brief, briefDay: now.briefDay,
+      base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(now.sym) : null, source: cxpSource(metas, [now.sym]), ask });
+    if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
+    note.textContent = (ask ? "맨 앞에 Claude 에게 물을 말이 붙습니다. 대화에 붙여 넣으면 됩니다. " : "") + "내 평균 단가 · 주식 수 · 손익 · 메모는 들어가지 않습니다" + (now.brief ? "(내 브리핑 내용은 들어감)" : "") + ". 기준일과 출처가 글에 함께 들어갑니다.";
+  }
+  const toggle = open => { panel.hidden = !open; btn.setAttribute("aria-expanded", String(open)); btn.textContent = open ? "이 종목 요약 접기 ▴" : "이 종목 요약 복사 ▾"; say.textContent = ""; fill(); };
+  btn.addEventListener("click", () => toggle(panel.hidden));
+  copy.addEventListener("click", async () => {
+    const t = ta.value; let ok = false; if (!t) return;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
+    if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // glance.js paint → 카드 몸통에 이 칸을 다시 끼운다(칸은 하나를 계속 써서 펼친 상태가 남는다). before = 이 요소 앞에 놓는다
+  window.sycGive = (body, before, d) => { now = d; body.insertBefore(box, before); fill(); };
+  // odds.js 가 옵션 · 뉴스 분위기 값을 새로 그린 뒤 부른다. 글상자를 손으로 고르는 동안에는 바꾸지 않는다
+  window.sycFresh = () => { if (document.activeElement !== ta) fill(); };
+  // 찾기(quickfind.js x:symcopy): 카드가 접혀 있으면 펴고, 이 칸도 편다
+  window.sycOpen = () => { if (typeof window.glanceReveal === "function") window.glanceReveal(); if (!box.isConnected) return null; if (panel.hidden) toggle(true); return box; };
+  try { if (typeof window.paintGlance === "function") window.paintGlance(); } catch (e) { /* 자료가 오면 그때 그린다 */ }
+})();

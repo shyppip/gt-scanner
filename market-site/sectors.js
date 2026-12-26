@@ -65,6 +65,8 @@ function sectorReturnsAll(items, snapItems) {
 // 정렬: "cap" 시가총액 합 큰 순, "n" 종목 많은 순, "median" 가운데 값 큰 순,
 // "r5w"/"r21w" 5·21거래일 시가총액 가중 수익률 높은 순("-asc" 가 붙으면 낮은 순, 값이 없으면 맨 뒤). 분류 미확인은 늘 맨 끝.
 function sortSectors(rows, by) {
+  const fs = flowSort(by);
+  if (fs) return rows.slice().sort((a, b) => (a.id === "none") - (b.id === "none") || fs(a, b) || (a.id < b.id ? -1 : 1));
   const rk = /^(r5|r21)w(-asc)?$/.exec(by || "");
   if (rk) {
     const v = r => (r.ret && r.ret[rk[1]] && r.ret[rk[1]].wavg != null ? r.ret[rk[1]].wavg : null), dir = rk[2] ? 1 : -1;
@@ -72,6 +74,16 @@ function sortSectors(rows, by) {
   }
   const val = r => (by === "n" ? r.n : by === "median" ? (r.median || 0) : r.cap);
   return rows.slice().sort((a, b) => (a.id === "none") - (b.id === "none") || val(b) - val(a) || (a.id < b.id ? -1 : 1));
+}
+// ── 등락 흐름 종목 수 (2026-12-23 19시 개발 작업 추가) ──
+// 섹터·테마 카드에 "모두 오름 · 모두 내림 · 21일 내림 5일 오름 · 21일 오름 5일 내림" 종목 수를 붙인다. 묶는 기준과 세는 함수는 explore.js 의
+// EXPLORE_FLOWS · exploreFlowCounts 를 그대로 쓴다(여기에 새 기준 없음). 누르면 열리는 종목 목록과 같아야 하므로 회사가 아니라 티커 수로 센다.
+// flowShare(f, id) → 견줄 수 있는 종목(all − miss) 가운데 그 흐름인 종목의 비율(%) | null
+function flowShare(f, id) { const n = f ? f.all - f.miss : 0; return n > 0 && f[id] != null ? f[id] / n * 100 : null; }
+// 정렬 "up3p" 모두 오름 비율 큰 순, "dn3p" 모두 내림 비율 큰 순. 비율이 없으면 뒤로. 정렬이 이 둘이 아니면 null
+function flowSort(by) {
+  const m = /^(up3|dn3)p$/.exec(by || ""); if (!m) return null;
+  return (a, b) => { const x = flowShare(a.flow, m[1]), y = flowShare(b.flow, m[1]); return (x == null) - (y == null) || (y || 0) - (x || 0); };
 }
 // ── 테마별 묶음 (2026-12-19 09:40 개발 작업 추가, 로드맵 S) ──
 // 테마 = data/themes.json 에 적힌 "GICS 산업 이름 묶음". 종목을 하나씩 고르지 않고 universe.json 의 industry 값으로만 묶는다.
@@ -123,6 +135,8 @@ function themeLeftover(items, themes) {
 }
 // 정렬: "def" 정의 순서, "n" 종목 많은 순, "cap" 시가총액 합 큰 순, "r5w"/"r21w"(+"-asc") 가중 수익률 높은(낮은) 순 — 값이 없으면 맨 뒤
 function sortThemes(rows, by) {
+  const fs = flowSort(by);
+  if (fs) return rows.slice().sort((a, b) => fs(a, b) || a.order - b.order);
   const rk = /^(r5|r21)w(-asc)?$/.exec(by || "");
   if (rk) {
     const v = r => (r.ret && r.ret[rk[1]] && r.ret[rk[1]].wavg != null ? r.ret[rk[1]].wavg : null), dir = rk[2] ? 1 : -1;
@@ -132,11 +146,28 @@ function sortThemes(rows, by) {
   if (by === "cap") return rows.slice().sort((a, b) => b.cap - a.cap || a.order - b.order);
   return rows.slice().sort((a, b) => a.order - b.order);
 }
-if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover };
-const SEC_RET_SORTS = [["r5w", "5거래일 수익률(시가총액 가중) 높은 순"], ["r5w-asc", "5거래일 수익률(시가총액 가중) 낮은 순"], ["r21w", "21거래일 수익률(시가총액 가중) 높은 순"], ["r21w-asc", "21거래일 수익률(시가총액 가중) 낮은 순"]];
+if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort };
+const SEC_RET_SORTS = [["r5w", "5거래일 수익률(시가총액 가중) 높은 순"], ["r5w-asc", "5거래일 수익률(시가총액 가중) 낮은 순"], ["r21w", "21거래일 수익률(시가총액 가중) 높은 순"], ["r21w-asc", "21거래일 수익률(시가총액 가중) 낮은 순"],
+  ["up3p", "모두 오른 종목 비율 큰 순"], ["dn3p", "모두 내린 종목 비율 큰 순"]];
 
 const SEC = { sort: "cap", open: "" };   // open = 산업별 내역을 펼친 섹터 코드
 
+// 카드 안 "등락 흐름" 칸. kind = "sector" | "theme". 막대 = 모두 오름 / 그 밖 / 모두 내림. 단추를 누르면 그 종목만 거른 목록이 열린다(secFlowGo)
+function secFlowBox(f, kind, id, name) {
+  if (!f || typeof EXPLORE_FLOWS === "undefined") return "";
+  const n = f.all - f.miss; if (n <= 0) return `<div class="sflow"><small>등락 흐름 · 견줄 값 없음</small></div>`;
+  const up = flowShare(f, "up3"), dn = flowShare(f, "dn3");
+  const btn = EXPLORE_FLOWS.filter(v => v.ok).map(v => `<button type="button" data-sflow="${v.id}" data-skind="${kind}" data-sid="${esc(id)}"${f[v.id] ? "" : " disabled"} aria-label="${esc(name)} ${v.label} ${f[v.id]}개 종목 보기"><span>${v.label}</span><b class="num">${f[v.id]}</b></button>`).join("");
+  return `<div class="sflow"><small>등락 흐름 · 견준 종목 ${n}개 가운데 모두 오름 ${up.toFixed(0)}% · 모두 내림 ${dn.toFixed(0)}%${f.miss ? " · 값 없음 " + f.miss + "개" : ""}</small>
+      <i class="sfbar" aria-hidden="true"><i class="u" style="width:${up.toFixed(1)}%"></i><i class="d" style="width:${dn.toFixed(1)}%"></i></i>
+      <div class="sfbtns">${btn}</div></div>`;
+}
+// 단추 → 그 섹터(테마)와 흐름으로 거른 종목 목록
+function secFlowGo(kind, id, flow) {
+  if (kind === "theme") { const t = (THEME.list || []).find(v => v.id === id); if (!t) return; exploreShowTheme(t); } else exploreShow(id, "all");
+  X.flow = flow; paintExplore(); $("xMode").scrollIntoView({ block: "start" });
+}
+const SEC_FLOW_NOTE = " 등락 흐름: '모두'는 하루 · 5거래일 · 21거래일 등락률이 모두 같은 방향인 종목이고, 나머지 두 묶음은 하루 등락을 보지 않습니다. 네 묶음을 더해도 전체가 되지 않을 수 있습니다. 누르면 열리는 목록과 맞도록 회사가 아니라 티커로 셉니다(수익률 줄의 '오름 · 내림'은 회사 수). 지난 등락을 방향으로 묶은 것일 뿐 앞으로의 방향을 뜻하지 않습니다.";
 function sectorCard(r, maxCap) {
   const name = r.id === "none" ? "분류 미확인" : (sectorName(r.id) || r.id), id = esc(r.id), opened = SEC.open === r.id;
   const w = maxCap ? Math.max(1.5, r.cap / maxCap * 100) : 0;
@@ -154,6 +185,7 @@ function sectorCard(r, maxCap) {
     <i class="sbar"><i style="width:${w.toFixed(1)}%"></i></i>
     <div class="smeta"><span>종목 <b>${r.n}개</b></span><span>회사 시가총액 가운데 값 <b class="num">${capText(r.median)}</b></span></div>
     ${ret}
+    ${secFlowBox(r.flow, "sector", r.id, name)}
     <div class="stop"><small>시가총액이 큰 회사</small>${top}</div>
     <div class="xacts">${r.inds.length ? `<button type="button" class="wbtn" data-sopen="${id}" aria-expanded="${opened}">${opened ? "산업별 접기" : "산업별 보기 (" + r.inds.length + ")"}</button>` : ""}
       <button type="button" class="wbtn" data-slist="${id}">이 섹터 종목 보기</button></div>
@@ -166,6 +198,7 @@ function paintSectors() {
   fillSecSort(!!snapOk);
   const rets = snapOk ? sectorReturnsAll(stocks, X.snap.items) : null;
   if (rets) st.rows.forEach(r => { r.ret = rets.by[r.id] || null; });
+  if (snapOk && typeof exploreFlowCounts === "function") st.rows.forEach(r => { r.flow = exploreFlowCounts(stocks.filter(x => (x.sector || "none") === r.id), X.snap.items); });
   const rows = sortSectors(st.rows, SEC.sort);
   const maxCap = rows.reduce((m, r) => Math.max(m, r.cap), 0);
   const allTxt = q => (q && q.wavg != null ? (q.wavg < 0 ? "\u2212" : "+") + Math.abs(q.wavg).toFixed(1) + "%" : "–");
@@ -175,8 +208,9 @@ function paintSectors() {
   $("sFoot").textContent = "막대는 섹터별 시가총액 합의 크기를 견준 것이고, %는 수집된 종목 전체 합에서 차지하는 비율입니다. 주식 종류가 둘인 회사(GOOGL·GOOG 등)는 합계에서 한 번만 셉니다. "
     + "저장된 값으로 크기를 견준 것일 뿐 유망도나 추천 순위가 아니며, 수집된 주식 " + stocks.length + "개 밖의 종목은 들어 있지 않습니다." + (nEtf ? " ETF " + nEtf + "개는 섹터 분류가 없어 이 비교에서 뺐습니다." : "")
     + (rets ? " 기간 수익률: " + X.snap.as_of + " 종가를 5거래일·21거래일 전 종가와 견준 값(분할 조정, 배당 미반영)이며 출처는 시세 요약(" + (X.snap.source || "Alpaca") + ")입니다. "
-      + "'가중'은 회사마다 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값입니다. 주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다."
+      + "'가중'은 회사마다 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값입니다. 주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_FLOW_NOTE
       : (X.snapState === "failed" ? " 시세 요약 파일을 읽지 못해 섹터별 기간 수익률은 보이지 않습니다." : " 섹터별 기간 수익률은 시세 요약을 읽으면 함께 보입니다."));
+  if (THEME.view !== "theme" && typeof secExpPaint === "function") secExpPaint("sector", rows, { all: rets ? rets.all : null, stocks: stocks.length, left: 0 });   // 비교 표 내보내기(secexport.js)
   paintThemes();   // 섹터별 / 테마별 전환(아래 "테마별 묶음 화면")
 }
 // 정렬 상자에 기간 수익률 정렬을 더하거나 뺀다 (index.html 은 그대로)
@@ -184,15 +218,18 @@ function fillSecSort(ok) {
   const sel = $("sSort"); if (!sel) return;
   const have = sel.querySelector("option[data-sret]");
   if (ok && !have) SEC_RET_SORTS.forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; o.dataset.sret = "1"; sel.appendChild(o); });
-  if (!ok) { sel.querySelectorAll("option[data-sret]").forEach(o => o.remove()); if (/^r(5|21)w/.test(SEC.sort)) SEC.sort = "cap"; }
+  if (!ok) { sel.querySelectorAll("option[data-sret]").forEach(o => o.remove()); if (SEC_RET_SORTS.some(v => v[0] === SEC.sort)) SEC.sort = "cap"; }
   if (sel.value !== SEC.sort) sel.value = SEC.sort;
 }
 if (typeof document !== "undefined") { const st = document.createElement("style");
-  st.textContent = ".sret{display:flex;flex-direction:column;gap:2px;padding:0 14px;font-size:12px;color:var(--soft)}.sret b{font-weight:600}.sret small{font-size:11.5px;color:var(--muted)}.sret .up{color:var(--up)}.sret .down{color:var(--down)}";
+  st.textContent = ".sret{display:flex;flex-direction:column;gap:2px;padding:0 14px;font-size:12px;color:var(--soft)}.sret b{font-weight:600}.sret small{font-size:11.5px;color:var(--muted)}.sret .up{color:var(--up)}.sret .down{color:var(--down)}"
+    + ".sflow{display:flex;flex-direction:column;gap:6px;padding:0 14px}.sflow small{font-size:11.5px;color:var(--muted)}.sfbar{display:flex;justify-content:space-between;height:6px;border-radius:3px;overflow:hidden;background:var(--line)}.sfbar i{display:block;height:100%}.sfbar .u{background:var(--up)}.sfbar .d{background:var(--down)}"
+    + ".sfbtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.sfbtns button{display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:12px;color:var(--soft);text-align:left}.sfbtns b{font-weight:600;font-size:13px;color:var(--ink)}.sfbtns button:disabled{opacity:.45}";
   document.head.appendChild(st); }
 
 if (typeof document !== "undefined") {
   $("sSort").addEventListener("change", e => { SEC.sort = e.target.value; paintSectors(); });
+  $("xSecView").addEventListener("click", e => { const b = e.target.closest("button[data-sflow]"); if (b) secFlowGo(b.dataset.skind, b.dataset.sid, b.dataset.sflow); });   // 섹터 · 테마 카드 공통
   $("sList").addEventListener("click", e => {
     const open = e.target.closest("button[data-sopen]");
     if (open) { SEC.open = SEC.open === open.dataset.sopen ? "" : open.dataset.sopen; paintSectors(); return; }
@@ -258,6 +295,7 @@ function themeCard(r, snapItems, inWatch) {
   return `<li class="scard">
     <div class="shead"><b>${esc(r.name)}</b><span class="num"><b>${capText(r.cap)}</b><small>종목 ${r.n}개</small></span></div>
     ${ret}
+    ${secFlowBox(r.flow, "theme", r.id, r.name)}
     <div class="stop"><small>묶은 산업 (출처의 영문 표기 · 숫자는 종목 수)</small>${inds}</div>
     <div class="stop"><small>시가총액이 큰 회사</small>${top}</div>
     ${mine ? `<div class="stop"><small>이 테마에 든 내 관심종목</small>${mine}</div>` : ""}
@@ -294,6 +332,7 @@ function paintThemes() {
   const stocks = typeof stocksOf === "function" ? stocksOf(X.data.items) : X.data.items;
   const snapOk = X.snapState === "ok" && X.snap && X.snap.items, snapItems = snapOk ? X.snap.items : null;
   const st = themeStats(stocks, snapItems, THEME.list), shown = st.rows.filter(r => r.n > 0);
+  if (snapItems && typeof exploreFlowCounts === "function") shown.forEach(r => { r.flow = exploreFlowCounts(r.members, snapItems); });
   const lo = themeLeftover(stocks, THEME.list);   // 테마에 들지 않은 종목(맨 아래 칸)
   // 정렬 상자: 시세 요약이 있을 때만 수익률 정렬을 보인다
   const sel = $("tSort"), opts = THEME_SORTS.concat(snapOk ? SEC_RET_SORTS : []);
@@ -305,12 +344,14 @@ function paintThemes() {
   const allTxt = q => (q && q.wavg != null ? (q.wavg < 0 ? "\u2212" : "+") + Math.abs(q.wavg).toFixed(1) + "%" : "–");
   sum.textContent = "수집된 주식 " + stocks.length + "개 가운데 " + st.covered + "개를 테마 " + shown.length + "개로 묶었습니다(산업 이름 기준 · 분류 기준일 " + (X.data.sector_as_of || "미표시") + ")" + (lo.n ? " · 테마에 들지 않은 주식 " + lo.n + "개는 맨 아래 칸" : "")
     + (st.all ? " · 수집 주식 전체 시가총액 가중 수익률 5거래일 " + allTxt(st.all.r5) + ", 21거래일 " + allTxt(st.all.r21) + " (" + X.snap.as_of.slice(5).replace("-", "/") + " 종가 기준)" : "");
-  box.innerHTML = sortThemes(shown, THEME.sort).map(r => themeCard(r, snapItems, inWatch)).join("") + themeLeftCard(lo, stocks.length);
+  const sorted = sortThemes(shown, THEME.sort);
+  if (typeof secExpPaint === "function") secExpPaint("theme", sorted, { all: st.all, stocks: stocks.length, left: lo.n });   // 비교 표 내보내기(secexport.js)
+  box.innerHTML = sorted.map(r => themeCard(r, snapItems, inWatch)).join("") + themeLeftCard(lo, stocks.length);
   const m = THEME.meta || {};
   foot.textContent = (typeof m.basis === "string" ? m.basis + " " : "") + (typeof m.note === "string" ? m.note + " " : "")
     + (st.all ? "기간 수익률: " + X.snap.as_of + " 종가를 5거래일·21거래일 전 종가와 견준 값(분할 조정, 배당 미반영), 출처는 시세 요약(" + (X.snap.source || "Alpaca") + "). "
       + "'가중'은 회사 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값, '전체 대비'는 테마의 가중 수익률에서 수집 주식 전체의 가중 수익률을 뺀 값(%p)입니다. "
-      + "주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다."
+      + "주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_FLOW_NOTE
       : (X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 기간 수익률은 보이지 않습니다." : "기간 수익률은 시세 요약을 읽으면 함께 보입니다."))
     + " 종목을 누르면 기업 정보 화면이 열립니다. '종목 목록에서 보기'를 누르면 그 테마의 산업으로 거른 종목 목록(정렬·시가총액 구간·관심종목에 추가)이 열립니다.";
 }

@@ -52,7 +52,8 @@ if (typeof module !== "undefined") module.exports = { onParse, onInSession, onVi
     cap.hidden = false; line.hidden = false; line.className = "rtext num";
     if (msg) { line.textContent = "야간 · " + msg; cap.textContent = BASE; return; }
     if (!O.got) { line.textContent = O.busy ? "야간 · 불러오는 중…" : "야간 · 아직 받지 않았습니다"; cap.textContent = BASE; return; }
-    const v = onView(O.got, Date.now(), ref());
+    const rf = ref(), v = onView(O.got, Date.now(), rf);
+    const sp = v.pct != null && typeof window.spdView === "function" ? window.spdView(O.sym, v.price, rf) : null, spn = sp && sp.note ? " · " + sp.note : ""; if (sp) v.pct = sp.pct;   // 분할 첫날: 정규장 종가가 분할 앞 값이면 바로잡는다(splitday.js)
     window.rtOvernight = v.kind === "live" && onInSession(Date.now()) ? { price: v.price, at: v.at } : null; try { dispatchEvent(new Event("rt-overnight")); } catch (e) {}
     // 어느 시간대의 값인지(야간·프리마켓·애프터마켓). 정규장 값이면 위의 큰 숫자(Twelve Data 실시간)가 더 정확하므로 이 줄은 숨긴다
     const ses = (v.kind === "live" || v.kind === "last" || v.kind === "delayed") && typeof rtSession === "function" ? rtSession(v.at) || "야간" : "야간";
@@ -60,7 +61,7 @@ if (typeof module !== "undefined") module.exports = { onParse, onInSession, onVi
     // 위 줄(Twelve Data 시간외 가격)이 같은 값을 더 최근 시각으로 이미 보여 주면 이 줄(15분 늦은 체결가 등)은 겹치므로 숨긴다 (2026-12-18 사용자: "빨강색 글씨 왜 두개임?")
     if (v.kind !== "live" && window.rtExtAt && window.rtExtAt >= v.at) { line.hidden = true; cap.textContent = BASE; return; }
     if (v.kind === "live" || v.kind === "last" || v.kind === "delayed") {
-      line.textContent = (v.kind === "last" ? "마지막으로 받은 가격 " : ses + " ") + money(v.price) + (v.pct != null ? " (" + signed(v.pct) + ", 정규장 종가 대비)" : "") + (v.bid && v.ask ? " · 매수 " + v.bid + " / 매도 " + v.ask : "") + " · " + kst(v.at) + " 한국시간 · " + v.basis;
+      line.textContent = (v.kind === "last" ? "마지막으로 받은 가격 " : ses + " ") + money(v.price) + (v.pct != null ? " (" + signed(v.pct) + ", 정규장 종가 대비" + spn + ")" : spn) + (v.bid && v.ask ? " · 매수 " + v.bid + " / 매도 " + v.ask : "") + " · " + kst(v.at) + " 한국시간 · " + v.basis;
       if (v.pct != null) line.className = "rtext num " + (v.pct < 0 ? "down" : "up");
       { const ex = $id("rtExt"); if (ex && window.rtExtAt && v.at > window.rtExtAt) ex.hidden = true; }   // 더 최근 값인 이 줄만 남긴다(빨간 줄 한 개)
     } else if (v.kind === "none") line.textContent = "야간 · 이 종목은 최근 야간 자료가 없습니다" + (v.at ? " (마지막 " + kst(v.at) + ")" : "");
