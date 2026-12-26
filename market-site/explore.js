@@ -374,6 +374,23 @@ function paintFlowBar(list) {
   xHide($("xFlowWhy"), cur.id === "all");
   xSetText($("xFlowWhy"), cur.id === "all" ? "" : cur.why + "입니다. 지난 등락을 방향으로 묶은 것일 뿐 앞으로의 방향을 뜻하지 않습니다." + (n.miss ? " 값이 모자라 견주지 못한 종목 " + n.miss + "개는 뺐습니다." : ""));
 }
+// 종목 줄의 시세 한 줄을 " · " 자리에서 토막(이름 + 값)으로 나눠 토막마다 span.xqs 로 감싼다(2026-12-26 18:50 개발 작업, 로드맵 J).
+// 휴대폰에서 "전일 대비 / +0.66%", "21거래일 / −6.59%" 처럼 값만 다음 줄로 떨어지던 것을 막는다. 줄은 토막 사이 " · " 의 "·" 뒤에서만 바뀐다.
+// 글자(textContent)는 하나도 바뀌지 않는다(나눈 토막과 " · " 를 이어 붙이면 원래 글). 값 글 안에 " · " 를 넣지 말 것.
+function xQuoteSegs(text) {
+  return String(text == null ? "" : text).split(" · ");
+}
+(function () {   // 토막 안에서는 줄을 바꾸지 않는다(토막은 20자 안팎이라 360px 에서도 한 줄에 든다)
+  if (typeof document === "undefined" || !document.head) return;
+  const st = document.createElement("style"); st.id = "xqsCss";
+  st.textContent = "#xList .wname small.xcls .xqs{white-space:nowrap}";
+  document.head.appendChild(st);
+})();
+function xQuoteHtml(text) {
+  const segs = xQuoteSegs(text);
+  // " ·" 는 앞 토막 span 안에 넣는다 — 줄 맨 앞에 "·" 가 홀로 오지 않게(줄은 "·" 뒤 띄어쓰기에서만 바뀜)
+  return segs.map((t, i) => `<span class="xqs">${esc(t)}${i < segs.length - 1 ? " ·" : ""}</span>`).join(" ");
+}
 function exploreRow(x, inWatch) {
   const has = !!books[x.sym], listed = inWatch.has(x.sym), s = esc(x.sym);
   const kind = x.type === "etf" ? "<em>ETF</em>" : "";
@@ -388,7 +405,7 @@ function exploreRow(x, inWatch) {
       + (r.r5 != null ? " · 5거래일 " + snapPct(r.r5) : "") + (r.r21 != null ? " · 21거래일 " + snapPct(r.r21) : "") + " · 거래대금 " + snapDv(r.dv_m)
       + (r.vr != null ? " · 거래량 평균의 " + r.vr.toFixed(2) + "배" : "") + (r.check ? " · 큰 변동이라 확인 중" : "")
     : X.snapState === "ok" ? "시세 요약 없음" : "";
-  return `<li class="xitem"><div class="xhead"><span class="wname"><b>${s}</b>${kind}<small>${esc(x.name || "")}</small><small class="xcls">${cls}</small>${idx ? `<small class="xcls">${esc(idx)}</small>` : ""}${quote ? `<small class="xcls num" style="white-space:normal;overflow:visible">${esc(quote)}</small>` : ""}</span>
+  return `<li class="xitem"><div class="xhead"><span class="wname"><b>${s}</b>${kind}<small>${esc(x.name || "")}</small><small class="xcls">${cls}</small>${idx ? `<small class="xcls">${esc(idx)}</small>` : ""}${quote ? `<small class="xcls num" style="white-space:normal;overflow:visible">${xQuoteHtml(quote)}</small>` : ""}</span>
     <span class="xcap num"><b>${capText(x.cap_b)}</b><small>${etf ? "운용자산" : "시가총액"}${day}</small></span></div>
     <div class="xacts"><button type="button" class="wbtn" data-xco="${s}">${etf ? "종목 정보" : "기업 정보"}</button>${open}${act}</div></li>`;
 }
