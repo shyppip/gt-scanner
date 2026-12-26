@@ -59,8 +59,11 @@ const SNAP_SORTS = [   // 시세 요약이 있어야 쓸 수 있는 정렬 (객�
   { id: "v-desc", label: "거래량 많은 순", key: "v", dir: -1 },
   { id: "r5-desc", label: "5거래일 등락률 높은 순", key: "r5", dir: -1 },
   { id: "r5-asc", label: "5거래일 등락률 낮은 순", key: "r5", dir: 1 },
+  // 5 · 21거래일도 오름 · 내림을 함께 — 등락률의 크기(절댓값)가 큰 순 (2026-12-27 06:50 개발 작업, amv-desc 의 짝)
+  { id: "amv5-desc", label: "5거래일 크게 움직인 순", key: "r5", dir: -1, abs: true },
   { id: "r21-desc", label: "21거래일 등락률 높은 순", key: "r21", dir: -1 },
-  { id: "r21-asc", label: "21거래일 등락률 낮은 순", key: "r21", dir: 1 }
+  { id: "r21-asc", label: "21거래일 등락률 낮은 순", key: "r21", dir: 1 },
+  { id: "amv21-desc", label: "21거래일 크게 움직인 순", key: "r21", dir: -1, abs: true }
 ];
 // 한 종목이 주가·거래대금·거래량 배수 조건을 모두 만족하는지. 조건이 모두 "all" 이면 시세 요약이 없어도 통과.
 function snapPass(r, f) {
