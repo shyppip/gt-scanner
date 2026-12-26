@@ -130,7 +130,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       if (old) add(box, "p", "환율을 받은 지 하루가 넘었습니다. 아래 버튼으로 다시 받을 수 있습니다.", "cddw"); }
     if (real && real.d > last.d) add(box, "p", "환율 자료가 " + ymd(fx[fx.length - 1][0]) + "까지라 " + ymd(last.d) + "까지만 계산했습니다. 아래 버튼을 누르면 빠진 날을 채웁니다.", "cddw");
     const bt = add(box, "button", K.busy ? "환율 받는 중…" : "지금 환율 받기", "wbtn"); bt.type = "button"; bt.id = "krwNow"; bt.disabled = K.busy;
-    const m = add(box, "p", K.msg, "cddw"); m.setAttribute("role", "status"); if (!K.msg) m.hidden = true;
+    if (K.msg && typeof tpbLine === "function") box.appendChild(tpbLine("krw", K.msg, /^10분 안에/.test(K.msg) ? "" : "위 단추를 누르면 다시 받습니다")); else { const m = add(box, "p", K.msg, "cddw"); m.setAttribute("role", "status"); if (!K.msg) m.hidden = true; }   // 짧은 안내 + "까닭 보기"(topbar.js)
     add(box, "small", "원화 기준 = (1 + 주가 등락률) × (1 + 환율 변화) − 1 이라 두 값을 더한 것과 조금 다릅니다. 기간은 22·63·126·252거래일 전 종가와 견줌. 환전 수수료·세금·배당은 넣지 않았습니다. 환율: " + (K.data.source || "출처 미확인") + "(" + (K.data.collected_at_kst || "시각 미확인") + " 한국시간 저장) — 하루 마감 시각이 미국 장 마감과 몇 시간 달라 하루 단위로는 차이가 날 수 있습니다. 주가: 저장된 확정 일봉(분할 조정, 배당 미반영). 지난 기록을 셈한 것일 뿐 환율·주가 예측이나 매수·매도 추천이 아닙니다.");
     const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartKrwGo"; go.dataset.n = String(cur ? cur.n : span);   // 누르면 krwcmp.js 가 같은 기간으로 연다
   }

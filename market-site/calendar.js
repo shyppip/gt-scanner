@@ -287,7 +287,8 @@ if (typeof document !== "undefined") (function () {
     box.appendChild(chips);
     { const cnt = el("p", "calcount", "표시 " + list.length + " / 전체 " + all.length); cnt.setAttribute("aria-live", "polite"); box.appendChild(cnt); }   /* 2026-12-19 UI: 거른 결과 개수 */
     if (K.err) { const w = el("div", "calkxerr"); w.setAttribute("role", "status");   /* 2026-12-19 13:51 개발 작업: Kalshi 확률을 못 받았을 때 이유와 할 일 */
-      w.appendChild(el("p", "notice", "시장이 본 확률(Kalshi): " + K.err + (K.at ? " 아래 확률 막대는 " + new Date(K.at + 9 * 3600000).toISOString().slice(5, 16).replace("-", "/").replace("T", " ") + " 한국시간에 받은 값입니다." : "")));
+      const kept = K.at ? " 아래 확률 막대는 " + new Date(K.at + 9 * 3600000).toISOString().slice(5, 16).replace("-", "/").replace("T", " ") + " 한국시간에 받은 값입니다." : "";
+      w.appendChild(typeof tpbLine === "function" ? tpbLine("kx", [K.err, kept.trim()], K.noApp ? "" : "'다시 받기'를 누르면 다시 받습니다", "시장이 본 확률(Kalshi): ") : el("p", "notice", "시장이 본 확률(Kalshi): " + K.err + kept));   // 짧은 안내 + "까닭 보기"(topbar.js)
       if (!K.noApp) { const rb = el("button", "tog", K.busy ? "받는 중…" : "다시 받기"); rb.type = "button"; rb.dataset.kx = "1"; rb.disabled = K.busy; w.appendChild(rb); } box.appendChild(w); }
     { const g = el("div", "nchips"); g.setAttribute("role", "group"); g.setAttribute("aria-label", "증시 영향 중요도로 거르기"); [[1, "중요도 전체"], [3, "★3 이상"], [4, "★4 이상"], [5, "★5만"]].forEach(([n, t]) => { const b = el("button", "tog" + (C.min === n ? " on" : ""), t); b.type = "button"; b.dataset.min = String(n); b.setAttribute("aria-pressed", String(C.min === n)); g.appendChild(b); }); box.appendChild(g); }
     if (C.kind === "div") box.appendChild(divCard(now));

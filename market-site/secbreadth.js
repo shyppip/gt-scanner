@@ -9,8 +9,10 @@
 // 함께 잇기(2026-12-26 13:10 회차): 같은 날짜 자료를 쓰는 "시장 폭"(breadth.js)이 늦어 있으면, 이미 받은 일봉에 SPY 하나만 더해 그 칸의 값도 셈해(sbwMarket) 넘긴다(window.brdShare). 어느 칸의 단추를 눌러도 두 칸이 함께 이어진다.
 //   sbwMarket 의 결과는 breadth.js 의 brdBuild 로 셈한 것과 같아야 한다. 한쪽 셈 규칙을 바꾸면 다른 쪽도 바꿀 것. 밑값이 맞지 않는 등 자료 문제로 못 이으면 "시장 폭"은 예전 방식(50일치를 통째로 받기)으로 스스로 잇는다.
 // 한 번에 받기(2026-12-26 13:51 회차): 시장 탐색 맨 위 "종가 받기"(xfresh.js)가 끝나면 sbwShare.load · late · go(seed) 로 이 칸도 이어 준다. seed = {from, to, got: {티커: [{d, c}]}} 는 그 단추가 이미 받은 일봉이라, 새 날 토막은 다시 받지 않고 50 · 200일 창에서 빠질 두 토막만 받는다.
-// db 는 부르지 않는다. secturn.js 다음(index.html 맨 끝)에 불러온다. sbwBuild · sbwPack · sbwOpen · sbwStat · sbwRow · sbwTail · sbwRoll · sbwTally · sbwJoin 은 node 로 테스트한다.
-const SBW_MAS = [50, 200], SBW_FEW = 10, SBW_AGO = 21, SBW_SHOW = 11, SBW_KEY = "breadth-sec-fresh-v1", SBW_CHUNK = 100, SBW_GAP = 40, SBW_REDO = 40, SBW_MIN = 0.9;
+// 색 지도(2026-12-26 15:11 회차): "목록 · 색 지도" 가운데 "색 지도"는 섹터(테마)마다 한 줄, 5거래일에 한 칸(마지막 칸 = 가장 새 날, 그날의 값 그대로 · 평균 아님)으로 비율을 다섯 색으로 칠한다(sbwCols · sbwBin). 새로 받는 자료는 없다.
+//   칸 색은 비율의 높고 낮음일 뿐이라 오름 · 내림 색(--up · --down)을 쓰지 말 것. 셀 수 있는 종목이 SBW_FEW 미만인 날은 색 없이 비운다.
+// db 는 부르지 않는다. secturn.js 다음(index.html 맨 끝)에 불러온다. sbwBuild · sbwPack · sbwOpen · sbwStat · sbwRow · sbwTail · sbwRoll · sbwTally · sbwJoin · sbwCols · sbwBin 은 node 로 테스트한다.
+const SBW_MAS = [50, 200], SBW_FEW = 10, SBW_AGO = 21, SBW_SHOW = 11, SBW_KEY = "breadth-sec-fresh-v1", SBW_CHUNK = 100, SBW_GAP = 40, SBW_REDO = 40, SBW_MIN = 0.9, SBW_STEP = 5;
 // close = {티커: Map(날짜 → 종가)}, days = 거래일(오래된 것 먼저), from = 첫 결과 날의 번호, groups = {이름: [티커]}
 // → {이름: {"50": [[위, 셀 수 있는 수], …], "200": …}} (from 부터 마지막 날까지 하루 하나)
 function sbwBuild(groups, close, days, from) {
@@ -44,6 +46,10 @@ function sbwStat(rows, all) {
   if (o.gap) for (let i = e; i >= 0 && P[i] != null && A[i] != null && (P[i] - A[i]) * o.gap > 0; i--) o.run++;
   return o;
 }
+// 색 지도의 칸: 마지막 날에서 step 거래일씩 거슬러 간 날 번호(오래된 것 먼저)
+function sbwCols(n, step) { const o = []; for (let i = n - 1; i >= 0; i -= step) o.push(i); return o.reverse(); }
+// 비율(%) → 색 번호 0(20% 미만) · 1(40% 미만) · 2(60% 미만) · 3(80% 미만) · 4(80% 이상), 값이 없으면 -1
+const sbwBin = p => (p == null ? -1 : Math.max(0, Math.min(4, Math.floor(p / 20 + 1e-9))));
 // ── 잇기 ── 값은 모두 센트 단위 정수라 더하고 빼도 어긋나지 않는다
 const sbwCent = c => (c > 0 ? Math.round((c + Number.EPSILON) * 100) : null);
 // 한 종목의 굴림 밑값: m = Map(날짜 → 종가), W = 기준일에서 끝나는 거래일 200개 → [기준일 종가|null, 50일 합, 50일 수, 200일 합, 200일 수]
@@ -88,17 +94,17 @@ function sbwMarket(s, got, was, days, t, D) {
   const at = i => { const o = {}; Object.keys(D.sector).forEach(k => { const q = D.sector[k][w][i]; if (q[1]) o[k] = q.slice(); }); return o; };
   return { was, as_of: D.as_of, rows, sec: at(D.days.length - 1), sec_ago: at(ai), ago: D.days[ai] };
 }
-if (typeof module !== "undefined") module.exports = { sbwMarket, sbwBuild, sbwPack, sbwOpen, sbwClean, sbwPct, sbwStat, sbwCent, sbwRow, sbwTail, sbwRoll, sbwTally, sbwJoin, SBW_FEW };
+if (typeof module !== "undefined") module.exports = { sbwMarket, sbwBuild, sbwPack, sbwOpen, sbwClean, sbwPct, sbwStat, sbwCent, sbwRow, sbwTail, sbwRoll, sbwTally, sbwJoin, sbwCols, sbwBin, SBW_FEW };
 
 if (typeof document !== "undefined") (function () {
   const pane = document.getElementById("xSecView"); if (!pane || typeof X === "undefined" || typeof window.paintSectors !== "function") return;
-  const S = { D: null, base: null, fresh: null, busy: 0, part: 0, of: 1, err: "", state: "idle", by: "sector", ma: 50, open: "", pick: -1, more: false, hid: false, ready: null }, B = "#sbwBox", NS = "http://www.w3.org/2000/svg";
+  const S = { D: null, base: null, fresh: null, busy: 0, part: 0, of: 1, err: "", state: "idle", by: "sector", ma: 50, open: "", pick: -1, more: false, view: "list", hot: null, hid: false, ready: null }, B = "#sbwBox", NS = "http://www.w3.org/2000/svg";
   const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10), p0 = v => (v == null ? "–" : Math.round(v) + "%"), sg = v => (v == null ? "–" : (Math.round(v) ? (v < 0 ? "\u2212" : "+") : "") + Math.abs(Math.round(v)) + "%p");
   const css = document.createElement("style"); css.textContent = B + "{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:13px;min-width:0}" + B + " p{margin:0;color:var(--soft);overflow-wrap:anywhere}" + B + " .sbwt{font-size:16px;font-weight:600;color:var(--ink)}" + B + " .sbwt small{display:block;font-size:12px;font-weight:400;color:var(--muted)}"
     + B + " .sbws{display:flex;flex-wrap:wrap;gap:8px}" + B + " .seg{background:var(--bg)}" + B + " .seg button{min-height:40px;padding:6px 14px}" + B + " .sbwl{display:grid;grid-template-columns:minmax(0,1fr)}"
     + B + " .sbwr{display:grid;grid-template-columns:minmax(0,1fr) 84px 46px 54px;gap:0 8px;align-items:center;width:100%;min-height:48px;padding:5px 0;text-align:left;color:var(--ink);border-bottom:1px solid var(--line)}" + B + " .sbwr[aria-expanded=\"true\"]{border-bottom-color:transparent}" + B + " .sbwr b{font-size:13.5px;font-weight:600;overflow-wrap:anywhere}" + B + " .sbwr small{display:block;font-size:11.5px;font-weight:400;color:var(--muted);font-family:var(--num)}" + B + " .sbwr .v{font-family:var(--num);font-size:16px;font-weight:600;text-align:right}" + B + " .sbwr .d{font-family:var(--num);font-size:12.5px;text-align:right;color:var(--soft)}"
     + B + " .sbwh{display:grid;grid-template-columns:minmax(0,1fr) 84px 46px 54px;gap:0 8px;font-size:11.5px;color:var(--soft);border-bottom:1px solid var(--line);padding-bottom:5px}" + B + " .sbwh span:nth-child(n+3){text-align:right}"
-    + B + " .sbwd{background:var(--bg);border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px;min-width:0}" + B + " .sbwd .wbtn{align-self:flex-start;min-height:40px}" + B + " svg{display:block;width:100%;height:auto}" + B + " svg.sp{height:30px}@media (min-width:820px){" + B + " .sbwr," + B + " .sbwh{grid-template-columns:230px minmax(0,1fr) 60px 70px;gap:0 14px}}" + B + " .sbwd svg{touch-action:pan-y;cursor:pointer}" + B + " svg text{font-family:var(--num);font-size:11px;fill:var(--muted)}" + B + " .sbwg{color:var(--ink);min-height:38px}" + B + " .sbwf{font-size:12px;color:var(--muted)}" + B + " p.bad{color:var(--ma5)}" + B + ">.wbtn{align-self:flex-start;min-height:40px}" + B + " .wbtn:disabled{opacity:.6}";
+    + B + " .sbwd{background:var(--bg);border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px;min-width:0}" + B + " .sbwd .wbtn{align-self:flex-start;min-height:40px}" + B + " svg{display:block;width:100%;height:auto}" + B + " svg.sp{height:30px}@media (min-width:820px){" + B + " .sbwr," + B + " .sbwh{grid-template-columns:230px minmax(0,1fr) 60px 70px;gap:0 14px}}" + B + " .sbwd svg{touch-action:pan-y;cursor:pointer}" + B + " svg text{font-family:var(--num);font-size:11px;fill:var(--muted)}" + B + " .sbwg{color:var(--ink);min-height:38px}" + B + " .sbwf{font-size:12px;color:var(--muted)}" + B + " p.bad{color:var(--ma5)}" + B + " .sbwm{display:grid;grid-template-columns:minmax(0,1fr);gap:0;outline-offset:3px}" + B + " .sbwm>div{display:grid;grid-template-columns:86px minmax(0,1fr) 40px;gap:0 8px;align-items:center;min-height:30px}" + B + " .sbwm>div.on b{color:var(--ma20)}" + B + " .sbwm>div.all{border-bottom:1px solid var(--line);margin-bottom:4px;padding-bottom:4px}" + B + " .sbwm b{font-size:12px;font-weight:500;line-height:1.25;overflow-wrap:anywhere}" + B + " .sbwm i{font-style:normal;font-family:var(--num);font-size:13px;text-align:right}" + B + " .sbwm svg{height:24px;touch-action:pan-y;cursor:pointer}" + B + " .sbwm .ax{min-height:16px}" + B + " .sbwm .ax svg{height:16px;cursor:default}" + B + " .sbwk{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:var(--soft)}" + B + " .sbwk span{display:inline-flex;align-items:center;gap:4px}" + B + " .sbwk em{width:14px;height:12px;border-radius:2px;flex:none}@media (min-width:820px){" + B + " .sbwm>div{grid-template-columns:200px minmax(0,1fr) 48px}}" + B + ">.wbtn{align-self:flex-start;min-height:40px}" + B + " .wbtn:disabled{opacity:.6}";
   document.head.appendChild(css);
   const box = document.createElement("section"); box.id = "sbwBox"; box.setAttribute("aria-label", "섹터 · 테마별 폭");
   const add = (p, t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; p.appendChild(e); return e; }, sv = (p, t, a, x) => { const e = document.createElementNS(NS, t); Object.keys(a).forEach(k => e.setAttribute(k, a[k])); if (x != null) e.textContent = x; p.appendChild(e); return e; };
@@ -121,6 +127,30 @@ if (typeof document !== "undefined") (function () {
     const at = e => { const q = g.getBoundingClientRect(); show(Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - q.left) / q.width * W - l) / iw * n)))); };
     g.addEventListener("pointerdown", at); g.addEventListener("pointermove", e => { if (e.pointerType === "mouse" || e.buttons) at(e); }); show(S.pick < n ? S.pick : -1);
   }
+  // 색 지도. Q = 비율이 큰 순으로 놓은 묶음. 칸을 누르면(← → ↑ ↓ 로도) 아래에 그날 값이 나온다
+  const HUE = [["var(--ma5)", 0.95], ["var(--ma5)", 0.45], ["var(--muted)", 0.35], ["var(--ma20)", 0.45], ["var(--ma20)", 0.95]], HUET = ["20% 미만", "20~40%", "40~60%", "60~80%", "80% 이상"];
+  function heat(p, Q, all, kind) {
+    const D = S.D, C = sbwCols(D.days.length, SBW_STEP), n = C.length, wide = innerWidth >= 820, W = Math.max(120, Math.floor((box.clientWidth || 358) - 30 - (wide ? 264 : 142))), cw = W / n, R = [{ id: "", name: "수집 주식 전체", rows: all }].concat(Q);
+    const k = add(p, "div", null, "sbwk"); HUET.forEach((t, i) => { const s = add(k, "span"), e = add(s, "em"); e.style.background = HUE[i][0]; e.style.opacity = HUE[i][1]; s.append(t); });
+    const say = add(p, "p", "", "sbwg"); say.setAttribute("role", "status");
+    const m = add(p, "div", null, "sbwm"); m.tabIndex = 0; m.setAttribute("role", "group"); m.setAttribute("aria-label", kind + "별 색 지도. 화살표 키로 칸을 옮깁니다."); const row = c => add(m, "div", null, c);
+    const ax = row("ax"); add(ax, "b"); const as = sv(ax, "svg", { viewBox: "0 0 " + W + " 16", "aria-hidden": "true" }); add(ax, "i"); let last = D.days[C[0]].slice(0, 7), px = -99; C.forEach((d, i) => { const q = D.days[d].slice(0, 7), x = i * cw; if (q !== last && x - px > 34 && x < W - 26) { sv(as, "text", { x: x.toFixed(1), y: 12 }, +q.slice(5) + "월"); px = x; } last = q; });
+    const at = R.map((q, j) => {
+      const P = C.map(d => sbwPct(q.rows[d])), e = row(j ? "" : "all"); add(e, "b", q.name); const g = sv(e, "svg", { viewBox: "0 0 " + W + " 24", preserveAspectRatio: "none", role: "img", "aria-label": q.name + " " + md(D.days[C[0]]) + " " + p0(P[0]) + "에서 " + md(D.as_of) + " " + p0(P[n - 1]) });
+      P.forEach((v, i) => { const b = sbwBin(v), a = { x: (i * cw + 0.4).toFixed(2), y: 1, width: (cw - 0.8).toFixed(2), height: 22 }; sv(g, "rect", Object.assign(a, b < 0 ? { fill: "none", stroke: "var(--line)", "stroke-width": 0.6 } : { fill: HUE[b][0], opacity: HUE[b][1] })); });
+      const c = sv(g, "rect", { y: 1, height: 22, width: cw.toFixed(2), fill: "none", stroke: "var(--ink)", "stroke-width": 2, opacity: 0 }); add(e, "i", p0(P[n - 1]));
+      const hit = v => { const r = g.getBoundingClientRect(); show(j, Math.max(0, Math.min(n - 1, Math.floor((v.clientX - r.left) / r.width * n)))); }; g.addEventListener("pointerdown", hit); g.addEventListener("pointermove", v => { if (v.pointerType === "mouse" ? v.buttons : true) hit(v); }); return { e, c, P };
+    });
+    const go = btn(p, "", "line"); go.className = "wbtn";   // 지도 아래에 둔다(처음 누를 때 지도가 밀리지 않게)
+    let J = 0, I = n - 1; function show(j, i, first) {
+      J = j; I = i; if (!first) S.hot = { id: R[j].id, day: D.days[C[i]] }; const q = R[j], r = q.rows[C[i]], v = at[j].P[i]; at.forEach((o, x) => { o.e.classList.toggle("on", !first && x === j); o.c.setAttribute("opacity", !first && x === j ? 1 : 0); o.c.setAttribute("x", (i * cw).toFixed(2)); });
+      say.textContent = first ? "칸을 누르면 그날 값이 나옵니다." : md(D.days[C[i]]) + " · " + q.name + " " + (v == null ? "셀 수 있는 종목이 적어 비율 없음" : p0(v)) + " (" + r[0] + "/" + r[1] + "종목)" + (j ? " · 전체 " + p0(at[0].P[i]) : "") + " · " + md(D.as_of) + " " + p0(at[j].P[n - 1]);
+      go.hidden = first || !j; go.textContent = q.name + " 날마다 이은 그림 보기";
+    }
+    m.addEventListener("keydown", v => { const d = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[v.key]; if (!d) return; v.preventDefault(); if (!S.hot) show(J, I); else show(Math.max(0, Math.min(R.length - 1, J + d[0])), Math.max(0, Math.min(n - 1, I + d[1]))); });
+    const h = S.hot, hj = h ? R.findIndex(q => q.id === h.id) : -1, hi = h ? C.findIndex(d => D.days[d] === h.day) : -1; if (hj >= 0 && hi >= 0) show(hj, hi); else { S.hot = null; show(0, n - 1, true); }
+    add(p, "p", "한 줄 = " + kind + " 하나, 한 칸 = " + SBW_STEP + "거래일마다 하루의 값(평균 아님), 맨 오른쪽 = " + md(D.as_of) + ". 파란 칸은 " + S.ma + "일선 위 종목이 많던 날, 노란 칸은 적던 날입니다.", "sbwf");
+  }
   const themeName = id => { const t = (THEME.list || []).find(v => v.id === id); return t ? t.name : null; }, secName = id => (id === "none" ? "분류 미확인" : (typeof sectorName === "function" && sectorName(id)) || id);
   function detail(p, q, all, kind) {
     const D = S.D, d = add(p, "div", null, "sbwd"), s = q.s; d.id = "sbwOpen"; chart(d, q.name, q.rows, all);
@@ -141,16 +171,18 @@ if (typeof document !== "undefined") (function () {
     if (S.busy) { const b = btn(box, "받는 중… " + Math.min(99, Math.floor(S.part / S.of * 100)) + "%", "get"); b.className = "wbtn"; b.disabled = true; }
     else if (late && tradingDaysBetween(S.base.as_of, tg) <= SBW_GAP) { btn(box, md(tg) + " 종가까지 잇기 (" + late + "거래일)", "get").className = "wbtn"; add(box, "p", "누르면 이 기기에서만 뒤의 날을 이어 셈합니다(데이터 " + mb(tg) + "MB 안팎)." + (withBrd() ? " 위 \"시장 폭\" 칸도 함께 이어집니다." : ""), "sbwf"); }
     else if (late) add(box, "p", "저장된 값이 " + tradingDaysBetween(S.base.as_of, tg) + "거래일 늦어 이 화면에서 이을 수 없습니다.", "bad");
-    if (S.err) { const q = add(box, "p", S.err, "bad"); q.setAttribute("role", "status"); }
-    const s = add(box, "div", null, "sbws"), g1 = add(s, "div", null, "seg"), g2 = add(s, "div", null, "seg"); g1.setAttribute("role", "group"); g1.setAttribute("aria-label", "묶는 기준"); g2.setAttribute("role", "group"); g2.setAttribute("aria-label", "평균선");
+    if (S.err) { if (typeof tpbLine === "function") box.appendChild(tpbLine("sbw", S.err)); else { const q = add(box, "p", S.err, "bad"); q.setAttribute("role", "status"); } }   // 짧은 안내 + "까닭 보기"(topbar.js)
+    const s = add(box, "div", null, "sbws"), g1 = add(s, "div", null, "seg"), g2 = add(s, "div", null, "seg"), g3 = add(s, "div", null, "seg"); g3.setAttribute("role", "group"); g3.setAttribute("aria-label", "보는 모양"); [["list", "목록"], ["heat", "색 지도"]].forEach(([v, t]) => btn(g3, t, "view:" + v, S.view === v)); g1.setAttribute("role", "group"); g1.setAttribute("aria-label", "묶는 기준"); g2.setAttribute("role", "group"); g2.setAttribute("aria-label", "평균선");
     [["sector", "섹터"], ["theme", "테마"]].forEach(([v, t]) => btn(g1, t, "by:" + v, S.by === v)); SBW_MAS.forEach(v => btn(g2, v + "일선", "ma:" + v, S.ma === v));
     const theme = S.by === "theme", kind = theme ? "테마" : "섹터"; if (theme && THEME.state !== "ok") { if (THEME.state === "idle") loadThemes(); add(box, "p", THEME.state === "failed" ? "테마 묶음 파일을 읽지 못했습니다. 섹터로는 볼 수 있습니다." : "테마 묶음을 읽는 중…"); return; }
     const all = D.all[S.ma], G = D[S.by], R = Object.keys(G).map(id => ({ id, name: theme ? themeName(id) : secName(id), g: G[id], rows: G[id][S.ma] })).filter(q => q.name).map(q => Object.assign(q, { s: sbwStat(q.rows, all) })), a = sbwStat(all, all);
     const ok = R.filter(q => q.s.v != null).sort((x, y) => y.s.v - x.s.v || (x.name < y.name ? -1 : 1)), few = R.filter(q => q.s.v == null), over = ok.filter(q => q.s.v >= 50).length;
     add(box, "p", "종가가 " + S.ma + "일 평균선 위에 있는 종목은 전체의 " + p0(a.v) + " (" + a.n[0] + "/" + a.n[1] + ")이고, 비율이 50% 이상인 " + kind + "는 " + ok.length + "개 가운데 " + over + "개입니다.");
+    if (S.view === "heat") heat(box, ok, all, kind); else {
     const h = add(box, "div", null, "sbwh"); [kind, md(D.days[0]) + " ~", md(D.as_of), "21일 차이"].forEach(t => add(h, "span", t)); const L = add(box, "div", null, "sbwl");
     ok.filter((q, i) => S.more || i < SBW_SHOW || q.id === S.open).forEach(q => { const on = S.open === q.id, b = btn(L, null, "open:" + q.id); b.className = "sbwr"; b.setAttribute("aria-expanded", String(on)); const c = add(b, "b", q.name); add(c, "small", q.s.n[0] + "/" + q.s.n[1] + "종목"); spark(b, q.rows.map(sbwPct)); add(b, "span", p0(q.s.v), "v"); add(b, "span", sg(q.s.d21), "d"); if (on) detail(L, q, all, kind); });
     if (ok.length > SBW_SHOW) { const m = btn(box, S.more ? "비율 높은 " + SBW_SHOW + "개만 보기" : "나머지 " + (ok.length - L.querySelectorAll(".sbwr").length) + "개 더 보기", "more"); m.className = "wbtn"; m.style.cssText = "align-self:flex-start;min-height:40px"; m.setAttribute("aria-expanded", String(S.more)); }
+    }
     if (few.length) add(box, "p", "셀 수 있는 종목이 " + SBW_FEW + "개보다 적어 비율을 내지 않음: " + few.map(q => q.name + "(" + q.s.n[1] + ")").join(", "));
     add(box, "p", "비율이 큰 순으로 놓았을 뿐 유망도 순위가 아닙니다. " + S.ma + "일선 위 = 종가가 그 종목의 최근 " + S.ma + "거래일 종가 평균보다 높음. 티커 하나를 한 표로 셉니다." + (theme ? " 테마 묶음은 이 화면이 정한 것입니다." : "") + " 지금 S&P 500 · 나스닥 100 에 든 종목으로 지난날까지 셈해, 그사이 지수에서 빠진 종목이 없습니다. 그래서 지난 비율이 실제보다 높게 나올 수 있습니다. 상장한 지 " + S.ma + "거래일이 안 된 종목은 뺍니다. 회사 나누기(분사)로 떨어진 가격은 조정되지 않아, 그런 종목은 그 뒤 " + S.ma + "거래일 동안 어긋날 수 있습니다. 출처: Alpaca SIP 일봉(분할 조정 · 배당 미반영), " + D.at + " 받음(한국시간)" + (S.fresh ? ", " + md(S.base.as_of) + " 뒤는 이 기기에서 " + clockText(zoneParts(new Date(S.fresh.at), "Asia/Seoul")) + " 받음" + (S.fresh.redo && S.fresh.redo.length ? "(저장값과 종가가 달라 200일을 다시 받은 종목: " + S.fresh.redo.slice(0, 6).join(", ") + (S.fresh.redo.length > 6 ? " 외 " + (S.fresh.redo.length - 6) + "개" : "") + ". 분할이나 값 고침일 수 있고, 저장된 지난날의 수는 그대로입니다)" : "") : "") + ". 지난 기록을 센 것일 뿐 앞으로의 방향을 뜻하지 않으며, 매수·매도 추천이 아닙니다.", "sbwf");
     if (S.fresh && !S.busy) btn(box, "저장본만 보기", "undo").className = "wbtn";
@@ -199,7 +231,9 @@ if (typeof document !== "undefined") (function () {
     const b = e.target.closest("[data-sbw]"); if (!b) return; const [k, v] = b.dataset.sbw.split(":");
     if (k === "get") { get(); return; } if (k === "undo") { drop(); S.err = ""; S.pick = -1; }
     if (k === "go") { if (S.by === "theme") { const t = (THEME.list || []).find(x => x.id === S.open); if (t) exploreShowTheme(t); } else exploreShow(S.open, "all"); return; }
-    if (k === "by" && S.by !== v) { S.by = v; S.more = false; S.open = ""; S.pick = -1; } if (k === "ma") S.ma = +v; if (k === "more") S.more = !S.more; if (k === "open") { S.open = S.open === v ? "" : v; S.pick = -1; }
+    if (k === "by" && S.by !== v) { S.by = v; S.more = false; S.open = ""; S.pick = -1; S.hot = null; } if (k === "view") S.view = v;
+    if (k === "line" && S.hot) { S.view = "list"; S.open = S.hot.id; S.pick = S.D.days.indexOf(S.hot.day); paint(); const o = box.querySelector('[data-sbw="open:' + S.open + '"]'); if (o) { o.focus({ preventScroll: true }); o.scrollIntoView({ block: "center" }); } return; }
+    if (k === "ma") S.ma = +v; if (k === "more") S.more = !S.more; if (k === "open") { S.open = S.open === v ? "" : v; S.pick = -1; }
     const top = b.getBoundingClientRect().top; paint(); const f = box.querySelector('[data-sbw="' + b.dataset.sbw + '"]'); if (f) { f.focus({ preventScroll: true }); if (k === "open") scrollBy(0, f.getBoundingClientRect().top - top); }
   });
   const prev = window.paintSectors; window.paintSectors = function () { const r = prev.apply(this, arguments); try { if (S.state === "idle") ready(); else if (S.by === "theme" && S.state === "ok") paint(); else seat(); if (S.hid) requestAnimationFrame(() => { if (S.hid && box.offsetWidth) paint(); }); } catch (e) { /* 섹터 비교는 그대로 */ } return r; };

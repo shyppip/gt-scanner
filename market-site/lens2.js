@@ -250,7 +250,7 @@ function l2TaxAsset(hold, div, recs, fxNow, fxTyped, today, same) {
 // 커넥터 실패 안내(2026-12-19 13:51 개발 작업): 칸마다 기록한 커넥터 오류를 같은 안내끼리 묶어 한 줄씩 만든다.
 // cerr = { 칸 이름: {server, code, message} }, names = { 칸 이름: 화면 이름 }(이 순서대로), why = ui.js 의 connWhy(없으면 짧은 예전 문구).
 // 2026-12-19 18:11 개발 작업: x.relay(ui.js connRelay 가 돌려준 {why, raw, status?, msg?})가 있으면 relayWhy(= connRelayWhy)로 "받은 값을 읽지 못함·응답 코드 N·서버가 거절함" 한 줄을 만든다. x.what = 무엇을 받으려 했는지.
-function l2ConnLines(cerr, names, why, relayWhy) {
+function l2ConnGroups(cerr, names, why, relayWhy) {
   const groups = [], at = {};
   Object.keys(names || {}).forEach(k => {
     const x = cerr && cerr[k]; if (!x || !x.code) return;
@@ -261,8 +261,11 @@ function l2ConnLines(cerr, names, why, relayWhy) {
     if (at[text] == null) { at[text] = groups.length; groups.push({ text, parts: [] }); }
     groups[at[text]].parts.push(names[k]);
   });
-  return groups.map(g => "받지 못한 칸: " + g.parts.join(" · ") + " — " + g.text);
+  return groups;
 }
+// 짧은 글(short = topbar.js tpbShort)이 같은 묶음끼리 한 줄로(2026-12-26 16:32 회차): 여덟 칸이 모두 호출 한도에 걸려도 한 줄. texts = 줄이지 않은 까닭들
+function l2ConnMerge(groups, short) { const out = [], at = {}; groups.forEach(g => { const k = short(g.text); if (at[k] == null) { at[k] = out.length; out.push({ parts: [], texts: [] }); } const o = out[at[k]]; o.parts.push(...g.parts); o.texts.push(g.text); }); return out; }
+function l2ConnLines(cerr, names, why, relayWhy) { return l2ConnGroups(cerr, names, why, relayWhy).map(g => "받지 못한 칸: " + g.parts.join(" · ") + " — " + g.text); }
 // 2026-12-19 18:31 개발 작업(18:11 회차 남은 일 ②): Alpha Vantage EARNINGS·Twelve Data 환율 값을 풀고, 못 쓰는 값이면 ui.js connRelay 와 같은 모양({ok:false, why, raw, msg?})으로 돌려준다.
 // 예전엔 못 읽는 값이면 조용히 넘어가 "실적 서프라이즈"는 빈칸, "원/달러"는 계속 "불러오는 중…"으로 남았다.
 // l2AvEarnParse(payload) → {q:[{d,eps,est,sp}] 최대 8개} | {err}. AV 는 한도에 걸리면 {"Information": "…"} 나 {"Note": "…"} 를 돌려준다.
@@ -286,7 +289,7 @@ function l2FxParse(payload) {
   if (o && typeof o === "object" && (o.status === "error" || o.code >= 400)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(o.message || "") } };
   return { err: { ok: false, why: !t.trim() ? "shape" : o ? "shape" : "json", raw } };
 }
-if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
+if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
 
 // ───────────────────────── 화면 ─────────────────────────
 (function () {
@@ -374,6 +377,9 @@ if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2Ta
   async function dropTrade(id) { M.trades = M.trades.filter(x => x.id !== id); if (M.where === "db") { try { await M.db.doc("lens_trades/" + id).delete(); } catch (e) {} } else write("l2-trades", M.trades); }
   async function loadHoldings(m) { const open = (M.trades || []).filter(t => !(t.exit > 0)), syms = [...new Set(open.map(t => t.sym))].filter(t => /^[A-Z.]{1,6}$/.test(t)); if (!syms.length || !m) { M.rets = {}; return; } const key = syms.join(","); if (M.holdKey === key + day()) return;
     try { const o = rb(await relay(m, "/v2/stocks/bars?symbols=" + key + "&timeframe=1Day&feed=sip&limit=10000&adjustment=split&start=" + new Date(Date.now() - 190 * 86400000).toISOString().slice(0, 19) + "Z"), "bars", "보유 종목 일봉"); M.rets = {}; if (o && o.bars) syms.forEach(s => { const b = (o.bars[s] || []).slice(-121); if (b.length) { M.px[s] = +b[b.length - 1].c; M.rets[s] = b.slice(1).map((x, i) => x.c / b[i].c - 1); } }); M.holdKey = key + day(); delete M.cerr.hold; } catch (e) { cfail("hold", SERVER, e); } }
+  // "다시 받기"(2026-12-26 16:32 회차): 받지 못한 칸만 "아직 안 받음"으로 되돌리고 more 를 다시 부른다. 이미 받은 칸은 다시 받지 않는다
+  const L2_REDO = { iv: "ivState", earn: "earnState", av: "earnState", flow: "flowState", peers: "peersState", ad: "adState" };
+  function redo() { if (M.busy || !M.sym) return; const k = Object.keys(M.cerr); if (!k.length) return; k.forEach(x => { if (L2_REDO[x]) M[L2_REDO[x]] = ""; }); if (M.cerr.earn && window.LENS && window.LENS.L.cikFound) delete window.LENS.L.cikFound[M.sym]; M.cerr = {}; M.cstop = {}; more(M.sym); soft(); }
   const fxOn = d => { if (!M.fx || !M.fx.length) return null; for (const r of M.fx) if (r.d <= d) return r.c; return M.fx[M.fx.length - 1].c; };
   // ── 그리기: lens.js 가 카드를 다 그린 뒤 이 함수를 부른다 ──
   window.lensMore = function (C) {
@@ -383,7 +389,7 @@ if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2Ta
     const sel = (form, group, k, name, opts, val) => { const lab = el("label", "", name), s = el("select"); opts.forEach(o => { const e = el("option", "", Array.isArray(o) ? o[1] : o); e.value = Array.isArray(o) ? o[0] : o; s.appendChild(e); }); s.value = val == null ? "" : val; s.dataset[group] = k; lab.appendChild(s); form.appendChild(lab); return s; };
     let c;
     if (M.step) box().insertBefore(el("p", "foot", "보완 자료를 받는 중: " + M.step + "…"), box().children[2] || null);
-    { const cl = l2ConnLines(M.cerr, L2_PART, typeof connWhy === "function" ? connWhy : null, typeof connRelayWhy === "function" ? connRelayWhy : null); if (cl.length) { const n = el("div", "l2conn"); n.setAttribute("role", "status"); n.style.cssText = "display:flex;flex-direction:column;gap:6px"; cl.forEach(t => n.appendChild(el("p", "notice", t))); box().insertBefore(n, box().children[2] || null); } }   // 커넥터 실패 안내(2026-12-19 13:51)
+    { const cl = l2ConnGroups(M.cerr, L2_PART, typeof connWhy === "function" ? connWhy : null, typeof connRelayWhy === "function" ? connRelayWhy : null); if (cl.length) { const n = el("div", "l2conn"); n.setAttribute("role", "status"); n.style.cssText = "display:flex;flex-direction:column;gap:6px"; if (typeof tpbLine === "function") l2ConnMerge(cl, tpbShort).forEach((g, i) => n.appendChild(tpbLine("lens2-" + i, g.texts, "", "받지 못한 칸: " + g.parts.join(" · ") + " — ", redo))); else cl.forEach(g => n.appendChild(el("p", "notice", "받지 못한 칸: " + g.parts.join(" · ") + " — " + g.text))); box().insertBefore(n, box().children[2] || null); } }   // 커넥터 실패 안내(2026-12-19 13:51)
     // ⑧ 변동성 환경 — IV Rank
     const rk = M.iv && M.iv.length ? l2IvRank(M.iv) : null, mx = l2Matrix(rk ? rk.rank : null);
     c = card("⑧ 변동성 환경 — 옵션이 싼가 비싼가", "문서 제20장·도표 63: IV Rank = (현재 − 1년 최저) ÷ (1년 최고 − 1년 최저), IV Percentile = 1년 중 지금보다 낮았던 날의 비율. 30 미만은 매수 전략, 50 초과는 매도 전략.");

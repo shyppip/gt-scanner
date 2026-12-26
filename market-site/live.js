@@ -13,7 +13,7 @@
     try { const v = JSON.parse(localStorage.getItem("live-calls") || "{}"), n = (v.day === today() ? v.n || 0 : 0) + (add || 0);
       if (add) localStorage.setItem("live-calls", JSON.stringify({ day: today(), n })); return n; } catch (e) { return null; }
   }
-  function say(text, tone) { out.textContent = text; out.className = "liveout num" + (tone ? " " + tone : ""); }
+  function say(text, tone) { out.className = "liveout num" + (tone ? " " + tone : ""); if (tone === "warn" && typeof tpbPut === "function") tpbPut(out, text, "조금 뒤 다시 눌러 주세요"); else out.textContent = text; }   // 실패는 짧은 안내 + "까닭 보기"(topbar.js)
   function paintNote() { const n = countToday(0);
     note.textContent = "누를 때만 불러옵니다. 무료 한도는 하루 " + DAY_LIMIT + "번이고 자동 업데이트와 함께 씁니다." + (n ? " 오늘 이 기기에서 " + n + "번 불렀습니다." : ""); }
 

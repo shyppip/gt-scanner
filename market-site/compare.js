@@ -548,7 +548,8 @@ function cmp24Render() {
   const cell = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const btn = $("cmp24Btn"), stt = $("cmp24State"), wrap = $("cmp24Wrap"), tb = $("cmp24Table"), foot = $("cmp24Foot");
   btn.disabled = cmp24.busy; btn.textContent = cmp24.busy ? "받는 중…" : cmp24.rows ? "다시 받기" : "24시간 등락 받기";
-  stt.textContent = cmp24.msg; stt.className = cmp24.state === "failed" ? "warn" : "";
+  stt.className = cmp24.state === "failed" ? "warn" : "";
+  if (cmp24.state === "failed" && typeof tpbPut === "function") { const kept = "아래는 앞서 받은 값입니다."; tpbPut(stt, [cmp24.msg.replace(" " + kept, ""), cmp24.rows ? kept : ""], "다시 눌러 주세요"); } else stt.textContent = cmp24.msg;   // 짧은 안내 + "까닭 보기"(topbar.js)
   const base = "프리마켓·정규장·애프터마켓·야간 거래를 모두 넣어, 지금 가격(15분 늦은 마지막 체결가)을 24시간 전 가격과 견줍니다. 위 표의 \"1일\"(저장된 종가끼리 비교)과 다른 값입니다. 누를 때만 받습니다.";
   if (!cmp24.rows) { wrap.hidden = true; foot.textContent = base + " 매수·매도 추천이 아닙니다."; return; }
   wrap.hidden = false; tb.textContent = "";

@@ -128,7 +128,7 @@ if (typeof document !== "undefined") (function () {
     const w = []; if (F.err) w.push(F.err); if (ms && ms.err) w.push(ms.err);
     if (R0 && R0.bad.length) w.push("붙이지 않은 종목(저장본 그대로): " + R0.bad.map(x => x.s + " — " + x.why).join(" / "));
     if (R0 && R0.part.length) w.push("중간에 빈 거래일이 있어 그 앞까지만 붙임: " + R0.part.join(", "));
-    warn.textContent = w.join(" ");
+    warn.dataset.parts = JSON.stringify(w); warn.textContent = w.join(" ");   // 토막은 topbar.js 가 접힌 줄에 짧게 적을 때 쓴다
   }
   btn.addEventListener("click", () => { if (btn.dataset.do === "undo") undo(); else fetchBars(); });
   allBtn.addEventListener("click", all); document.addEventListener("xfrpaint", paint);

@@ -30,7 +30,7 @@ if (typeof document !== "undefined") (function () {
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   const hhmm = ms => { const k = new Date(ms + 9 * 3600000), p = n => String(n).padStart(2, "0"); return p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); };
   const F = { busy: false, tryAt: 0, okAt: 0, stop: "", koOff: false };
-  const say = t => { note.textContent = "실시간 피드: " + t; };
+  const say = (t, bad) => { if (bad && typeof tpbPut === "function") { tpbPut(note, t, "'지금 뉴스 새로 찾기'를 누르면 다시 받습니다", "실시간 피드: "); return; } note.classList.remove("tpbfold", "uierr"); note.textContent = "실시간 피드: " + t; };   // 실패는 짧은 안내 + "까닭 보기"(topbar.js)
   const syms = () => { let s = []; try { s = watchItems(order, W.docs).map(x => x.sym); } catch (e) { try { s = order.slice(); } catch (e2) { s = []; } } try { if (state && state.sym) s.unshift(state.sym); } catch (e) {} return [...new Set(s)].filter(x => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(x)).slice(0, 12); };
   const kept = () => read(KEY, []).filter(it => it && it.live && it.found_ms && Date.now() - it.found_ms < MAX_AGE && typeof it.title === "string");
   function apply() {
@@ -56,12 +56,12 @@ if (typeof document !== "undefined") (function () {
     F.busy = true; F.tryAt = Date.now();
     try {
       const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null;
-      if (!mcp) { F.stop = typeof connNone === "function" ? connNone("Stock Relay", "실시간 뉴스 피드를 받습니다") : "Claude 앱에서 이 화면을 열면 받습니다."; say(F.stop); return; }
+      if (!mcp) { F.stop = typeof connNone === "function" ? connNone("Stock Relay", "실시간 뉴스 피드를 받습니다") : "Claude 앱에서 이 화면을 열면 받습니다."; say(F.stop, true); return; }
       const r = await mcp.callTool(SERVER, "alpaca_probe", { symbol: "/v1beta1/news?symbols=" + ss.map(encodeURIComponent).join(",") + "&limit=40&sort=desc" });
       const pay = r && typeof r.payload === "string" && r.payload ? r.payload : r && Array.isArray(r.content) ? (r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n") || r.payload) : r && r.payload !== undefined ? r.payload : r;
       const got = feedParse(pay, ss, Date.now());
-      if (!got) { say(typeof connBad === "function" ? connBad("Stock Relay", pay, { what: "뉴스 목록", again: "'지금 뉴스 새로 찾기'를 누르거나 2분 뒤" }) : "받은 값을 읽지 못했습니다. 진단: " + String(typeof pay === "string" ? pay : JSON.stringify(pay)).replace(/\s+/g, " ").slice(0, 80)); return; }
-      if (got.err) { say(got.err); return; }
+      if (!got) { say(typeof connBad === "function" ? connBad("Stock Relay", pay, { what: "뉴스 목록", again: "'지금 뉴스 새로 찾기'를 누르거나 2분 뒤" }) : "받은 값을 읽지 못했습니다. 진단: " + String(typeof pay === "string" ? pay : JSON.stringify(pay)).replace(/\s+/g, " ").slice(0, 80), true); return; }
+      if (got.err) { say(got.err, true); return; }
       const old = kept(), have = new Set(old.map(it => liveNorm(it.url) || it.title)), fresh = got.items.filter(it => !have.has(liveNorm(it.url) || it.title));
       F.okAt = Date.now(); F.stop = "";
       if (fresh.length) {
@@ -73,7 +73,7 @@ if (typeof document !== "undefined") (function () {
     } catch (e) {
       const c = e && e.code ? String(e.code) : "";
       const m = typeof connWhy === "function" && c ? connWhy("Stock Relay", e, { again: "'지금 뉴스 새로 찾기'를 누르면" }) : c === "server_not_connected" ? "Stock Relay 커넥터가 연결돼 있지 않습니다." : /consent|denied|cancel|not_granted/.test(c) ? "허용하지 않아 받지 않았습니다. '지금 뉴스 새로 찾기'를 누르면 다시 묻습니다." : "이번에는 받지 못했습니다 (" + (c || "코드 없음") + "). 잠시 뒤 다시 확인합니다.";
-      if (/consent|denied|cancel|not_granted|policy|not_connected|reauth/.test(c) || (typeof connStop === "function" && connStop(c))) F.stop = m; say(m);
+      if (/consent|denied|cancel|not_granted|policy|not_connected|reauth/.test(c) || (typeof connStop === "function" && connStop(c))) F.stop = m; say(m, true);
     } finally { F.busy = false; }
   }
   function tick() {

@@ -135,7 +135,7 @@ if (typeof document !== "undefined") (function () {
     if (gap || S.busy || S.err) {
       if (gap && gap <= BRD_GAP) { const b = btn(box, S.busy ? "받는 중… " + Math.min(99, Math.floor(S.part / S.of * 100)) + "%" : md(tg) + " 종가까지 잇기 (" + gap + "거래일)", "get"); b.className = "wbtn"; b.disabled = !!S.busy; const q = S.busy ? S.with : shared(); add(box, "p", "누르면 이 기기에서만 뒤의 날을 이어 셈합니다. " + (q ? "아래 \"섹터 · 테마별 폭\" 칸도 함께 이어집니다(데이터 " + q + "MB 안팎)." : "데이터를 5MB 안팎 씁니다."), "brdf"); }
       else if (gap) add(box, "p", "저장된 값이 " + gap + "거래일 늦어 이 화면에서 이을 수 없습니다.", "bad");
-      if (S.err) add(box, "p", S.err, "bad");
+      if (S.err) { if (typeof tpbLine === "function") box.appendChild(tpbLine("brd", S.err)); else add(box, "p", S.err, "bad"); }   // 짧은 안내 + "까닭 보기"(topbar.js)
     }
     const s = add(box, "div", null, "brds"), g1 = add(s, "div", null, "seg"), g2 = add(s, "div", null, "seg"); g1.setAttribute("role", "group"); g1.setAttribute("aria-label", "그림으로 볼 것"); g2.setAttribute("role", "group"); g2.setAttribute("aria-label", "기간");
     [["ma", "50일선 위"], ["up", "날마다 오름"], ["ad", "등락선"]].forEach(([v, t]) => btn(g1, t, "key:" + v, S.key === v)); [[63, "3개월"], [0, "전체"]].forEach(([v, t]) => btn(g2, t, "span:" + v, S.span === v));

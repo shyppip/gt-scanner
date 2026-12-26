@@ -53,6 +53,8 @@ if (typeof document !== "undefined") (function () {
     });
   }
   if (strip && typeof MutationObserver !== "undefined") new MutationObserver(() => paintChips()).observe(strip, { childList: true });
+  // 실패는 짧은 안내 + "까닭 보기" · "다시 받기"(topbar.js). 평소 글을 쓰기 전에는 calm() 으로 접힌 모양을 지운다
+  const fail = t => { if (typeof tpbPut === "function") tpbPut(note, t, "", "지금 가격: ", () => { N.stop = ""; load(); }); else note.textContent = t; }, calm = () => note.classList.remove("tpbfold", "uierr");
   function paint() {
     paintChips();
     list.querySelectorAll(".wlive[data-wq]").forEach(cell => {
@@ -82,24 +84,24 @@ if (typeof document !== "undefined") (function () {
     N.busy = true; N.tryAt = Date.now();
     try {
       const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null;
-      if (!mcp) { N.msg = N.stop = typeof connNone === "function" ? connNone("Stock Relay", "지금 가격을 자동으로 받습니다") : "Claude 앱에서 이 화면을 열면 지금 가격을 자동으로 받습니다."; note.textContent = N.stop; return; }
+      if (!mcp) { N.msg = N.stop = typeof connNone === "function" ? connNone("Stock Relay", "지금 가격을 자동으로 받습니다") : "Claude 앱에서 이 화면을 열면 지금 가격을 자동으로 받습니다."; fail(N.stop); return; }
       const pay = r => (r && typeof r.payload === "string" && r.payload ? r.payload : r && Array.isArray(r.content) ? (r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n") || r.payload) : r && r.payload !== undefined ? r.payload : r);
       const more = (window.mvpRef ? window.mvpRef.extra() : []).filter(s => !ss.includes(s));   // "반도체 몫"의 기준으로 SOXX 를 골랐을 때만 같은 호출에 함께 묻는다(2026-12-25)
       const q = ss.concat(more).map(encodeURIComponent).join(",");
       const a = pay(await mcp.callTool(SERVER, "alpaca_probe", { symbol: "/v2/stocks/snapshots?symbols=" + q + "&feed=delayed_sip" }));
       let b = null; try { b = pay(await mcp.callTool(SERVER, "alpaca_probe", { symbol: "/v2/stocks/quotes/latest?symbols=" + q + "&feed=overnight" })); } catch (e) {}
       const got = wnParse(a, b, Date.now());
-      if (!got) { N.msg = "지금 가격을 받았지만 읽지 못했습니다."; note.textContent = typeof connBad === "function" ? connBad("Stock Relay", a, { what: "지금 가격" }) : "지금 가격을 받았지만 읽지 못했습니다. 진단: " + String(typeof a === "string" ? a : JSON.stringify(a)).replace(/\s+/g, " ").slice(0, 80); return; }
+      if (!got) { N.msg = "지금 가격을 받았지만 읽지 못했습니다."; fail(typeof connBad === "function" ? connBad("Stock Relay", a, { what: "지금 가격" }) : "지금 가격을 받았지만 읽지 못했습니다. 진단: " + String(typeof a === "string" ? a : JSON.stringify(a)).replace(/\s+/g, " ").slice(0, 80)); return; }
       await fixSplit(got);
       N.got = got; N.at = Date.now(); N.stop = ""; N.msg = ""; paint();
       try { if (typeof watchNowSortTick === "function") watchNowSortTick(); } catch (e) {}   // 관심종목 "지금 등락률" 정렬(watch.js)이 켜져 있으면 새 값으로 다시 줄 세운다
       const miss = ss.filter(s => !got[s]);
       const Z = wnSpan(ss.map(s => got[s]), N.at), rest = Z.old && Z.old === Z.n ? "모든 종목이 6시간 넘게 거래가 없어(주말 · 휴장) 가장 최근 값은 " + wnDay(Z.last) + " 한국시간의 마지막 체결가입니다. 장이 다시 열리면 지금 가격으로 바뀝니다. " : Z.old ? Z.old + "개 종목은 6시간 넘게 거래가 없어 '마지막 체결가'로 적었습니다. " : "";
-      note.textContent = rest + "지금 가격(파란 줄): " + kst(N.at) + " 한국시간에 받음 · " + ss.filter(s => got[s]).length + "개 종목 · 이 탭을 보는 동안 1분마다 자동. 프리·정규·애프터·야간 모두 나오며, '15분 늦은 체결가'는 15분 전 값입니다(출처: Stock Relay 커넥터의 Alpaca 무료 자료)." + (miss.length ? " 값이 오지 않은 종목: " + miss.join(", ") + "." : "") + " 매수·매도 추천이 아닙니다.";
+      calm(); note.textContent = rest + "지금 가격(파란 줄): " + kst(N.at) + " 한국시간에 받음 · " + ss.filter(s => got[s]).length + "개 종목 · 이 탭을 보는 동안 1분마다 자동. 프리·정규·애프터·야간 모두 나오며, '15분 늦은 체결가'는 15분 전 값입니다(출처: Stock Relay 커넥터의 Alpaca 무료 자료)." + (miss.length ? " 값이 오지 않은 종목: " + miss.join(", ") + "." : "") + " 매수·매도 추천이 아닙니다.";
     } catch (e) {
       const c = e && e.code ? String(e.code) : "";
       const m = typeof connWhy === "function" && c ? connWhy("Stock Relay", e, { again: "이 탭을 다시 열면" }) : c === "server_not_connected" ? "Stock Relay 커넥터가 연결돼 있지 않아 지금 가격을 받지 못했습니다." : /consent|denied|cancel|not_granted/.test(c) ? "허용하지 않아 지금 가격을 받지 않았습니다." : "지금 가격을 받지 못했습니다 (" + (c || "코드 없음") + "). 잠시 뒤 다시 받습니다.";
-      if (/consent|denied|cancel|not_granted|policy|not_connected|reauth/.test(c) || (typeof connStop === "function" && connStop(c))) N.stop = m; note.textContent = m;
+      if (/consent|denied|cancel|not_granted|policy|not_connected|reauth/.test(c) || (typeof connStop === "function" && connStop(c))) N.stop = m; fail(m);
       N.msg = typeof connWhy === "function" && c ? connWhy("Stock Relay", e, { again: "'지금 새로 받기'를 누르면" }) : m;
     } finally { N.busy = false; }
   }

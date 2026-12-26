@@ -513,6 +513,7 @@
   function pcHtml(sym) {
     const esc = x => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const o = PC[sym] || {}, P = o.res, md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
+    if (!P && odBad(o.err)) return odSlot("pc", o.err, "풋·콜 거래량·미결제약정: ", "onote");
     if (!P) return `<p class="onote${o.err ? " uierr" : ""}">풋·콜 거래량·미결제약정: ${esc(o.err || "받는 중…")}</p>`;   // uierr = 카드를 접어도 보이는 오류 줄(ui.js ④, 2026-12-19 15:10 개발 작업)
     const hm = new Date(o.at + 9 * 3600000).toISOString().slice(11, 16);
     return `<p class="osub" style="margin:0">풋·콜 거래량과 미결제약정 · 만기 ${md(P.from)}~${md(P.to)} ${P.rows.length}개 합계</p>
@@ -584,6 +585,11 @@ ${row("앞", S.front, S.front.base, S.front.bBase)}${row("뒤", S.back, S.back.b
     return `<details style="border:1px solid var(--line);border-radius:10px;padding:8px 10px"><summary style="cursor:pointer;font-size:13px;color:var(--ink);min-height:28px">검증 더 보기 (불확실성 구간 · 보정표 · 국면별 · 앞뒤 구간)</summary><div style="display:grid;gap:8px;margin-top:8px">${parts.join("")}
 <p class="onote">여러 종목을 합치면 서로 독립이 아니어서 이 표는 이 종목만 따로 봐요. 표본이 적거나 구간에 50%가 들어 있으면 '정확하다'고 할 수 없어요. 매수·매도 판단이 아닙니다.</p></div></details>`;
   }
+  // 받지 못한 까닭 줄(2026-12-26 16:32 회차): 카드는 글자 틀로 그려지므로 자리(data-odf)만 두고, 그린 뒤 짧은 안내 + "까닭 보기" · "다시 받기"(topbar.js tpbLine)로 바꾼다. topbar.js 가 아직 없으면 예전 긴 글
+  const odBad = t => /커넥터 · |받지 못했습니다|열면 (계산|받)/.test(String(t || "")), odF = {};
+  function odSlot(id, text, pre, cls) { const h = x => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); odF[id] = { text: String(text), pre }; return `<p class="${cls} uierr" style="margin:0" data-odf="${id}">${h(pre + text)}</p>`; }
+  function odRedo(id, sym) { const o = OP[sym] || {}, p = PC[sym] || {}; if (id === "pc") { if (p.busy) return; p.err = ""; p.at = p.tryAt = 0; } else { if (o.busy) return; o.err = ""; o.at = o.tryAt = 0; } paint(); }   // paint 안의 opLoad · pcLoad 가 곧바로 다시 받는다
+  function odSwap() { if (typeof tpbLine !== "function") return; const sym = state.sym, busy = (OP[sym] || {}).busy; document.querySelectorAll("#odds [data-odf]").forEach(e => { const id = e.dataset.odf, f = odF[id]; if (!f) return; const n = tpbLine("odds-" + sym + "-" + id, f.text, "", f.pre, () => odRedo(id, sym)); if (id !== "pc" && busy) { n.tpbF.redo.disabled = true; n.tpbF.redo.textContent = "받는 중…"; } e.replaceWith(n); }); }
   function paint() {
     const b = typeof books !== "undefined" && typeof state !== "undefined" && books[state.sym]; let box = $("odds");
     if (!box) { const anchor = $("stats"); if (!anchor) return; box = document.createElement("section"); box.className = "odds-wrap"; box.id = "odds"; anchor.parentNode.insertBefore(box, anchor);
@@ -672,7 +678,7 @@ ${G.stale > 0 ? `<p class="osub" style="margin:0">호가 시각이 기준가와 
         const tailHtml = TL ? `<div aria-label="꼬리 확률" style="display:flex;flex-direction:column;gap:6px"><p class="osub" style="margin:0"><b style="color:var(--ink)">꼬리 확률</b> — ${ex0(R.exp)} 만기 때 ${OW.now}(${money(R.S)})보다 크게 벗어나 있을 위험중립 확률(실제 확률과 다를 수 있음)</p>
 ${TL.levels.map(tailRow).join("")}
 ${tBoth ? `<p class="osub" style="margin:0">10% 넘게 내려 있을 확률 ${p1(tDn.dg.p)} · 10% 넘게 올라 있을 확률 ${p1(tUp.dg.p)}(가격 차이 기준). 둘의 크기 차이는 옵션 시장이 어느 쪽 보험료를 더 비싸게 매겼는지를 보여 줄 뿐, 방향 예측이 아니에요.</p>` : ""}
-<p class="osub" style="margin:0">아래쪽은 외가격 풋 ${TL.nPut}개, 위쪽은 외가격 콜 ${TL.nCall}개로 계산(호가가 얇거나 오래돼 뺀 계약 풋 ${TL.cutPut}·콜 ${TL.cutCall}개). 큰 숫자 = 2칸 떨어진 행사가의 가격 차이로 본 값, 회색 막대 = 가운데 IV(${(R.iv * 100).toFixed(0)}%) 하나만 쓴 값. "다듬으면" = 그 쪽 계약 가격 전체를 가격 이치(행사가에 따라 한 방향으로만, 점점 완만하게 변함)에 맞게 가장 조금만 고친 뒤 이웃 행사가끼리 본 값, "호가 폭 가중" = 호가 폭이 좁은 계약은 덜 고친 값. 호가 범위는 통계적 신뢰구간이 아니에요. 통계적 신뢰구간 없음(시장 가격 기반 값). 금리 4%·배당 0 가정, 미국형 조기행사 값은 반영하지 않았어요.</p></div>` : R.tailErr ? `<p class="osub uierr" style="margin:0"><b style="color:var(--ink)">꼬리 확률</b> — ${String(R.tailErr).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))}</p>` : "";
+<p class="osub" style="margin:0">아래쪽은 외가격 풋 ${TL.nPut}개, 위쪽은 외가격 콜 ${TL.nCall}개로 계산(호가가 얇거나 오래돼 뺀 계약 풋 ${TL.cutPut}·콜 ${TL.cutCall}개). 큰 숫자 = 2칸 떨어진 행사가의 가격 차이로 본 값, 회색 막대 = 가운데 IV(${(R.iv * 100).toFixed(0)}%) 하나만 쓴 값. "다듬으면" = 그 쪽 계약 가격 전체를 가격 이치(행사가에 따라 한 방향으로만, 점점 완만하게 변함)에 맞게 가장 조금만 고친 뒤 이웃 행사가끼리 본 값, "호가 폭 가중" = 호가 폭이 좁은 계약은 덜 고친 값. 호가 범위는 통계적 신뢰구간이 아니에요. 통계적 신뢰구간 없음(시장 가격 기반 값). 금리 4%·배당 0 가정, 미국형 조기행사 값은 반영하지 않았어요.</p></div>` : R.tailErr ? odSlot("tail", R.tailErr, "꼬리 확률 — ", "osub") : "";
         // 만기별 IV 곡선(2026-12-19 06:10): 가로 = 만기까지 일수(제곱근 눈금 — 가까운 만기가 몰리지 않게), 세로 = 지금 가격에서의 IV. 점 = 받은 IV, 세로 막대 = 호가 범위, 점선 = 최근 20일 실제 변동성(RV)
         const TM = R.term, termHtml = TM && TM.pts.length ? (() => {
           const P = TM.pts, W = 320, H = 132, l = 34, rgt = 8, tp = 10, bt = 24, vals = [];
@@ -698,7 +704,7 @@ ${svg}
 <details style="font-size:12px;color:var(--muted)"><summary style="cursor:pointer;min-height:28px;color:var(--soft)">만기별 숫자 보기 (${P.length}개${TM.skipped.length ? " · 뺀 만기 " + TM.skipped.length + "개" : ""})</summary><table class="num" style="width:100%;border-collapse:collapse;font-size:12px;text-align:right"><thead><tr><th style="text-align:left;font-weight:500;padding:4px 6px 4px 0">만기</th><th style="font-weight:500;padding:4px 6px">남은 일</th><th style="font-weight:500;padding:4px 6px">IV</th><th style="font-weight:500;padding:4px 0 4px 6px">호가 범위</th></tr></thead><tbody>${rows}</tbody></table>
 ${TM.skipped.length ? `<p class="osub" style="margin:4px 0 0">뺀 만기: ${TM.skipped.map(s => ex0(s.exp) + "(" + PX(s.why) + ")").join(", ")}</p>` : ""}<p class="osub" style="margin:4px 0 0">호가가 얇거나 오래돼 뺀 계약 ${TM.dropped}개. 받은 IV 가 호가 범위 밖이면 기준가 시각·금리 가정(4%, 배당 0) 차이로 보여요.</p></details>
 <p class="osub" style="margin:0">IV 는 옵션 가격에 담긴 '앞으로의 흔들림' 값이고, 곡선 모양은 방향(오를지 내릴지)을 말해 주지 않아요. 호가 범위는 통계적 신뢰구간이 아니에요.</p></div>`; })()
-          : R.termErr ? `<p class="osub uierr" style="margin:0"><b style="color:var(--ink)">만기별 IV 곡선</b> — ${String(R.termErr).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))}</p>`
+          : R.termErr ? odSlot("term", R.termErr, "만기별 IV 곡선 — ", "osub")
           : TM ? `<p class="osub" style="margin:0"><b style="color:var(--ink)">만기별 IV 곡선</b> — 판단 불가(${TM.skipped.length ? TM.skipped.slice(0, 3).map(s => ex0(s.exp) + " " + PX(s.why)).join(", ") : "쓸 수 있는 만기 없음"})</p>` : "";
         const ex = (+R.exp.slice(5, 7)) + "/" + (+R.exp.slice(8, 10)), lv = [-0.15, -0.075, 0, 0.075, 0.15].map(f => R.pts.reduce((b, x) => (Math.abs(x.K - R.S * (1 + f)) < Math.abs(b.K - R.S * (1 + f)) ? x : b), R.pts[0])).filter((x, i, a) => a.findIndex(y => y.K === x.K) === i);
         const bars = lv.map(x => `<div style="display:grid;grid-template-columns:5.2em 1fr 3em;gap:8px;align-items:center;font-size:13px"><span class="num" style="color:var(--soft)">${money(x.K)}</span><span style="height:8px;border-radius:4px;background:#2A3B55;overflow:hidden"><i style="display:block;height:100%;width:${Math.max(1, Math.round(x.p * 100))}%;background:${x.K >= R.S ? "var(--up)" : "var(--ma20)"}"></i></span><b class="num" style="text-align:right">${(x.p * 100).toFixed(0)}%</b></div>`).join("");
@@ -714,7 +720,7 @@ ${termHtml}
 <dl class="orow"><div><dt>가운데 값</dt><dd>${money(R.med)}</dd></div><div><dt>80% 범위 아래${R.est ? " (추정)" : ""}</dt><dd>${money(R.lo80)}</dd></div><div><dt>80% 범위 위${R.est ? " (추정)" : ""}</dt><dd>${money(R.hi80)}</dd></div></dl>
 ${(pcLoad(state.sym), pcHtml(state.sym))}
 <p class="onote">옵션 가격에 담긴 변동성으로 계산한 '위험중립 확률'입니다(Black-Scholes N(d2), 금리 4% 가정). 실제로 일어날 확률과 다를 수 있고, 옵션 호가는 Alpaca 무료 참고값(indicative)이라 증권사 화면과 조금 다릅니다. 매수·매도 판단이 아닙니다.</p></div>`);
-      } else out.push(`<div class="odds"><h3>옵션 시장이 본 확률</h3><p class="osub${o.err ? " uierr" : ""}">${o.err ? String(o.err).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])) : "옵션 가격을 받는 중…"}</p></div>`);
+      } else out.push(`<div class="odds"><h3>옵션 시장이 본 확률</h3>${odBad(o.err) ? odSlot("op", o.err, "", "osub") : `<p class="osub${o.err ? " uierr" : ""}">${o.err ? String(o.err).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])) : "옵션 가격을 받는 중…"}</p>`}</div>`);
     }
     { snLoad(); const G = odSnState(SN, state.sym, Date.now()), T = G.kind === "ok" ? SN.data.tickers[state.sym] : null;
       const snAge = G.ageH == null ? "" : G.ageH < 1 ? "1시간 안" : G.ageH < 48 ? Math.round(G.ageH) + "시간 전" : Math.round(G.ageH / 24) + "일 전";
@@ -769,7 +775,7 @@ ${["가격·추세 (모두 같은 가격 기록에서 나온 신호라 서로 �
 <p class="onote">신호 수는 방향이 어떻게 섞였는지 보여 줄 뿐, 더해서 앞날을 맞히는 점수가 아니에요. 신호마다 기준이 다르고(▲▼ 기준은 이 화면이 정한 값), 서로 겹치는 정보도 있어요. 매수·매도 판단이 아닙니다.</p></div>`);
       }
     }
-    box.innerHTML = out.join("");
+    box.innerHTML = out.join(""); odSwap();
     try { if (typeof window.sycFresh === "function") window.sycFresh(); } catch (e) { /* 요약 글은 다음에 다시 만든다 */ }   // 옵션 · 뉴스 분위기 값이 새로 오면 "이 종목 요약 복사" 글도 새로
   }
   // "이 종목 요약 복사"(symcopy.js)가 읽는 값. 새로 받지 않고 이 화면이 이미 받아 둔 것만 넘긴다(커넥터 호출 0)
@@ -782,4 +788,5 @@ ${["가격·추세 (모두 같은 가격 기록에서 나온 신호라 서로 �
   window.odds = { paint, give, odProfile, odOdds, odHist };
   if (typeof render === "function") { const r0 = render; render = function () { const v = r0.apply(this, arguments); try { paint(); } catch (e) { console.log("odds", e); } return v; }; }
   try { paint(); } catch (e) {}
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { try { odSwap(); } catch (e) {} });   // 첫 그림은 topbar.js 보다 먼저라 그때 한 번 더
 })();

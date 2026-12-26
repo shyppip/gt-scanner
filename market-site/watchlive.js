@@ -58,7 +58,7 @@ if (typeof document !== "undefined") (function () {
     if (c === "rate_limited") return "너무 자주 불렀습니다(1분에 8번까지). 1분 뒤 다시 눌러 주세요.";
     return "시세를 불러오지 못했습니다 (" + (c || "코드 없음") + (e && e.message ? ": " + String(e.message).slice(0, 80) : "") + "). 잠시 뒤 다시 눌러 주세요.";
   }
-  function say(text, tone) { Q.msg = text; Q.tone = tone || ""; stateEl.textContent = text; stateEl.className = "wqstate" + (tone ? " " + tone : ""); }
+  function say(text, tone, parts) { Q.msg = text; Q.tone = tone || ""; stateEl.className = "wqstate" + (tone ? " " + tone : ""); if (parts && typeof tpbPut === "function") tpbPut(stateEl, parts, "단추를 다시 눌러 주세요"); else stateEl.textContent = text; }   // 실패(parts)는 짧은 안내 + "까닭 보기"(topbar.js)
   function paintNote() {
     const n = symbols().length, parts = Math.ceil(n / WQ_CHUNK);
     noteEl.textContent = "누를 때만 불러옵니다(자동 반복 없음). 출처 Twelve Data(무료 요금제, 1분에 8번까지)"
@@ -95,7 +95,7 @@ if (typeof document !== "undefined") (function () {
     const parts = wqChunks(list, WQ_CHUNK); let done = 0, failed = "";
     try {
       const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null;
-      if (!mcp) { say(typeof connNone === "function" ? connNone("Twelve Data", "관심종목 지금 가격을 받습니다") : "이 화면에서는 커넥터를 쓸 수 없습니다. Claude 앱에서 이 화면을 열어 주세요.", "warn"); return; }
+      if (!mcp) { const why = typeof connNone === "function" ? connNone("Twelve Data", "관심종목 지금 가격을 받습니다") : "이 화면에서는 커넥터를 쓸 수 없습니다. Claude 앱에서 이 화면을 열어 주세요."; say(why, "warn", [why]); return; }
       const pay = r => { if (r && typeof r.payload === "string" && r.payload) return r.payload; if (r && Array.isArray(r.content)) { const t = r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n"); if (t) return t; } return r && r.payload !== undefined ? r.payload : r; };
       for (let i = 0; i < parts.length; i++) {
         if (i) { for (let left = WQ_GAP_MS; left > 0; left -= 1000) { say(list.length + "개 중 " + done + "개 받음 · 다음 묶음은 " + Math.ceil(left / 1000) + "초 뒤(1분에 8번 한도)"); await new Promise(r => { Q.timer = setTimeout(r, 1000); }); } say(list.length + "개 중 " + done + "개 받음 · 다음 묶음 받는 중…"); }
@@ -107,9 +107,9 @@ if (typeof document !== "undefined") (function () {
         paint();
       }
       const miss = list.length - done;
-      if (failed) say((done ? done + "개는 받았고 나머지는 받지 못했습니다. " : "시세를 받지 못했습니다. ") + failed, "warn");
+      if (failed) say((done ? done + "개는 받았고 나머지는 받지 못했습니다. " : "시세를 받지 못했습니다. ") + failed, "warn", [done ? done + "개는 받았고 나머지는 받지 못했습니다" : "", failed]);
       else say(list.length + "개 중 " + done + "개 받음 · " + kst(Date.now()) + (miss ? " · " + miss + "개는 받지 못함(줄마다 표시)" : ""), miss ? "warn" : "ok");
-    } catch (e) { say((done ? done + "개는 받았습니다. " : "") + reason(e), "warn"); }
+    } catch (e) { const why = reason(e); say((done ? done + "개는 받았습니다. " : "") + why, "warn", [done ? done + "개는 받았습니다" : "", why]); }
     finally { Q.busy = false; Q.lastAt = Date.now(); paint(); paintNote(); setTimeout(paint, WQ_KEEP_MS + 200); }
   }
   btn.addEventListener("click", run);

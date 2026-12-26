@@ -158,7 +158,7 @@ if (typeof document !== "undefined") (function () {
     AL_BACK = { "1min": 12, "5min": 12, "15min": 12, "5d": 9, "1mo": 31, "3mo": 100, "1y": 372, "5y": 1840 }, AL_PAGES = 6, LONG = { "5d": 1, "1mo": 1, "3mo": 1, "1y": 1, "5y": 1 }, DAILY = { "3mo": 1, "1y": 1, "5y": 1 };   // 기간 버튼(5일·1개월·3개월·1년·5년)은 Stock Relay 봉으로만 그린다
   const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  const R = { sym: null, iv: AL_TF[read(KEY_IV, "5min")] ? read(KEY_IV, "5min") : "5min", rows: [], q: null, at: 0, seriesAt: 0, busy: false, stop: "", hover: -1, short: "", moAt: 0, started: false, mode: read(KEY_MODE, "all") === "reg" ? "reg" : "all", src: "", alFail: "", fail: "", why: "", said: "", lines: Object.assign({ ma5: false, ma10: false, ma: true, vwap: true }, read(KEY_LINES, {})) };
+  const R = { sym: null, iv: AL_TF[read(KEY_IV, "5min")] ? read(KEY_IV, "5min") : "5min", rows: [], q: null, at: 0, seriesAt: 0, busy: false, stop: "", hover: -1, short: "", moAt: 0, started: false, mode: read(KEY_MODE, "all") === "reg" ? "reg" : "all", src: "", alFail: "", alWhy: "", fail: "", why: "", said: "", lines: Object.assign({ ma5: false, ma10: false, ma: true, vwap: true }, read(KEY_LINES, {})) };
   if (LONG[R.iv]) R.mode = "all";
   const kst = (ms, withDay) => { const k = new Date(ms + 9 * 3600000), p = n => String(n).padStart(2, "0"); return (withDay ? p(k.getUTCMonth() + 1) + "/" + p(k.getUTCDate()) + " " : "") + p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); };
   const money = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -167,8 +167,14 @@ if (typeof document !== "undefined") (function () {
   function calls(add) { const day = new Date().toISOString().slice(0, 10); let c = read(KEY_N, null); if (!c || c.day !== day) c = { day, n: 0 }; if (add) { c.n += add; write(KEY_N, c); } return c.n; }
   const auto = $id("rtAuto"); if (auto) { auto.checked = read(KEY_AUTO, true) !== false; auto.addEventListener("change", () => { write(KEY_AUTO, auto.checked); note(); if (auto.checked) tick(); }); }
 
+  // 24시간 봉을 못 받았는데 다른 봉은 그려 둔 때(2026-12-26 16:32 회차): 차트 바로 아래에 짧은 안내 한 줄 + "다시 받기" · "까닭 보기"(topbar.js). 예전에는 맨 아래 출처 글 앞에 긴 까닭이 붙었다
+  function alBox() {
+    const on = R.mode === "all" && !!R.alFail && R.rows.length > 0 && typeof tpbPut === "function"; let el = $id("rtAlWhy");
+    if (!el) { if (!on) return; el = document.createElement("div"); el.id = "rtAlWhy"; el.className = "notice"; cv.after(el); }
+    el.hidden = !on; if (on) tpbPut(el, R.alWhy, "", R.src === "al" ? "24시간 봉을 새로 받지 못해 앞서 받은 봉입니다 · " : "24시간 봉 대신 정규장 봉입니다 · ", () => load(true, true));
+  }
   function note(extra) {
-    if (extra) R.said = extra;
+    if (extra) R.said = extra; alBox();
     if (R.mode === "all" && R.src === "al") { text("rtNote", (extra ? extra + " " : "") + (DAILY[R.iv] ? "긴 기간 차트는 같은 티커를 예전에 다른 회사가 썼다면 옛 구간이 그 회사 값일 수 있습니다. " : "") + "24시간 봉(프리·정규·애프터·야간) 출처: 직접 만든 Stock Relay 커넥터(Alpaca 무료 자료). 봉은 15분 늦게 옵니다. 옅게 칠한 곳이 정규장 밖입니다. 주식 분할이 있었으면 그 앞 가격도 지금 1주 기준으로 바꿔 보입니다. 주황 점선은 지금 가격(정규장: Twelve Data 실시간, 야간: 참고 호가, 프리·애프터: 시간외 가격)이고, 없으면 봉의 마지막 값(15분 전)이 가장 최근 값입니다. "
       + (auto && auto.checked ? "거래가 있는 동안 1분마다 새로 받습니다." : "자동 갱신이 꺼져 있습니다.") + " 매수·매도 추천이 아닙니다."); return; }
     const n = calls(0), every = R.q && R.q.open ? "장중이라 1분마다 새로 받습니다." : "정규장이 닫혀 있어 봉은 그대로이고, 시간외 가격만 5분마다 확인합니다.";
@@ -210,10 +216,11 @@ if (typeof document !== "undefined") (function () {
   function savedNow() { return !R.rows.length && R.fail && R.fail === R.sym && typeof books !== "undefined" && books[R.sym] ? rtSaved(books[R.sym].rows, R.iv) : null; }
   function paintSaved(sv) {
     let el = $id("rtSaved"); cv.setAttribute("aria-label", sv ? "저장된 일봉 캔들 차트(실시간 아님)" : "실시간 봉 캔들 차트");
-    if (!el) { if (!sv) return; el = document.createElement("p"); el.id = "rtSaved"; el.setAttribute("role", "status"); el.style.cssText = "margin:0;padding:8px 10px;border-left:3px solid var(--ma5);background:var(--bg);border-radius:0 8px 8px 0;font-size:12.5px;line-height:1.5;color:var(--soft);overflow-wrap:anywhere"; el.appendChild(document.createElement("b")).style.cssText = "display:block;color:var(--ink);font-weight:600"; el.appendChild(document.createElement("span")); cv.before(el); }
+    if (!el) { if (!sv) return; el = document.createElement("div"); el.id = "rtSaved";   /* p 로 두면 ui.js 의 "자세히 ▾" 접기가 두 줄로 잘라 "까닭 보기"가 가려진다 */ el.setAttribute("role", "status"); el.style.cssText = "margin:0;padding:8px 10px;border-left:3px solid var(--ma5);background:var(--bg);border-radius:0 8px 8px 0;font-size:12.5px;line-height:1.5;color:var(--soft);overflow-wrap:anywhere"; el.appendChild(document.createElement("b")).style.cssText = "display:block;color:var(--ink);font-weight:600"; el.appendChild(document.createElement("span")).style.width = "100%"; cv.before(el); }
     el.hidden = !sv; if (!sv) return;
     const a = "실시간 아님 · 저장된 일봉 " + sv.name + " (" + sv.to.slice(2).replace(/-/g, "/") + " 종가까지)", b = R.busy ? "실시간 봉을 다시 받는 중입니다…" : (R.why || "실시간 봉을 받지 못했습니다.") + (/새로 고침|열면/.test(R.why) ? "" : " 새로 고침을 누르면 다시 받습니다.");
-    if (el.firstChild.textContent !== a) el.firstChild.textContent = a; if (el.lastChild.textContent !== b) el.lastChild.textContent = b;
+    if (el.firstChild.textContent !== a) el.firstChild.textContent = a; if (R.busy && el.lastChild.tpbF && el.lastChild.tpbF.open) return;   // 까닭을 펼쳐 읽는 중이면 다시 받는 동안에도 접지 않는다
+    if (typeof tpbFold === "function") tpbFold(el.lastChild, R.busy ? b : R.why || b, R.busy ? "" : "새로 고침을 누르면 다시 받습니다"); else if (el.lastChild.textContent !== b) el.lastChild.textContent = b;   // 짧은 안내 + "까닭 보기"(topbar.js)
   }
   function draw() {
     const dpr = window.devicePixelRatio || 1, w = Math.max(240, cv.clientWidth || 340), tz = window.tszK || 1, h = 300, g = cv.getContext("2d"), css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue(k).trim() || "#888";
@@ -380,7 +387,7 @@ if (typeof document !== "undefined") (function () {
         } catch (e) { const c = e && e.code ? String(e.code) : ""; why = typeof connWhy === "function" && c ? connWhy("Stock Relay", e, { again: "새로 고침을 누르면" }) : c === "server_not_connected" ? "Stock Relay 커넥터가 연결돼 있지 않습니다." : /consent|denied|cancel|not_granted/.test(c) ? "Stock Relay 사용을 허용하지 않았습니다." : "(" + (c || "코드 없음") + (e && e.message ? ": " + String(e.message).slice(0, 80) : "") + ")"; }
         if (state.sym !== sym || R.iv !== iv || R.mode !== "all") return;
         if (rows.length) { const keep = R.src === "al" && R.hover >= 0; R.rows = rows; R.short = short; R.src = "al"; R.seriesAt = Date.now(); R.alFail = ""; if (!keep) R.hover = -1; got24 = true; }
-        else R.alFail = "24시간 봉을 받지 못해 정규장 봉으로 보여 줍니다. " + why;
+        else { R.alFail = "24시간 봉을 받지 못해 정규장 봉으로 보여 줍니다. " + why; R.alWhy = why; }
       }
       if (!got24 && LONG[iv]) { if (!R.rows.length) note(R.alFail.replace("정규장 봉으로 보여 줍니다", "이 기간은 지금 그릴 수 없습니다")); }
       else if (!got24 && !(all && R.rows.length && R.src === "al") && (full || !R.rows.length || R.src !== "td")) {
@@ -389,10 +396,10 @@ if (typeof document !== "undefined") (function () {
         if (state.sym !== sym || R.iv !== iv) return;
         if (rows.length) { R.rows = rows; R.src = "td"; R.seriesAt = Date.now(); R.hover = -1; } else note(typeof connBad === "function" ? connBad("Twelve Data", sp, { what: "봉", again: "새로 고침을 누르면", tail: "시세 숫자만 보여 줍니다." }) : "봉을 받았지만 읽지 못했습니다. 시세 숫자만 보여 줍니다. 진단: " + shape(sp));
       }
-      paintHead(); draw(); readout(); dayStats(); if (R.rows.length) note(R.mode === "all" ? R.alFail || (R.src === "al" && R.short) || "" : "");
+      paintHead(); draw(); readout(); dayStats(); if (R.rows.length) note(R.mode === "all" ? (typeof tpbPut === "function" ? "" : R.alFail) || (R.src === "al" && R.short) || "" : "");
     } catch (e) { const msg = reason(e); if (e && (/consent|denied|cancel|not_granted|policy|not_connected|reauth/.test(String(e.code || "")) || (typeof connStop === "function" && connStop(e)))) R.stop = msg; note(msg); if (!R.rows.length) draw(); }
     finally { R.busy = false; if (btn) btn.disabled = false; paintHead();
-      if (R.rows.length) R.fail = ""; else if (state.sym === sym && R.sym === sym) { R.fail = sym; R.why = R.said.replace(/^24시간 봉을 받지 못해 [^.]*\. /, ""); draw(); readout(); dayStats(); }   // 봉이 하나도 없으면 저장 일봉으로 채운다
+      if (R.rows.length) R.fail = ""; else if (state.sym === sym && R.sym === sym) { R.fail = sym; R.why = R.said.replace(/^24시간 봉을 받지 못해 [^.]*\. /, ""); draw(); readout(); dayStats(); if (R.why && savedNow() && typeof tpbFold === "function") note(); }   // 봉이 하나도 없으면 저장 일봉으로 채운다. 까닭은 저장 일봉 안내에 있으므로 아래 출처 글에서는 되풀이하지 않는다
       if (state.sym === sym && (R.iv !== iv || R.mode !== mode0)) setTimeout(() => load(true, true), 0); }   // 받는 사이에 기간·방식 단추를 눌렀으면 그 누름이 버려지지 않게 곧바로 다시 받는다(2026-12-24)
   }
   function tick() {

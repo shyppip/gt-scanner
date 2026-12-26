@@ -80,7 +80,7 @@ if (typeof document !== "undefined") (function () {
       set(b.sub, (F.wid && !cmpTab ? F.wid + " " : "") + (F.day ? F.day + " " : "") + "이 기기에서만 새로 셈한 값입니다. Alpaca SIP 일봉(분할 조정 · 배당 미반영), 한국시간 " + clockText(k) + " 받음." + (cmpTab ? " 베타 · 상관계수는 저장된 일봉 그대로라 기간이 다를 수 있습니다(표 아래에 적음)." : (early ? " " + md(m.as_of) + "은 오후 1시에 일찍 끝난 날이라 거래량과 거래량 배수가 평소보다 작게 나옵니다." : "") + (vol.ymd === m.as_of && vol.min < 1230 ? " 거래량은 시간외 거래가 끝나면 조금 늘 수 있습니다." : ""))
         + (m.miss.length ? " 그날 값이 없어 뺀 종목: " + m.miss.slice(0, 6).join(", ") + (m.miss.length > 6 ? " 외 " + (m.miss.length - 6) + "개" : "") + "." : "") + (m.diff.length ? " 저장본의 " + md(m.was) + " 종가와 다른 종목(그 뒤 분할이나 값 고침일 수 있음): " + m.diff.slice(0, 6).join(", ") + (m.diff.length > 6 ? " 외 " + (m.diff.length - 6) + "개" : "") + "." : ""));
     } else { set(b.say, late ? (cmpTab ? "섹터 대비 두 칸은 " : "아래 값은 ") + md(base.as_of) + " 종가입니다. 그 뒤 " + tradingDaysBetween(base.as_of, tg) + "거래일이 지났습니다." : ""); set(b.sub, late ? "누르면 " + md(tg) + " 종가로 " + (cmpTab ? "두 칸을 다시 셈하고, 시장 탐색 탭도 함께 바뀝니다" : "목록 · 섹터 비교 · 시장 지도와 비교 탭의 섹터 대비를 다시 셈합니다") + ". 데이터를 2~3MB 씁니다." + (X.data && window.sbwShare ? " \"시장 폭\" · \"섹터 · 테마별 폭\"도 늦어 있으면 함께 잇습니다(1MB쯤 더)." : "") + (window.dyfShare && window.dyfShare.late() ? " 관심종목 일봉도 함께 잇습니다." : "") : ""); }
-    set(b.warn, F.err);
+    if (typeof tpbFold === "function") tpbFold(b.warn, F.err, "조금 뒤 다시 눌러 주세요"); else set(b.warn, F.err);   // 짧은 안내 + "까닭 보기"(topbar.js)
   }
   function paint() {
     try { paintBar(bar, !!(X.data && F.base && X.mode !== "company"), F.base, !!F.mine && X.snap === F.mine, false); } catch (e) { bar.el.hidden = true; }

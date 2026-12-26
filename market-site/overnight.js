@@ -48,9 +48,10 @@ if (typeof module !== "undefined") module.exports = { onParse, onInSession, onVi
   const signed = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%";
   const ref = () => { const el = $id("rtPrice"), n = el ? parseFloat(String(el.textContent).replace(/[^0-9.]/g, "")) : NaN; return isFinite(n) && n > 0 ? n : 0; };
   const BASE = "정규장 밖 가격(야간·프리마켓·애프터마켓) 출처: 직접 만든 Stock Relay 커넥터(Alpaca 무료 자료). 야간에 참고 호가가 오는 종목은 실시간 호가 중간값을, 그 밖에는 15분 늦은 체결가를 보여 줍니다. 증권사 앱의 체결가와 조금 다를 수 있습니다. 야간장은 한국시간 10:00~18:00(서머타임 때 09:00~17:00). 매수·매도 추천이 아닙니다.";
+  const bad = msg => { if (typeof tpbPut === "function") { line.className = "notice"; tpbPut(line, msg, "다시 눌러 주세요", "야간 · ", () => { O.stop = ""; load(true); }); } else line.textContent = "야간 · " + msg; };
   function paint(msg) {
     cap.hidden = false; line.hidden = false; line.className = "rtext num";
-    if (msg) { line.textContent = "야간 · " + msg; cap.textContent = BASE; return; }
+    if (msg) { bad(msg); cap.textContent = BASE; return; }   // 짧은 안내 + "까닭 보기" · "다시 받기"(topbar.js)
     if (!O.got) { line.textContent = O.busy ? "야간 · 불러오는 중…" : "야간 · 아직 받지 않았습니다"; cap.textContent = BASE; return; }
     const rf = ref(), v = onView(O.got, Date.now(), rf);
     const sp = v.pct != null && typeof window.spdView === "function" ? window.spdView(O.sym, v.price, rf) : null, spn = sp && sp.note ? " · " + sp.note : ""; if (sp) v.pct = sp.pct;   // 분할 첫날: 정규장 종가가 분할 앞 값이면 바로잡는다(splitday.js)
@@ -65,8 +66,7 @@ if (typeof module !== "undefined") module.exports = { onParse, onInSession, onVi
       if (v.pct != null) line.className = "rtext num " + (v.pct < 0 ? "down" : "up");
       { const ex = $id("rtExt"); if (ex && window.rtExtAt && v.at > window.rtExtAt) ex.hidden = true; }   // 더 최근 값인 이 줄만 남긴다(빨간 줄 한 개)
     } else if (v.kind === "none") line.textContent = "야간 · 이 종목은 최근 야간 자료가 없습니다" + (v.at ? " (마지막 " + kst(v.at) + ")" : "");
-    else if (v.kind === "err") line.textContent = "야간 · " + v.msg;
-    else line.textContent = "야간 · 받은 값을 읽지 못했습니다";
+    else bad(v.kind === "err" ? v.msg : "받은 값을 읽지 못했습니다");
     cap.textContent = BASE + " " + kst(O.at).slice(6) + " 받음.";
   }
   function reason(e) {
