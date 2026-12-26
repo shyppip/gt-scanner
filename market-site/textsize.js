@@ -57,3 +57,13 @@ if (typeof document !== "undefined") (() => {
   const top = document.querySelector("header.top"); if (top) top.appendChild(btn);
   paint(); all();
 })();
+
+// 2026-12-26 20:10 개발 작업: 한글 설명 글이 "추천/이 아닙니다" · "실/적"처럼 낱말 가운데서 줄이 바뀌지 않게, 문단 · 목록 · 제목 · 칸 안 글에 word-break:keep-all 을 건다(띄어쓰기에서만 줄 바꿈).
+// 대상: p · li · dd · dt · h1~h4 · summary · label · small · 뉴스 제목(.ntitle) · 관심종목 범위 글(.wrgf) · 기록 칸 제목(.cfhead) · div 바로 안 span · b · 즐겨찾기 줄(#favBar) 안 span. :where() 로 감싸 우선순위가 0 이므로, 다른 파일이 따로 적은 word-break · white-space 규칙이 그대로 이긴다. 표 칸(td · th)은 넣지 않는다(좁은 칸이 넓어질 수 있음).
+// 칸보다 긴 낱말이 넘치지 않게 overflow-wrap:break-word 를 함께 건다(최소 너비 계산은 바꾸지 않는 값). 글자 · 값은 하나도 바뀌지 않는다. 커넥터 호출 0.
+const KWRAP_CSS = ":where(p,li,dd,dt,h1,h2,h3,h4,summary,label,small,.ntitle,.wrgf,.cfhead,div>span,div>b,#favBar span){word-break:keep-all;overflow-wrap:break-word}";
+if (typeof document !== "undefined") (() => {
+  if (document.getElementById("kwrapCss")) return;
+  const s = document.createElement("style"); s.id = "kwrapCss"; s.textContent = KWRAP_CSS;
+  (document.head || document.documentElement).appendChild(s);
+})();
