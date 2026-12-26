@@ -512,7 +512,8 @@ function xSameText(m) {   // 내보내기 · 시험용 글(화면은 xSameHtml)
 }
 function xSameHtml(m) {
   if (!m || !m.peers || !m.peers.length) return "";
-  return `<small class="xcls xsame">같은 지수(${esc(m.label)}) ETF: ${m.peers.map(p => `<button type="button" class="xsameb" data-xco="${esc(p)}" title="${esc(p)} 종목 정보">${esc(p)}</button>`).join(" · ")} <span class="xsamen">펀드 이름 기준 · 실제 추종 지수와 다를 수 있음</span></small>`;
+  // 2026-12-27 05:50 개발 작업(로드맵 J): 티커 단추가 24px 높이로 작고 " · " 사이에서 줄이 갈라져 누르기 어려웠다 → 단추만 따로 한 줄(xsamer, 넘치면 다음 줄)로 모으고 높이 36px 이상.
+  return `<small class="xcls xsame">같은 지수(${esc(m.label)}) 다른 ETF ${m.peers.length}개<span class="xsamer" role="group" aria-label="같은 지수 ETF 종목 정보 열기">${m.peers.map(p => `<button type="button" class="xsameb" data-xco="${esc(p)}" title="${esc(p)} 종목 정보">${esc(p)}</button>`).join("")}</span><span class="xsamen">펀드 이름 기준 · 실제 추종 지수와 다를 수 있음</span></small>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { xSameIdx, xSameText });
 // ── ETF 줄 총보수 (2026-12-27 02:31 개발 작업, 02:10 메모의 다음 후보 "시장 탐색 종목 목록 ETF 줄에 총보수") ──
@@ -652,7 +653,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
       + ".xtbar{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--ma20);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}.xtbar[hidden]{display:none}"
       + ".xtline{margin:0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}.xttag{display:inline-block;margin-right:6px;font-size:11px;font-weight:600;color:var(--bg);background:var(--ma20);border-radius:999px;padding:1px 8px}"
       + ".xtbar .xtacts{padding:0;justify-content:flex-start}"
-      + ".xitem small.xsame{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;overflow-wrap:anywhere;line-height:1.7}.xsameb{font:inherit;font-weight:600;color:var(--ma20);background:none;border:1px solid var(--line);border-radius:8px;padding:1px 7px;margin:0 1px;cursor:pointer}.xsamen{display:block;color:var(--muted);font-size:11px;line-height:1.4}.xitem small.xfee{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;overflow-wrap:anywhere;line-height:1.5}"
+      + ".xitem small.xsame{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;overflow-wrap:anywhere;line-height:1.7}.xsamer{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 4px}.xsameb{font:inherit;font-weight:600;color:var(--ma20);background:none;border:1px solid var(--line);border-radius:8px;padding:4px 12px;margin:0;min-height:36px;min-width:52px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2;cursor:pointer}.xsamen{display:block;color:var(--muted);font-size:11px;line-height:1.4}.xitem small.xfee{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;overflow-wrap:anywhere;line-height:1.5}"
       + "#xFlowBox{display:flex;flex-direction:column;gap:6px}#xFlowBox[hidden]{display:none}#xFlowBox p{margin:0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}#xFlowBox p[hidden]{display:none}";
     document.head.appendChild(st); }
   onShow.explore = () => { if (!X.data) loadUniverse(); else paintExplore(); };
