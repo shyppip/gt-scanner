@@ -52,6 +52,8 @@ const MOVE_MINS = [
 const SNAP_SORTS = [   // 시세 요약이 있어야 쓸 수 있는 정렬 (객관적인 숫자 순서일 뿐 추천 순위가 아니다)
   { id: "chg-desc", label: "전일 대비 많이 오른 순", key: "chg", dir: -1 },
   { id: "chg-asc", label: "전일 대비 많이 내린 순", key: "chg", dir: 1 },
+  // 오름 · 내림을 함께 — 전일 대비 등락률의 크기(절댓값)가 큰 순 (2026-12-27 06:31 개발 작업, "그날 움직임 크기" 거르기의 짝). abs: 견주기 전에 절댓값
+  { id: "amv-desc", label: "크게 움직인 순 (오름·내림)", key: "chg", dir: -1, abs: true },
   { id: "vr-desc", label: "거래량 배수 큰 순", key: "vr", dir: -1 },
   { id: "dv-desc", label: "거래대금 큰 순", key: "dv_m", dir: -1 },
   { id: "v-desc", label: "거래량 많은 순", key: "v", dir: -1 },
@@ -78,7 +80,7 @@ function snapPass(r, f) {
 // 시세 요약 정렬 비교 함수 (값이 없거나 따로 확인이 필요한 종목(check)은 맨 뒤). 시세 요약 정렬이 아니면 null.
 function snapCompare(sortId, items) {
   const s = SNAP_SORTS.find(v => v.id === sortId); if (!s) return null;
-  const val = sym => { const r = items && items[sym]; const v = r && !r.check ? r[s.key] : null; return v == null || !isFinite(v) ? null : v; };
+  const val = sym => { const r = items && items[sym]; const v = r && !r.check ? r[s.key] : null; return v == null || !isFinite(v) ? null : s.abs ? Math.abs(v) : v; };
   return (a, b) => { const x = val(a.sym), y = val(b.sym); if (x == null || y == null) return (x == null) - (y == null); return (x - y) * s.dir; };
 }
 // 숫자 글자: 등락률 "+7.24%", 거래대금 "454억 달러"·"1.2조 달러"·"3,500만 달러", 거래량 "5,281만 주"
