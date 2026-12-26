@@ -324,6 +324,16 @@ function storeLine() {
   if (!W.loaded) return [W.slow ? "저장된 목록을 아직 읽지 못했습니다 · 계속 시도 중" : "저장된 목록 읽는 중…", W.slow ? "warn" : ""];
   return ["내 계정에 저장됨", "ok"];
 }
+// ETF 종류 글(2026-12-26 20:50 개발 작업): 시장 탐색과 같은 나눔(explore.js etfCat — 펀드 이름 낱말 기준, 운용사 공식 분류 아님).
+// 시장 탐색 목록(universe.json)에 있으면 그 이름, 없으면(SOXL · RAM 등) 저장된 시세 묶음의 이름(data/index.json)으로 나눈다. 주식 · 나눌 수 없으면 ""
+function watchEtfKind(sym, b) {
+  if (!b || b.type !== "etf" || typeof etfCat !== "function") return "";
+  let x = null;
+  try { x = typeof X !== "undefined" && X.data && Array.isArray(X.data.items) ? X.data.items.find(v => v.sym === sym && v.type === "etf") : null; } catch (e) { x = null; }
+  const c = etfCat(x || { type: "etf", name: b.name || "" });
+  if (!c || c.id === "none") return "";
+  return c.label + (c.detail ? " · " + c.detail : "");
+}
 function watchRow(x, lastDay, first, last) {
   const s = x.sym, b = books[s], memo = x.doc && typeof x.doc.memo === "string" ? x.doc.memo : "", grp = watchGroupOf(x);
   let head;
@@ -332,6 +342,7 @@ function watchRow(x, lastDay, first, last) {
     const r = b.rsi[rows.length - 1], m20 = b.ma20[rows.length - 1];
     const zone = r == null ? "" : r >= 70 ? " 과매수" : r <= 30 ? " 과매도" : " 중립";
     const sec = typeof sectorText === "function" ? sectorText(s, true) : "";   // 시장 탐색 목록(universe.json)에 분류가 있는 종목만
+    const kind = watchEtfKind(s, b);   // ETF 만: "레버리지 · 인버스 · 하루 움직임의 배수"
     const lag = typeof lagOf === "function" ? lagOf(s) : 0;   // 최신 확정 거래일보다 늦은 거래일 수(status.js)
     const sp = watchSplitTag(typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null, rows);
     const spTag = sp ? `<span class="wsplit" title="${esc(sp.title)}"><i>분할 반영됨</i>${esc(sp.text)}</span>` : "";   // 가격·미니 차트가 분할 조정 값임을 알림
@@ -341,7 +352,7 @@ function watchRow(x, lastDay, first, last) {
       <span class="wname"><b>${s}</b>${b.type === "etf" ? "<em>ETF</em>" : ""}<small>${esc(b.name)}</small></span>
       <span class="wspark">${sparkline(rows.slice(-30).map(v => v.c))}</span>
       <span class="wprice num"><b>${money(a.c)}</b><span class="${pct < 0 ? "down" : "up"}">${signed(pct)}</span></span>
-      <span class="wmeta num"><span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}</span>
+      <span class="wmeta num"><span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}${kind ? `<span class="wsec wkind" title="펀드 이름에 든 낱말로 나눈 것 — 운용사 공식 분류가 아닙니다">종류 <b>${esc(kind)}</b> (이름 기준)</span>` : ""}</span>
     </button>`;
   } else {
     const miss = x.doc && x.doc.quote === "notfound";
@@ -381,7 +392,7 @@ function paintChartMemo() {
 function watchFindText(x) {
   const b = books[x.sym]; let sec = "";
   try { if (typeof sectorText === "function") sec = sectorText(x.sym, true) || ""; } catch (e) { sec = ""; }
-  return x.sym + " " + (b && b.name ? b.name : "") + " " + (b && b.type === "etf" ? "ETF " : "") + sec + " " + (x.doc && typeof x.doc.memo === "string" ? x.doc.memo : "") + " " + watchGroupOf(x);
+  return x.sym + " " + (b && b.name ? b.name : "") + " " + (b && b.type === "etf" ? "ETF " + watchEtfKind(x.sym, b) + " " : "") + sec + " " + (x.doc && typeof x.doc.memo === "string" ? x.doc.memo : "") + " " + watchGroupOf(x);
 }
 // 찾기 칸과 정렬 상자: 목록 바로 위에 한 번만 만든다(index.html 은 그대로). 고른 정렬은 이 기기에 기억한다
 function watchToolsInit() {
