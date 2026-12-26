@@ -30,7 +30,7 @@ if (typeof document !== "undefined") (function () {
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   const hhmm = ms => { const k = new Date(ms + 9 * 3600000), p = n => String(n).padStart(2, "0"); return p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); };
   const F = { busy: false, tryAt: 0, okAt: 0, stop: "", koOff: false };
-  const say = (t, bad) => { if (bad && typeof tpbPut === "function") { tpbPut(note, t, "'지금 뉴스 새로 찾기'를 누르면 다시 받습니다", "실시간 피드: "); return; } note.classList.remove("tpbfold", "uierr"); note.textContent = "실시간 피드: " + t; };   // 실패는 짧은 안내 + "까닭 보기"(topbar.js)
+  const say = (t, bad) => { if (bad && typeof tpbPut === "function") { tpbPut(note, t, "", "실시간 피드: ", () => { F.stop = ""; load(true); }); return; } note.classList.remove("tpbfold", "uierr"); note.textContent = "실시간 피드: " + t; };   // 실패는 짧은 안내 + "까닭 보기"(topbar.js)
   const syms = () => { let s = []; try { s = watchItems(order, W.docs).map(x => x.sym); } catch (e) { try { s = order.slice(); } catch (e2) { s = []; } } try { if (state && state.sym) s.unshift(state.sym); } catch (e) {} return [...new Set(s)].filter(x => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(x)).slice(0, 12); };
   const kept = () => read(KEY, []).filter(it => it && it.live && it.found_ms && Date.now() - it.found_ms < MAX_AGE && typeof it.title === "string");
   function apply() {

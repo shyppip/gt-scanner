@@ -328,7 +328,7 @@ if (typeof document !== "undefined") (function () {
     box.textContent = ""; const sym = (typeof state !== "undefined" && state.sym) || "";
     const head = el("div", "lhead"); head.appendChild(el("b", "", sym + " · 다섯 렌즈 점검")); const again = el("button", "wbtn", L.busy ? "계산 중…" : "다시 계산"); again.type = "button"; again.id = "lensAgain"; again.disabled = L.busy; const allB = el("button", "wbtn", "모두 펼치기"); allB.type = "button"; allB.id = "lensAll"; head.appendChild(allB); head.appendChild(again); box.appendChild(head);
     box.appendChild(el("p", "foot", "받은 개념서의 계산식과 기준값을 그대로 계산한 결과입니다. '문서 기준 충족·미달'은 그 문서의 숫자와 비교한 것일 뿐이며, 매수·매도 추천이나 예측이 아닙니다. 봉 자료는 마지막 정규장 종가까지입니다(분할 조정)." + (L.at ? " " + kst(L.at) + " 한국시간에 계산." : "")));
-    if (L.err) { box.appendChild(typeof tpbLine === "function" ? tpbLine("lens", L.err, "'다시 계산'을 누르면 다시 받습니다") : el("p", "notice", L.err)); }   // 짧은 안내 + "까닭 보기"(topbar.js)
+    if (L.err) { box.appendChild(typeof tpbLine === "function" ? tpbLine("lens", L.err, "", "", anew) : el("p", "notice", L.err)); }   // 짧은 안내 + "까닭 보기"(topbar.js)
     if (!L.daily) { if (!L.err) box.appendChild(el("p", "foot", "일봉·주봉을 받아 계산하는 중입니다…")); return; }
     const d = L.daily, w = L.weekly || [], pre = lsPreRun(d), st = lsStage(w), vol = lsVolume(d), prof = lsProfile(d, 120, 36), zn = lsZones(d, prof), rsi = lsRsi(d, 14), atr = lsAtr(d, 14), px = d[d.length - 1].c, mst = L.mkt ? lsStage(L.mkt) : null, sell = lsSell(st, d, vol), lay = lsLayers(d), cdl = lsCandle(d, zn ? zn.all : []), fm = L.fundState === "ok" && L.fund ? lsFundMore(L.fund.F, L.fund, px) : null, mac = lsMacro(L.macro, L.ratio);
     const gateBox = el("section", "lcard"); box.appendChild(gateBox);
@@ -468,7 +468,8 @@ if (typeof document !== "undefined") (function () {
     c.appendChild(el("p", "foot", stopAt ? "문서의 순서대로면 '" + stopAt + "'에서 멈춥니다." : rows.some(x => x[1] == null) ? "미달은 없지만 판정하지 못한 단계가 있습니다." : "모든 단계가 문서 기준을 충족합니다."));
   }
   box.addEventListener("input", e => { if (e.target.closest("input[data-size]")) paintSize(); });
-  box.addEventListener("click", e => { if (e.target.closest("#lensAgain")) { L.daily = null; L.fund = null; L.fundState = ""; L.opt = null; L.optState = ""; load(); } });
+  function anew() { L.daily = null; L.fund = null; L.fundState = ""; L.opt = null; L.optState = ""; load(); }   // "다시 계산"과 실패 안내의 "다시 받기"가 같이 쓴다
+  box.addEventListener("click", e => { if (e.target.closest("#lensAgain")) anew(); });
   window.LENS = { L, el, row, f2, pc, x1, ok, render, bars, lsStops, lsSize, lsSma, lsSwings, paintGate, fold, sumOf };
   { const sc = document.createElement("script"); sc.src = "lens2.js"; sc.onload = () => { if (L.daily) render(); }; document.head.appendChild(sc); }
   onShow.lens = function () { if (typeof state !== "undefined" && (state.sym !== L.sym || !L.daily) && !L.busy) load(); else render(); };

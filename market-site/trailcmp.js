@@ -40,7 +40,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       if (!$id("cmpFoot")) return null;
       b = make("section"); b.id = "cmpTrlBox"; b.setAttribute("aria-label", "고점에서 떨어지면 팔았다면 견주기");
       const st = make("style"), T = "#cmpTrlTable";
-      st.textContent = "#cmpTrlBox{display:flex;flex-direction:column;gap:10px}#cmpTrlBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpTrlBox .trl{margin:0 0 -4px;font-size:13px;color:var(--soft)}#cmpTrlBox .trg{align-self:flex-start;max-width:100%}#cmpTrlBox .trg button{min-height:40px;padding:6px 12px}#cmpTrlNow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:var(--soft)}#cmpTrlNow[hidden]{display:none}#cmpTrlNow span{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}#cmpTrlNow span.warn{color:var(--ma5)}#cmpTrlNow button{min-height:40px}"
+      st.textContent = "#cmpTrlBox{display:flex;flex-direction:column;gap:10px}#cmpTrlBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpTrlBox .trl{margin:0 0 -4px;font-size:13px;color:var(--soft)}#cmpTrlBox .trg{align-self:flex-start;max-width:100%}#cmpTrlBox .trg button{min-height:40px;padding:6px 12px}#cmpTrlNow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:var(--soft)}#cmpTrlNow[hidden]{display:none}#cmpTrlNow span{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}#cmpTrlNow span.warn{color:var(--ma5)}#cmpTrlNow span .tpbfl{flex:1 1 100%}#cmpTrlNow:has(>.tpbfold){align-items:flex-start}#cmpTrlNow button{min-height:40px}"
         + "#view-compare.ui2col>#cmpTrlBox{grid-column:1/-1;grid-row:53}"   // 넓은 화면 2단: "바뀔 값"(flipcmp.js 52번째 줄) 아래 가로 전체
         + T + "{table-layout:fixed;width:100%}" + T + " thead th{padding:9px 7px 9px 0;font-size:11.5px;line-height:1.3;text-align:right;vertical-align:bottom;color:var(--soft);white-space:normal;word-break:keep-all}" + T + " thead th:first-child{width:25%;text-align:left;padding-left:12px}" + T + " thead th small{display:block;font-size:10.5px;font-weight:400;color:var(--muted)}"
         + T + " tbody th{vertical-align:top}" + T + " tbody th .go{padding:9px 2px 0 12px}" + T + " tbody th small{display:block;padding:0 2px 9px 29px;font-size:10.5px;font-weight:400;color:var(--muted);text-align:left}" + T + " tbody th small.tco{color:var(--ma5)}" + T + " tbody th small+small{margin-top:-7px}"
@@ -57,7 +57,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       const t = make("table"); t.id = "cmpTrlTable"; put("div", "cmpTrlWrap", "tbl").appendChild(t); put("p", "cmpTrlFoot", "foot");
       b.addEventListener("click", e => {
         const x = e.target.closest("button"); if (!x) return; const D = x.dataset, P = pick();
-        if (D.trcv) { now = D.trcv === "now"; own = D.trcv === "mine"; paint(); ask(); } else if (D.trcp) { lv = D.trcp === "live"; paint(); ask(); } else if (x.id === "cmpTrlNowBtn") { if (typeof window.watchNowLoad === "function") window.watchNowLoad(); bar(); } else if (D.trcw) { save({ w: +D.trcw, h: P.h }); paint(); } else if (D.trch) { save({ w: P.w, h: +D.trch }); paint(); } else if (D.trco) openChart(D.trco);
+        if (D.trcv) { now = D.trcv === "now"; own = D.trcv === "mine"; paint(); ask(); } else if (D.trcp) { lv = D.trcp === "live"; paint(); ask(); } else if (x.id === "cmpTrlNowBtn") { cddBarAsk(x, bar); } else if (D.trcw) { save({ w: +D.trcw, h: P.h }); paint(); } else if (D.trch) { save({ w: P.w, h: +D.trch }); paint(); } else if (D.trco) openChart(D.trco);
       });
     }
     const a = ["cmpFlpBox", "cmpMpcBox", "cmpDgrBox", "cmpRkrBox", "cmpFoot"].map($id).find(Boolean);   // 비교 탭 맨 아래
@@ -70,7 +70,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   const keyOf = () => (want() ? cmpScopeNow().map(cddKeyOf).join(",") : "");
   function bar() {
     const d = $id("cmpTrlNow"); if (!d) return; d.hidden = !want(); if (d.hidden) return;
-    const st = typeof window.watchNowState === "function" ? window.watchNowState() : null, r = cddNowBar(st, Date.now()), m = $id("cmpTrlNowState"); if (m.textContent !== r.text) m.textContent = r.text; m.classList.toggle("warn", r.warn); $id("cmpTrlNowBtn").disabled = !st || st.busy;
+    const st = typeof window.watchNowState === "function" ? window.watchNowState() : null, r = cddNowBar(st, Date.now()), m = $id("cmpTrlNowState"); cddBarWrite(m, $id("cmpTrlNowBtn"), r, st);
   }
   // 한 줄에 쓸 가격: {px, gap, room, under, tag 종목 칸 아래 글, bad 노란 글인지, next}. 지금 가격이 없으면 마지막 종가로 두고 그렇게 적는다
   function seen(s, end, top, w) {

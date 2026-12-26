@@ -314,6 +314,10 @@ function cmpRelBox() {
     + "#cmpRelTable thead th:first-child{padding-left:12px;width:25%}#cmpRelTable thead th span,#cmpRelTable thead th small{display:block;white-space:nowrap}#cmpRelTable thead th small{font-size:10.5px;font-weight:400;color:var(--muted)}#cmpRelTable tbody th{padding:9px 4px 9px 12px;text-align:left}#cmpRelTable tbody th b{display:block;font-weight:600}"
     + "#cmpRelTable tbody th small{display:block;font-size:11px;font-weight:400;color:var(--muted);overflow:hidden;text-overflow:ellipsis}#cmpRelTable td.soft{color:var(--muted);font-family:var(--body);font-size:12px}"
     + "#cmpRelTable td small.crb{display:block;margin-top:1px;font-family:var(--body);font-size:10px;font-weight:400;letter-spacing:-.3px;color:var(--muted)}"
+    // 폭 379px 이하(360px 휴대폰): 첫 칸을 줄이고 칸 사이 틈을 고르게(2026-12-26 17:10 개발 작업 — 범위 글자끼리 2.5px 까지 붙던 것)
+    + "@media (max-width:379px){#cmpRelTable thead th:first-child{width:20%}#cmpRelTable tbody th{padding:9px 2px 9px 8px}#cmpRelTable thead th.srt:first-child button{padding-left:8px}"
+    + "#cmpRelTable td{padding:10px 6px 10px 0;font-size:12px}#cmpRelTable thead th.srt button{padding-right:6px;font-size:11px}#cmpRelTable tbody td:last-child,#cmpRelTable thead th:last-child button{padding-right:9px}"
+    + "#cmpRelTable td small.crb{font-size:9.5px;letter-spacing:-.45px}}"
     + "#cmpCorrWrap{overflow-x:auto;-webkit-overflow-scrolling:touch}#cmpCorrTable{width:max-content;min-width:100%;table-layout:auto}"
     + "#cmpCorrTable th,#cmpCorrTable td{padding:9px 6px;text-align:center;min-width:46px;font-size:12.5px;white-space:nowrap;border-right:1px solid var(--line)}"
     + "#cmpCorrTable th{color:var(--soft);font-size:12px;font-weight:600}#cmpCorrTable th:first-child{position:sticky;left:0;background:var(--panel);text-align:left;padding-left:12px;width:auto;z-index:1}"
@@ -710,7 +714,7 @@ function cmpDdBox() {
     try { cmpDd.n = cmpDdPickN(localStorage.getItem("cmp-dd-n")); } catch (e) { cmpDd.n = CMP_DD_N; }   // 이 기기에 남겨 둔 기간
     box = document.createElement("section"); box.id = "cmpDdBox"; box.setAttribute("aria-label", "낙폭·변동성");
     const st = document.createElement("style");
-    st.textContent = "@media (max-width:379px){#cmpTable .go{padding-left:8px;gap:4px}#cmpDdBox #cmpDdTable td small.cddc{white-space:normal;margin-left:0}}#cmpDdBox{display:flex;flex-direction:column;gap:10px}#cmpDdBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpDdSpan,#cmpDdBasis{align-self:flex-start}#cmpDdNow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}#cmpDdNow[hidden]{display:none}#cmpDdNow span{font-size:13px;color:var(--soft);flex:1 1 170px;min-width:0;overflow-wrap:anywhere}#cmpDdNow span.warn{color:var(--ma5)}#cmpDdSpan button,#cmpDdBasis button{min-height:36px}"
+    st.textContent = "@media (max-width:379px){#cmpTable .go{padding-left:8px;gap:4px}#cmpDdBox #cmpDdTable td small.cddc{white-space:normal;margin-left:0}}#cmpDdBox{display:flex;flex-direction:column;gap:10px}#cmpDdBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpDdSpan,#cmpDdBasis{align-self:flex-start}#cmpDdNow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}#cmpDdNow[hidden]{display:none}#cmpDdNow span{font-size:13px;color:var(--soft);flex:1 1 170px;min-width:0;overflow-wrap:anywhere}#cmpDdNow span.warn{color:var(--ma5)}#cmpDdNow .tpbfs{color:inherit}#cmpDdNow:has(>.tpbfold){align-items:flex-start}#cmpDdNow span .tpbfl{flex:1 1 100%;font-size:12px}#cmpDdNow button{min-height:40px}#cmpDdSpan button,#cmpDdBasis button{min-height:36px}"
       + "#cmpDdTable th,#cmpDdTable td{white-space:nowrap}#cmpDdTable thead th{padding:0;vertical-align:bottom}#cmpDdTable thead th button{width:100%;padding:9px 6px 9px 2px;font-size:11.5px;line-height:1.3;text-align:right;color:var(--soft);white-space:normal;min-height:44px}"
       + "#cmpDdTable thead th:first-child{width:22%}#cmpDdTable thead th:first-child button{text-align:left;padding-left:12px}#cmpDdTable thead th button span{display:block}#cmpDdTable thead th button small{display:block;font-size:10.5px;font-weight:400;color:var(--muted)}"
       + "#cmpDdTable thead th[aria-sort] button span{color:var(--ink);font-weight:600}#cmpDdTable tbody th .go{padding:9px 2px 9px 12px;flex-wrap:wrap;row-gap:0}#cmpDdTable tbody th .go small{flex-basis:100%;padding-left:17px;text-align:left;font-size:10.5px;font-weight:400;color:var(--muted)}"
@@ -858,16 +862,29 @@ function cddNowBar(st, now) {
   if (!st) return { text: "이 화면에서는 지금 가격을 받을 수 없습니다. 마지막 종가로 보입니다.", warn: true };
   const min = st.at > 0 ? Math.floor((now - st.at) / 60000) : -1, had = st.at > 0 ? cddHm(st.at) + " 한국시간에 받음" + (min >= 3 ? "(" + min + "분 전)" : "") : "";
   if (st.busy) return { text: "지금 가격을 받는 중" + (had ? " · 표는 " + had : ""), warn: false };
-  if (st.msg) return { text: st.msg + (had ? " 표는 " + had + " 값입니다." : " 표는 마지막 종가입니다."), warn: true };
+  if (st.msg) { const kept = had ? "표는 " + had + " 값입니다." : "표는 마지막 종가입니다."; return { text: st.msg + " " + kept, warn: true, why: [st.msg, "표는 " + (had ? cddHm(st.at) + " 한국시간 값" : "마지막 종가")] }; }   // 몇 분 전인지는 넣지 않는다(글이 1분마다 바뀌면 펼친 까닭이 접힘). why = 짧은 안내로 접을 토막(cddBarWrite)
   return had ? { text: had + " · 여기를 보는 동안 1분마다 자동", warn: min >= 3 } : { text: "곧 지금 가격을 받습니다(10초 안).", warn: false };
+}
+// 받은 시각 줄을 쓴다(2026-12-26 개발 작업). 실패(r.why)는 다른 칸과 같은 짧은 안내 + "까닭 보기"(topbar.js tpbPut), 다시 받기는 옆 단추가 한다. 쓰는 곳: 이 파일의 "낙폭·변동성", trailcmp.js 의 "고점에서 몇 % 내려온 자리"
+//  실패 안내가 보이는 채로 1분마다 다시 받는 동안에는 글을 그대로 둔다(펼쳐 읽던 까닭이 접히지 않게). 받는 중인 것은 단추가 알린다.
+function cddBarWrite(el, btn, r, st) {
+  const busy = !!(st && st.busy), fold = !!(el.tpbF && el.tpbF.say.parentNode === el);
+  if (r.why && typeof tpbPut === "function") tpbPut(el, r.why, "단추를 누르면 다시 받습니다");
+  else if (!(busy && fold)) { if (fold) { el.classList.remove("tpbfold", "uierr"); el.tpbF = null; } if (el.textContent !== r.text) el.textContent = r.text; }
+  el.classList.toggle("warn", r.warn || (busy && fold)); btn.disabled = !st || busy;
+  const t = busy ? "받는 중…" : +btn.dataset.wait > Date.now() ? "10초 뒤에 눌러 주세요" : "지금 새로 받기"; if (btn.textContent !== t) btn.textContent = t;
+}
+// 단추를 눌렀을 때: 10초 안에 다시 누르면 받지 않고 단추 글자로 알린다(예전에는 실패한 뒤에도 "방금 받았습니다"라고 나왔다)
+function cddBarAsk(btn, paint) {
+  let ok = false; try { ok = window.watchNowLoad(); } catch (e) { ok = false; }
+  btn.dataset.wait = ok ? "0" : String(Date.now() + 2500); if (!ok) setTimeout(paint, 2600); paint();
 }
 function cddBarPaint() {
   const bar = $("cmpDdNow"); if (!bar) return;
   bar.hidden = cddBasis !== "now"; if (bar.hidden) return;
   let st = null; try { st = typeof window.watchNowState === "function" ? window.watchNowState() : null; } catch (e) { st = null; }
   const r = cddNowBar(st, Date.now()), s = $("cmpDdNowState"), b = $("cmpDdNowBtn");
-  if (s.textContent !== r.text) s.textContent = r.text;
-  s.classList.toggle("warn", r.warn); b.disabled = !st || st.busy;
+  cddBarWrite(s, b, r, st);
 }
 if (typeof window !== "undefined") window.cddWantNow = () => cddBasis === "now" && !!$("cmpDdTable");
 if (typeof module !== "undefined") module.exports = Object.assign(module.exports || {}, { cddNowBar });
@@ -935,7 +952,7 @@ if (typeof document !== "undefined") {
 
 document.addEventListener("click", e => {
   const bb = e.target.closest("#cmpDdBasis button[data-ddb]");
-  if (e.target.closest("#cmpDdNowBtn")) { try { const ok = window.watchNowLoad(); cddBarPaint(); if (!ok) $("cmpDdNowState").textContent = "방금 받았습니다. 10초 뒤에 다시 누를 수 있어요."; } catch (e2) {} return; }
+  if (e.target.closest("#cmpDdNowBtn")) { try { cddBarAsk($("cmpDdNowBtn"), cddBarPaint); } catch (e2) {} return; }
   if (bb) { cddBasis = cddBasisPick(bb.dataset.ddb); try { localStorage.setItem(CDD_BASIS_KEY, cddBasis); } catch (e2) { /* 저장 못 해도 화면은 그대로 동작 */ } try { cmpDdRender(); } catch (e2) {} if (cddBasis === "now") { try { window.watchNowTick(); cddBarPaint(); } catch (e2) {} } return; }
   const b = e.target.closest("#cmpDdSpan button[data-ddn]");
   if (b) { cmpDd.n = cmpDdPickN(b.dataset.ddn); try { localStorage.setItem("cmp-dd-n", String(cmpDd.n)); } catch (e2) { /* 저장 못 해도 화면은 그대로 동작 */ } try { cmpDdRender(); } catch (e2) {} try { paintChartDd(); } catch (e2) {} return; }

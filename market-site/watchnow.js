@@ -91,7 +91,7 @@ if (typeof document !== "undefined") (function () {
       const a = pay(await mcp.callTool(SERVER, "alpaca_probe", { symbol: "/v2/stocks/snapshots?symbols=" + q + "&feed=delayed_sip" }));
       let b = null; try { b = pay(await mcp.callTool(SERVER, "alpaca_probe", { symbol: "/v2/stocks/quotes/latest?symbols=" + q + "&feed=overnight" })); } catch (e) {}
       const got = wnParse(a, b, Date.now());
-      if (!got) { N.msg = "지금 가격을 받았지만 읽지 못했습니다."; fail(typeof connBad === "function" ? connBad("Stock Relay", a, { what: "지금 가격" }) : "지금 가격을 받았지만 읽지 못했습니다. 진단: " + String(typeof a === "string" ? a : JSON.stringify(a)).replace(/\s+/g, " ").slice(0, 80)); return; }
+      if (!got) { N.msg = typeof connBad === "function" ? connBad("Stock Relay", a, { what: "지금 가격", again: "'지금 새로 받기'를 누르면" }) : "지금 가격을 받았지만 읽지 못했습니다."; fail(typeof connBad === "function" ? connBad("Stock Relay", a, { what: "지금 가격" }) : "지금 가격을 받았지만 읽지 못했습니다. 진단: " + String(typeof a === "string" ? a : JSON.stringify(a)).replace(/\s+/g, " ").slice(0, 80)); return; }
       await fixSplit(got);
       N.got = got; N.at = Date.now(); N.stop = ""; N.msg = ""; paint();
       try { if (typeof watchNowSortTick === "function") watchNowSortTick(); } catch (e) {}   // 관심종목 "지금 등락률" 정렬(watch.js)이 켜져 있으면 새 값으로 다시 줄 세운다
