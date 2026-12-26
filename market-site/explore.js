@@ -391,6 +391,41 @@ function xQuoteHtml(text) {
   // " ·" 는 앞 토막 span 안에 넣는다 — 줄 맨 앞에 "·" 가 홀로 오지 않게(줄은 "·" 뒤 띄어쓰기에서만 바뀜)
   return segs.map((t, i) => `<span class="xqs">${esc(t)}${i < segs.length - 1 ? " ·" : ""}</span>`).join(" ");
 }
+// 시장 탐색 맨 위 상태 글(#xState)과 설명 글(#xScope · 휴대폰 접힌 화면의 #xfdScope)에서 값이 앞 낱말과 떨어져 홀로 다음 줄로 가지 않게 묶는다(2026-12-26 19:31 개발 작업, 로드맵 J).
+// 예: "요약 / 618개(2026-12-17 종가" → "요약 618개(2026-12-17" 한 덩어리, "기준일 / 2026-12-10" → "기준일 2026-12-10". 글자(textContent)는 하나도 바뀌지 않는다.
+// 묶는 것: 짧은 낱말(한글 · 영문 1~6자) + 띄어쓰기 + 값(+ − $ 숫자로 시작해 띄어쓰기 전까지 20자 이하, 뒤에 " HH:MM" · " UTC" 가 붙으면 함께).
+const X_GLUE = /(^|[\s(·])([가-힣A-Za-z]{1,6} [+−\-$]?\d[^\s]{0,19}(?: \d{1,2}:\d{2})?(?: UTC)?)/g;
+function xGlueSplit(text) {   // 글을 [{t, glue}] 토막으로 나눈다. 이어 붙이면 원래 글.
+  const s = String(text == null ? "" : text), out = []; let last = 0, m;
+  X_GLUE.lastIndex = 0;
+  while ((m = X_GLUE.exec(s))) {
+    const at = m.index + m[1].length;
+    if (at > last) out.push({ t: s.slice(last, at), glue: false });
+    out.push({ t: m[2], glue: true }); last = at + m[2].length;
+  }
+  if (last < s.length) out.push({ t: s.slice(last), glue: false });
+  return out;
+}
+function xGlue(el) {   // el 바로 아래 글 마디만 감싼다(안쪽 요소는 건드리지 않음). 감쌀 것이 없으면 아무것도 바꾸지 않는다.
+  if (!el || typeof document === "undefined") return;
+  Array.from(el.childNodes).forEach(n => {
+    if (n.nodeType !== 3) return;
+    const parts = xGlueSplit(n.data); if (!parts.some(q => q.glue)) return;
+    const f = document.createDocumentFragment();
+    parts.forEach(q => { if (!q.glue) { f.appendChild(document.createTextNode(q.t)); return; } const sp = document.createElement("span"); sp.className = "xnb"; sp.textContent = q.t; f.appendChild(sp); });
+    el.replaceChild(f, n);
+  });
+}
+(function () {   // 어느 파일이 글을 다시 써도(textContent) 다시 묶는다 — 묶은 뒤에는 바로 아래 글 마디에 묶을 것이 남지 않아 되풀이되지 않는다
+  if (typeof document === "undefined" || !document.head || typeof MutationObserver !== "function") return;
+  const st = document.createElement("style"); st.id = "xnbCss";
+  st.textContent = "#xState .xnb,#xScope .xnb,#xfdScope .xnb{white-space:nowrap}";
+  document.head.appendChild(st);
+  const seen = new WeakSet(), mo = new MutationObserver(recs => recs.forEach(r => xGlue(r.target)));
+  const hook = () => ["xState", "xScope", "xfdScope"].forEach(id => { const el = document.getElementById(id); if (el && !seen.has(el)) { seen.add(el); xGlue(el); mo.observe(el, { childList: true }); } });
+  hook();   // #xfdScope 는 뒤에 읽는 xfold.js 가 만든다 — 모든 파일을 읽은 뒤 한 번 더
+  document.addEventListener("DOMContentLoaded", hook); window.addEventListener("load", hook);
+})();
 function exploreRow(x, inWatch) {
   const has = !!books[x.sym], listed = inWatch.has(x.sym), s = esc(x.sym);
   const kind = x.type === "etf" ? "<em>ETF</em>" : "";
