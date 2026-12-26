@@ -7,7 +7,7 @@ const XSV_KEY = "explore-saved", XSV_MAX = 12, XSV_NAME = 24;
 const XSV_BASE = { q: "", sector: "all", ind: "all", idx: "all", band: "all", price: "all", dv: "all", vr: "all", flow: "all", sort: "cap-desc" };
 const XSV_SNAP = ["price", "dv", "vr", "flow"];   // 시세 요약이 있어야 걸리는 조건
 const xsvLists = () => ({ band: CAP_BANDS, price: PRICE_BANDS, dv: DV_MINS, vr: VR_MINS, flow: EXPLORE_FLOWS });
-const xsvSorts = () => [{ id: "cap-desc", label: "시가총액 큰 순" }, { id: "cap-asc", label: "시가총액 작은 순" }, { id: "sym", label: "티커 순" }].concat(SNAP_SORTS);
+const xsvSorts = () => [{ id: "cap-desc", label: "시가총액 큰 순" }, { id: "cap-asc", label: "시가총액 작은 순" }, { id: "sym", label: "티커 순" }].concat(SNAP_SORTS, typeof X_FEE_SORTS !== "undefined" ? X_FEE_SORTS : []);   // 총보수 정렬(explore.js, 2026-12-27 02:50)도 저장할 수 있게
 // 지금 상태(X 모양)나 저장된 글 → 처음 값과 다른 조건만 남긴 객체. 모르는 값은 버리지 않고 null 을 돌려준다(반쪽 조건을 거는 것을 막는다)
 function xsvPack(s) {
   if (!s || typeof s !== "object" || Array.isArray(s)) return null;

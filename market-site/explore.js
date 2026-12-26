@@ -170,9 +170,9 @@ function exploreFilter(items, q, bandId, sort, sector, ind, names, idx, snap) {
   });
   const rank = x => { if (!key) return 0; const u = exploreHay(x, names).sym; return u === key ? 0 : u.startsWith(key) ? 1 : 2; };
   const cap = x => (x.cap_b == null ? -1 : x.cap_b);
-  const bySnap = snapCompare(sort, snap && snap.items);
+  const bySnap = snapCompare(sort, snap && snap.items), byFee = bySnap ? null : xFeeCompare(sort);   // byFee: "총보수 낮은 순"(값 없는 줄은 시가총액 큰 순으로 뒤)
   return out.sort((a, b) => rank(a) - rank(b)
-    || (bySnap ? bySnap(a, b) : sort === "cap-asc" ? cap(a) - cap(b) : sort === "sym" ? 0 : cap(b) - cap(a))
+    || (bySnap ? bySnap(a, b) : byFee ? byFee(a, b) || cap(b) - cap(a) : sort === "cap-asc" ? cap(a) - cap(b) : sort === "sym" ? 0 : cap(b) - cap(a))
     || (a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : 0));
 }
 // ── 로드맵 U 시장 검색 속도 개선 (2026-12-19 20:50 개발 작업) ──
@@ -545,6 +545,24 @@ function xFeeEnsure() {
   })();
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { xFeeOf, xFeeText });
+// ── 정렬 "총보수 낮은 순" (2026-12-27 02:50 개발 작업, 02:31 메모의 다음 후보) ──
+// 총보수가 확인된 ETF(EKF — 위 xFeeOf 와 같은 값)를 낮은 순으로 먼저, 나머지(주식 · 총보수 미수집 ETF)는 뒤에 시가총액(운용자산) 큰 순.
+// 같은 총보수끼리도 시가총액(운용자산) 큰 순 → 티커 순. 숫자 순서일 뿐 추천 순위가 아니다. 값을 새로 모으지 않는다.
+const X_FEE_SORTS = [{ id: "fee-asc", label: "총보수 낮은 순 (ETF)" }];
+function xFeeCompare(sort, m) {   // sort 가 "fee-asc" 가 아니면 null. m 을 주면 그것으로(시험용)
+  if (sort !== "fee-asc") return null;
+  const er = x => { const f = isEtf(x) ? xFeeOf(x.sym, m) : null; return f ? f.er : null; };
+  return (a, b) => { const p = er(a), q = er(b); if (p == null || q == null) return (p == null) - (q == null); return p - q; };
+}
+// 찾은 종목 수 옆 안내 한 줄. state: EKF.state, list: 거른 목록
+function xFeeSortNote(list, state, m) {
+  if (state === "failed") return "총보수 파일을 읽지 못해 시가총액 큰 순으로 보입니다";
+  if (state !== "ok") return "총보수 파일을 읽는 중…";
+  const k = list.filter(x => isEtf(x) && xFeeOf(x.sym, m)).length, rest = list.length - k;
+  if (!k) return "이 조건 안에는 총보수가 확인된 ETF 가 없어 시가총액 큰 순으로 보입니다";
+  return "총보수가 확인된 ETF " + k + "개가 낮은 순으로 먼저" + (rest ? " · 나머지 " + rest + "개(주식 · 총보수 미수집 ETF)는 시가총액 큰 순으로 뒤" : "") + " · 총보수는 등락률에 이미 들어 있음 · 추천 순위 아님";
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { X_FEE_SORTS, xFeeCompare, xFeeSortNote });
 function exploreRow(x, inWatch) {
   const has = !!books[x.sym], listed = inWatch.has(x.sym), s = esc(x.sym);
   const kind = x.type === "etf" ? "<em>ETF</em>" : "";
@@ -589,7 +607,9 @@ function paintExplore() {
   if (X.flow !== "all" && X.snapState === "ok") list = list.filter(x => exploreFlowOk(X.snap.items[x.sym], X.flow));
   paintThemeBar(list.length);
   const inWatch = new Set(watchItems(order, W.docs).map(v => v.sym));
-  xSetText($("xCount"), list.length ? "찾은 종목 " + list.length + "개" + (list.length > X.shown ? " · 위에서 " + X.shown + "개 표시" : "") : "");
+  const feeSort = X.sort === "fee-asc", feeSt = typeof EKF !== "undefined" ? EKF.state : "failed";
+  if (feeSort) xFeeEnsure();   // 총보수 정렬을 고르면 ETF 줄이 안 보여도 파일을 읽는다(다 읽으면 다시 그림)
+  xSetText($("xCount"), list.length ? "찾은 종목 " + list.length + "개" + (list.length > X.shown ? " · 위에서 " + X.shown + "개 표시" : "") + (feeSort ? " · " + xFeeSortNote(list, feeSt) : "") : "");
   xSetText($("xMsg"), X.msg);
   xHide($("xReset"), !(X.q.trim() || X.band !== "all" || X.sector !== "all" || X.ind !== "all" || X.idx !== "all" || X.price !== "all" || X.dv !== "all" || X.vr !== "all" || X.flow !== "all" || !!X.theme));
   if (typeof xsvPaint === "function") xsvPaint();   // 저장한 조건(xsaved.js)
@@ -615,6 +635,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
   $("xReset").addEventListener("click", () => { X.theme = null; X.q = ""; X.band = "all"; X.sector = "all"; X.ind = "all"; X.idx = "all"; X.price = "all"; X.dv = "all"; X.vr = "all"; X.flow = "all"; X.shown = EXPLORE_PAGE; X.msg = ""; $("xQuery").value = ""; fillSectorPick(); fillSnapPick(); paintExplore(); });
   $("xIdx").addEventListener("change", e => { X.idx = e.target.value; X.shown = EXPLORE_PAGE; X.msg = ""; paintExplore(); });
   $("xMode").addEventListener("click", e => { const b = e.target.closest("button[data-mode]"); if (b && X.data) exploreMode(b.dataset.mode); });
+  X_FEE_SORTS.forEach(v => { const o = document.createElement("option"); o.value = v.id; o.textContent = v.label; o.dataset.fee = "1"; $("xSort").appendChild(o); });   // 총보수 정렬(시세 요약이 없어도 씀)
   $("xSort").addEventListener("change", e => { X.sort = e.target.value; X.shown = EXPLORE_PAGE; paintExplore(); });
   $("xBand").addEventListener("click", e => { const b = e.target.closest("button[data-band]"); if (!b) return; X.band = b.dataset.band; X.shown = EXPLORE_PAGE; X.msg = ""; paintExplore(); });
   $("xMore").addEventListener("click", () => { X.shown += EXPLORE_PAGE; paintExplore(); });
