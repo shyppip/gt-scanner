@@ -13,7 +13,7 @@ const CAP_BANDS = [   // 시가총액 구간 (단위: 10억 달러). 1조 달러
   { id: "low", label: "1,000억 미만", min: 0, max: 100 }
 ];
 const X = { data: null, failed: false, loading: false, q: "", band: "all", sector: "all", ind: "all", idx: "all", mode: "list", sort: "cap-desc", shown: EXPLORE_PAGE, msg: "",
-  snap: null, snapState: "idle", price: "all", dv: "all", vr: "all", flow: "all",
+  snap: null, snapState: "idle", price: "all", dv: "all", vr: "all", amv: "all", flow: "all",
   theme: null };   // theme = 섹터 비교 "테마별"에서 고른 테마 {id, name, industries} — 종목 목록을 그 산업들로 거른다(2026-12-19 13:30 개발 작업)   // snap = data/market_snapshot.json (같은 거래일의 종가·거래량 요약)
 
 // ── 시세 요약(data/market_snapshot.json)으로 거르고 정렬하기 ──
@@ -41,6 +41,14 @@ const VR_MINS = [   // 거래량 배수(그날 거래량 ÷ 직전 20거래일 �
   { id: "v2", label: "평균의 2배 이상", min: 2 },
   { id: "v3", label: "평균의 3배 이상", min: 3 }
 ];
+// 그날 움직임 크기(전일 대비 등락률의 절댓값) 최소값 — 오른 종목 · 내린 종목을 함께 고른다 (2026-12-27 개발 작업). 방향은 "등락 흐름"이나 정렬로 나눈다
+const MOVE_MINS = [
+  { id: "all", label: "움직임 크기 전체", min: 0 },
+  { id: "m2", label: "±2% 이상", min: 2 },
+  { id: "m3", label: "±3% 이상", min: 3 },
+  { id: "m5", label: "±5% 이상", min: 5 },
+  { id: "m10", label: "±10% 이상", min: 10 }
+];
 const SNAP_SORTS = [   // 시세 요약이 있어야 쓸 수 있는 정렬 (객관적인 숫자 순서일 뿐 추천 순위가 아니다)
   { id: "chg-desc", label: "전일 대비 많이 오른 순", key: "chg", dir: -1 },
   { id: "chg-asc", label: "전일 대비 많이 내린 순", key: "chg", dir: 1 },
@@ -58,11 +66,13 @@ function snapPass(r, f) {
   const pb = PRICE_BANDS.find(b => b.id === f.price) || PRICE_BANDS[0];
   const dm = DV_MINS.find(b => b.id === f.dv) || DV_MINS[0];
   const vm = VR_MINS.find(b => b.id === f.vr) || VR_MINS[0];
-  if (pb.id === "all" && dm.id === "all" && vm.id === "all") return true;
+  const mm = MOVE_MINS.find(b => b.id === f.amv) || MOVE_MINS[0];
+  if (pb.id === "all" && dm.id === "all" && vm.id === "all" && mm.id === "all") return true;
   if (!r || !isFinite(r.c)) return false;
   if (pb.id !== "all" && (r.c < pb.min || r.c >= pb.max)) return false;
   if (dm.id !== "all" && !(isFinite(r.dv_m) && r.dv_m >= dm.min)) return false;
   if (vm.id !== "all" && !(isFinite(r.vr) && r.vr >= vm.min)) return false;
+  if (mm.id !== "all" && !(typeof r.chg === "number" && isFinite(r.chg) && Math.abs(r.chg) >= mm.min)) return false;   // 값이 없으면 뺀다(0 으로 치지 않음)
   return true;
 }
 // 시세 요약 정렬 비교 함수 (값이 없거나 따로 확인이 필요한 종목(check)은 맨 뒤). 시세 요약 정렬이 아니면 null.
@@ -155,7 +165,7 @@ function etfCatCounts(items) {
 // 고르기 값 "etf:bond" → 종류 이름. 아니면 ""
 function etfCatName(v) { const m = /^etf:(\w+)$/.exec(String(v || "")); if (!m) return ""; const c = ETF_CATS.concat([ETF_CAT_NONE]).find(k => k.id === m[1]); return c ? c.label : ""; }
 const stocksOf = items => items.filter(x => !isEtf(x));
-// snap(선택): {items: 시세 요약의 종목별 값, price, dv, vr} — 주가·거래대금·거래량 배수 거르기와 시세 요약 정렬에 쓴다
+// snap(선택): {items: 시세 요약의 종목별 값, price, dv, vr, amv} — 주가·거래대금·거래량 배수·움직임 크기 거르기와 시세 요약 정렬에 쓴다
 function exploreFilter(items, q, bandId, sort, sector, ind, names, idx, snap) {
   const band = CAP_BANDS.find(b => b.id === bandId) || CAP_BANDS[0], key = String(q || "").trim().toUpperCase();
   const out = items.filter(x => {
@@ -277,7 +287,7 @@ function cleanSnapshot(s) {
 // 목록에는 없지만 섹터·산업을 확인해 둔 내 종목(universe.json 의 own). 없으면 null. 목록·종목 수·섹터 값에는 넣지 않는다
 const clsOwnOf = (u, sym) => (u && Array.isArray(u.own) && u.own.find(v => v && v.sym === sym && v.sector)) || null;
 if (typeof module !== "undefined") module.exports = { ETF_CATS, etfCat, etfCatText, etfCatCounts, etfCatName, capText, exploreFilter, exploreThemeFilter, sectorCounts, industryCounts, asOfText, indexCounts, CAP_BANDS, isEtf, stocksOf,
-  PRICE_BANDS, DV_MINS, VR_MINS, SNAP_SORTS, snapPass, snapCompare, snapPct, snapDv, snapVol, cleanSnapshot, clsOwnOf, exploreHay, EXPLORE_FLOWS, exploreFlowOk, exploreFlowCounts };
+  PRICE_BANDS, DV_MINS, VR_MINS, MOVE_MINS, SNAP_SORTS, snapPass, snapCompare, snapPct, snapDv, snapVol, cleanSnapshot, clsOwnOf, exploreHay, EXPLORE_FLOWS, exploreFlowOk, exploreFlowCounts };
 
 // 종목의 섹터·산업을 글로: "정보기술 · Semiconductors". 목록에 없거나 분류가 없으면 빈 글자.
 const sectorName = code => (X.data && X.data.sectors && X.data.sectors[code]) || "";
@@ -314,7 +324,8 @@ function fillSnapPick() {
   const ok = X.snapState === "ok";
   const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
   [["xPrice", "주가 (" + (ok ? X.snap.as_of.slice(5).replace("-", "/") + " 종가" : "시세 요약 없음") + ")", PRICE_BANDS, "price"],
-   ["xDv", "그날 거래대금", DV_MINS, "dv"], ["xVr", "거래량 변화 (직전 20거래일 평균 대비)", VR_MINS, "vr"]].forEach(([id, label, list, key]) => {
+   ["xDv", "그날 거래대금", DV_MINS, "dv"], ["xVr", "거래량 변화 (직전 20거래일 평균 대비)", VR_MINS, "vr"],
+   ["xAmv", "그날 움직임 크기 (전일 대비, 오름 · 내림 모두)", MOVE_MINS, "amv"]].forEach(([id, label, list, key]) => {
     let sel = $(id);
     if (!sel) {
       const lab = document.createElement("label"); lab.htmlFor = id; lab.id = id + "Wrap";
@@ -333,7 +344,7 @@ function fillSnapPick() {
     sort.value = X.sort;
   }
 }
-const snapArg = () => (X.snapState === "ok" ? { items: X.snap.items, price: X.price, dv: X.dv, vr: X.vr } : null);
+const snapArg = () => (X.snapState === "ok" ? { items: X.snap.items, price: X.price, dv: X.dv, vr: X.vr, amv: X.amv } : null);
 
 async function loadUniverse() {
   if (X.data || X.loading) return;
@@ -382,7 +393,7 @@ function exploreMode(mode) {
 }
 // 섹터 비교에서 섹터·산업을 누르면 그 조건으로 종목 목록을 보여 준다
 function exploreShow(sector, ind) {
-  X.theme = null; X.q = ""; $("xQuery").value = ""; X.band = "all"; X.idx = "all"; X.sector = sector; X.ind = ind || "all"; X.price = "all"; X.dv = "all"; X.vr = "all"; X.flow = "all"; X.shown = EXPLORE_PAGE; X.msg = "";
+  X.theme = null; X.q = ""; $("xQuery").value = ""; X.band = "all"; X.idx = "all"; X.sector = sector; X.ind = ind || "all"; X.price = "all"; X.dv = "all"; X.vr = "all"; X.amv = "all"; X.flow = "all"; X.shown = EXPLORE_PAGE; X.msg = "";
   fillSectorPick(); fillSnapPick(); exploreMode("list");
   $("xMode").scrollIntoView({ block: "start" });
 }
@@ -612,7 +623,7 @@ function paintExplore() {
   if (feeSort) xFeeEnsure();   // 총보수 정렬을 고르면 ETF 줄이 안 보여도 파일을 읽는다(다 읽으면 다시 그림)
   xSetText($("xCount"), list.length ? "찾은 종목 " + list.length + "개" + (list.length > X.shown ? " · 위에서 " + X.shown + "개 표시" : "") + (feeSort ? " · " + xFeeSortNote(list, feeSt) : "") : "");
   xSetText($("xMsg"), X.msg);
-  xHide($("xReset"), !(X.q.trim() || X.band !== "all" || X.sector !== "all" || X.ind !== "all" || X.idx !== "all" || X.price !== "all" || X.dv !== "all" || X.vr !== "all" || X.flow !== "all" || !!X.theme));
+  xHide($("xReset"), !(X.q.trim() || X.band !== "all" || X.sector !== "all" || X.ind !== "all" || X.idx !== "all" || X.price !== "all" || X.dv !== "all" || X.vr !== "all" || X.amv !== "all" || X.flow !== "all" || !!X.theme));
   if (typeof xsvPaint === "function") xsvPaint();   // 저장한 조건(xsaved.js)
   if (typeof xexPaint === "function") xexPaint(list);   // 목록 내보내기(xexport.js)
   if (typeof xstPaint === "function") xstPaint(list);   // 찾은 종목 한눈에(xstat.js)
@@ -633,7 +644,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
   $("xForm").addEventListener("submit", e => { e.preventDefault(); $("xQuery").blur(); });
   $("xSector").addEventListener("change", e => { X.sector = e.target.value; X.ind = "all"; X.shown = EXPLORE_PAGE; X.msg = ""; fillSectorPick(); paintExplore(); });
   $("xInd").addEventListener("change", e => { X.ind = e.target.value; X.shown = EXPLORE_PAGE; X.msg = ""; paintExplore(); });
-  $("xReset").addEventListener("click", () => { X.theme = null; X.q = ""; X.band = "all"; X.sector = "all"; X.ind = "all"; X.idx = "all"; X.price = "all"; X.dv = "all"; X.vr = "all"; X.flow = "all"; X.shown = EXPLORE_PAGE; X.msg = ""; $("xQuery").value = ""; fillSectorPick(); fillSnapPick(); paintExplore(); });
+  $("xReset").addEventListener("click", () => { X.theme = null; X.q = ""; X.band = "all"; X.sector = "all"; X.ind = "all"; X.idx = "all"; X.price = "all"; X.dv = "all"; X.vr = "all"; X.amv = "all"; X.flow = "all"; X.shown = EXPLORE_PAGE; X.msg = ""; $("xQuery").value = ""; fillSectorPick(); fillSnapPick(); paintExplore(); });
   $("xIdx").addEventListener("change", e => { X.idx = e.target.value; X.shown = EXPLORE_PAGE; X.msg = ""; paintExplore(); });
   $("xMode").addEventListener("click", e => { const b = e.target.closest("button[data-mode]"); if (b && X.data) exploreMode(b.dataset.mode); });
   X_FEE_SORTS.forEach(v => { const o = document.createElement("option"); o.value = v.id; o.textContent = v.label; o.dataset.fee = "1"; $("xSort").appendChild(o); });   // 총보수 정렬(시세 요약이 없어도 씀)

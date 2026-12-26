@@ -1,12 +1,12 @@
 // xsaved.js — 시장 탐색 탭 "저장한 조건" (2026-12-23 개발 작업).
-// 찾는 글자 · 섹터 · 산업 · 종류/지수 · 시가총액 · 주가 · 거래대금 · 거래량 변화 · 등락 흐름 · 테마 · 정렬을 이름 하나로 묶어 두었다가 한 번에 다시 건다.
+// 찾는 글자 · 섹터 · 산업 · 종류/지수 · 시가총액 · 주가 · 거래대금 · 거래량 변화 · 하루 움직임 크기 · 등락 흐름 · 테마 · 정렬을 이름 하나로 묶어 두었다가 한 번에 다시 건다.
 // 새 계산·추천은 없다. 종목 수는 explore.js 의 거르기 함수를 그대로 불러 센 값이고, 종목이 아니라 "조건"만 저장하므로 시세 요약이 바뀌면 결과 종목도 바뀐다.
 // 저장 위치는 이 기기의 localStorage "explore-saved" 뿐: [{name, c:{바꾼 조건만}}]. 이름·찾는 글자는 textContent 로만 넣는다.
 // explore.js 의 paintExplore 가 목록을 그릴 때마다 xsvPaint() 를 부른다.
 const XSV_KEY = "explore-saved", XSV_MAX = 12, XSV_NAME = 24;
-const XSV_BASE = { q: "", sector: "all", ind: "all", idx: "all", band: "all", price: "all", dv: "all", vr: "all", flow: "all", sort: "cap-desc" };
-const XSV_SNAP = ["price", "dv", "vr", "flow"];   // 시세 요약이 있어야 걸리는 조건
-const xsvLists = () => ({ band: CAP_BANDS, price: PRICE_BANDS, dv: DV_MINS, vr: VR_MINS, flow: EXPLORE_FLOWS });
+const XSV_BASE = { q: "", sector: "all", ind: "all", idx: "all", band: "all", price: "all", dv: "all", vr: "all", amv: "all", flow: "all", sort: "cap-desc" };
+const XSV_SNAP = ["price", "dv", "vr", "amv", "flow"];   // 시세 요약이 있어야 걸리는 조건
+const xsvLists = () => ({ band: CAP_BANDS, price: PRICE_BANDS, dv: DV_MINS, vr: VR_MINS, amv: MOVE_MINS, flow: EXPLORE_FLOWS });
 const xsvSorts = () => [{ id: "cap-desc", label: "시가총액 큰 순" }, { id: "cap-asc", label: "시가총액 작은 순" }, { id: "sym", label: "티커 순" }].concat(SNAP_SORTS, typeof X_FEE_SORTS !== "undefined" ? X_FEE_SORTS : []);   // 총보수 정렬(explore.js, 2026-12-27 02:50)도 저장할 수 있게
 // 지금 상태(X 모양)나 저장된 글 → 처음 값과 다른 조건만 남긴 객체. 모르는 값은 버리지 않고 null 을 돌려준다(반쪽 조건을 거는 것을 막는다)
 function xsvPack(s) {
@@ -41,6 +41,7 @@ function xsvWords(c, names, idxNames) {
   if (c.price) w.push("주가 " + lab("price", c.price));
   if (c.dv) w.push("거래대금 " + lab("dv", c.dv));
   if (c.vr) w.push("거래량 " + lab("vr", c.vr));
+  if (c.amv) w.push("하루 움직임 " + lab("amv", c.amv));
   if (c.flow) w.push(lab("flow", c.flow));
   if (c.q) w.push("“" + c.q + "”");
   if (c.sort) w.push((xsvSorts().find(s => s.id === c.sort) || {}).label || c.sort);
@@ -59,7 +60,7 @@ function xsvRead(text) {
 function xsvCount(c, u, items) {
   if (!u || (xsvNeedSnap(c) && !items)) return null;
   const s = Object.assign({}, XSV_BASE, c);
-  let l = exploreFilter(u.items, s.q, s.band, "sym", s.sector, s.ind, u.sectors, s.idx, items ? { items, price: s.price, dv: s.dv, vr: s.vr } : null);
+  let l = exploreFilter(u.items, s.q, s.band, "sym", s.sector, s.ind, u.sectors, s.idx, items ? { items, price: s.price, dv: s.dv, vr: s.vr, amv: s.amv } : null);
   if (c.theme) l = exploreThemeFilter(l, c.theme.industries);
   if (c.flow) l = l.filter(x => exploreFlowOk(items[x.sym], c.flow));
   return l.length;

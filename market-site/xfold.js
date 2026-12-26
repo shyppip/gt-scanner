@@ -1,4 +1,4 @@
-// xfold.js — 휴대폰 시장 탐색 탭에서 거르기 칸(섹터 · 종류 · 주가 · 거래대금 · 거래량 · 시가총액 · 등락 흐름)을 "조건 고르기" 한 줄로 접고, 걸린 조건을 하나씩 끄는 단추로 보이기 (2026-12-26 개발 작업, 로드맵 J).
+// xfold.js — 휴대폰 시장 탐색 탭에서 거르기 칸(섹터 · 종류 · 주가 · 거래대금 · 거래량 · 하루 움직임 크기 · 시가총액 · 등락 흐름)을 "조건 고르기" 한 줄로 접고, 걸린 조건을 하나씩 끄는 단추로 보이기 (2026-12-26 개발 작업, 로드맵 J).
 // 거르기 칸이 1,000px 쯤이라 첫 종목을 보려면 화면을 두 번 가까이 내려야 했고, 조건을 고른 뒤 결과를 보려면 또 내려야 했다. 찾기 칸 바로 아래에 단추 한 줄만 두고, 누르면 예전 칸이 그대로 나온다.
 // 거르는 셈은 바꾸지 않는다: 상태는 explore.js 의 X, 조건 이름은 xsaved.js 의 xsvPack · xsvWords 를 그대로 쓴다. 접혀 있어도 걸린 조건과 등락 흐름의 주의 글(#xFlowWhy)은 보인다.
 // 폭 820px 미만에서만 쓴다. 처음에는 접힘, 고른 것은 이 기기에 기억("explore-cond-fold" = "1" 접힘 | "0" 펼침). 이 파일을 빼거나 셈이 실패하면 예전 모습으로 돌아간다. 커넥터는 부르지 않는다.
@@ -6,7 +6,7 @@
 // explore.js · xsaved.js 다음에 불러온다. xfdKeys 는 node 로 테스트할 수 있다.
 const XFD_KEY = "explore-cond-fold";
 // 걸린 조건(xsvPack 의 결과) → 하나씩 끌 수 있는 조건 이름. 찾는 글자(찾기 칸에 보임) · 정렬(정렬 칸에 보임) · 테마(따로 줄이 있음)는 뺀다
-function xfdKeys(c) { return ["sector", "ind", "idx", "band", "price", "dv", "vr", "flow"].filter(k => c && c[k]); }
+function xfdKeys(c) { return ["sector", "ind", "idx", "band", "price", "dv", "vr", "amv", "flow"].filter(k => c && c[k]); }
 if (typeof module !== "undefined") module.exports = { xfdKeys };
 
 if (typeof document !== "undefined") (function () {
