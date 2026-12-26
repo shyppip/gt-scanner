@@ -529,6 +529,40 @@ function coSdivHtml(g) {
   return `<div class="cosdiv"><p class="cosoon cosamegap">기간 안 분배금(배당락) 확인 <small>${md(o.win.r21)} 다음 날 ~ ${md(X.snap.as_of)}</small></p><ul>${lines}</ul>${adjLine}
     <p class="foot">${o.any ? "" : "이 기간에는 표의 ETF 에 배당락일이 끼지 않았습니다. "}배당락일에는 분배금만큼 값이 내려가 그 ETF 의 등락률이 낮게 나옵니다. "분배금을 더해 본" 값은 등락률에 주당 분배금 ÷ ${esc(X.snap.as_of)} 종가를 더한 근사값입니다(재투자 · 세금 · 정확한 배당락 전날 종가 무시). 출처 Alpha Vantage 분배 기록(운용사가 발표한 것만, 다음 분배는 추정하지 않음).${src}</p></div>`;
 }
+// ── 같은 지수 ETF 견주기 · 총보수 (2026-12-27 01:52 개발 작업, 01:31 메모의 다음 후보 "운용 보수(expense ratio) 칸 — 확인된 출처만") ──
+// data/etf_fees.json(Bigdata.com ETF 요약, 원자료 FMP 의 Expense Ratio)로 묶음 ETF 의 1년 총보수를 낮은 순으로 나란히 보이고, 1만 달러를 1년 들고 있을 때의 비용(근사)을 적는다.
+// 총보수는 펀드 값(NAV)에서 날마다 조금씩 빠지므로 표의 등락률에 이미 들어 있다 — 따로 빼지 않는다. 값이 없는 ETF 는 "미수집"으로 두고 지어내지 않는다.
+const CO_SFEE = { state: "idle", j: null };
+// rows(coSameRows 의 rows) · j(etf_fees.json) → {list:[{sym, er, me}](낮은 순), miss:[티커], lo, hi, gap, usdLo, usdHi}
+function coSfeeRows(rows, j) {
+  const sy = j && j.symbols ? j.symbols : {}, list = [], miss = [];
+  (rows || []).forEach(r => { const v = sy[r.sym] ? sy[r.sym].er : null; if (typeof v === "number" && isFinite(v) && v >= 0 && v < 5) list.push({ sym: r.sym, er: v, me: !!r.me }); else miss.push(r.sym); });
+  list.sort((a, b) => a.er - b.er || (a.sym < b.sym ? -1 : 1));
+  if (!list.length) return { list, miss, lo: null, hi: null, gap: null, usdLo: null, usdHi: null };
+  const lo = list[0].er, hi = list[list.length - 1].er, r2 = v => Math.round(v * 100) / 100;
+  return { list, miss, lo, hi, gap: r2(hi - lo), usdLo: r2(lo * 100), usdHi: r2(hi * 100) };   // 1만 달러 × er% ÷ 100 = er × 100 달러
+}
+function coSfeeLoad() {
+  if (CO_SFEE.state !== "idle" || typeof fetch !== "function") return; CO_SFEE.state = "loading";
+  fetch("data/etf_fees.json").then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    .then(j => { if (!j || !j.symbols) throw new Error("모양"); CO_SFEE.j = j; CO_SFEE.state = "ok"; })
+    .catch(() => { CO_SFEE.j = null; CO_SFEE.state = "failed"; })
+    .then(() => { if (typeof paintCompany === "function") try { paintCompany(); } catch (e) { /* 다음에 그릴 때 보임 */ } });
+}
+function coSfeeUsd(v) { return v == null ? "–" : (v < 10 ? v.toFixed(v % 1 ? 1 : 0) : Math.round(v).toString()); }
+// 화면 글(HTML). g = coSameRows 결과
+function coSfeeHtml(g) {
+  if (CO_SFEE.state === "idle") coSfeeLoad();
+  if (CO_SFEE.state === "loading") return `<p class="cosoon">총보수 기록을 읽는 중…</p>`;
+  if (CO_SFEE.state !== "ok") return `<p class="cosoon">총보수 기록 파일을 읽지 못해 총보수를 견주지 못했습니다.</p>`;
+  const o = coSfeeRows(g.rows, CO_SFEE.j); if (!o.list.length) return `<p class="cosoon">이 묶음 ETF 의 총보수는 아직 수집 전입니다.</p>`;
+  const items = o.list.map(x => `<span class="cosfi${x.me ? " me" : ""}">${esc(x.sym)} <b class="num">${x.er.toFixed(2)}%</b></span>`).join(" ");
+  const range = o.list.length >= 2 ? `<span>1만 달러를 1년 들고 있으면 총보수 약 <b class="num">${coSfeeUsd(o.usdLo)}</b> ~ <b class="num">${coSfeeUsd(o.usdHi)}</b>달러(차이 ${o.gap.toFixed(2)}%p · 값이 그대로일 때의 근사).</span>` : "";
+  const src = CO_SFEE.j.updated_at_kst ? " 받은 때 " + esc(CO_SFEE.j.updated_at_kst) + "(한국시간)." : "";
+  return `<div class="cosfee"><p class="cosoon cosamegap">총보수(1년, 낮은 순) ${items}${range}</p>
+    <p class="foot">총보수는 운용자산 대비 해마다 빠지는 비용으로, 펀드 값에서 날마다 조금씩 빠지므로 위 등락률에 이미 들어 있습니다(따로 빼지 않음).${o.list.length >= 2 ? " 21거래일 동안 쌓이는 총보수 차이는 1년 차이 × 21 ÷ 252 정도(이 묶음 약 " + (Math.round(o.gap * 21 / 252 * 1000) / 1000).toFixed(3) + "%p)라 표의 차이를 크게 설명하지는 못합니다." : ""} 낮은 순으로 적었을 뿐 추천 순위가 아닙니다.${o.miss.length ? " 총보수 미수집: " + esc(o.miss.join(" · ")) + "." : ""} 출처 Bigdata.com ETF 요약(원자료 FMP), 기준일은 출처에 따로 없음.${src}</p></div>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSfeeRows, coSfeeUsd });
 function coSamePc(v) { return v == null || !isFinite(v) ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%"; }
 function coSameSection(s, isEtf) {
   if (!isEtf || typeof X === "undefined" || !X.data) return "";
@@ -542,11 +576,12 @@ function coSameSection(s, isEtf) {
   const gapLine = snapOk && g.counted >= 2
     ? `<p class="cosoon cosamegap">이 ${g.counted}개 사이 가장 큰 차이: ${CO_SAME_K.map(([k, n]) => n + " <b class=\"num\">" + (g.gap[k] == null ? "–" : g.gap[k].toFixed(2) + "%p") + "</b>").join(" · ")}${CO_SAME_K.some(([k]) => g.gap[k] != null && g.gap[k] > 0.1) ? "<span>같은 지수인데 0.1%p 넘게 벌어졌다면, 그 기간에 어느 ETF 의 분배금(배당) 지급 기준일이 끼었을 수 있습니다(아래 \"기간 안 분배금 확인\"에서 실제 배당락일을 봅니다 — 이 표의 등락률은 분배금을 반영하지 않음). 운용 보수 · 체결 시각 차이도 원인이 될 수 있습니다.</span>" : ""}</p>` : "";
   let divBlock = ""; try { divBlock = snapOk && g.counted >= 2 ? coSdivHtml(g) : ""; } catch (e) { divBlock = ""; }
+  let feeBlock = ""; try { feeBlock = coSfeeHtml(g); } catch (e) { feeBlock = ""; }
   const state = snapOk ? "" : `<p class="cosoon">${X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 등락률 칸은 비어 있습니다." : "시세 요약을 읽는 중…"}</p>`;
   const miss = snapOk ? g.rows.filter(r => !r.q).map(r => r.sym) : [];
   return `<h2 class="dsh">같은 지수 ETF 견주기 <small>${esc(g.label)} · ${g.rows.length}개 · 펀드 이름 기준</small></h2>
     <div class="tbl cosame"><table class="cosametbl"><thead><tr><th scope="col">ETF</th><th scope="col">운용자산</th>${CO_SAME_K.map(([, n]) => `<th scope="col">${n}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
-    ${gapLine}${divBlock}${state}
+    ${gapLine}${divBlock}${feeBlock}${state}
     <p class="foot">펀드 정식 이름에 같은 지수(${esc(g.label)}) 이름이 적힌 ETF 를 묶은 것입니다(펀드 이름 기준 · 실제 추종 지수와 다를 수 있음). 운용자산 큰 순이며 추천 순위가 아닙니다.${snapOk ? " 등락률은 " + esc(X.snap.as_of) + " 종가를 전날 · 5거래일 · 21거래일 전 종가와 견준 값(분할 조정, 분배금 미반영), 출처 " + esc(X.snap.source || "Alpaca") + ". 값이 소수 둘째 자리까지라 0.02%p 안팎의 차이는 반올림 차이일 수 있고, 운용 보수 · 분배금 차이는 이 표에 들어 있지 않습니다." : ""}${miss.length ? " 시세 요약에 값이 없거나 따로 확인이 필요한 ETF(" + esc(miss.join(" · ")) + ")는 등락률을 비우고 차이 계산에서 뺐습니다." : ""} 다른 ETF 를 누르면 그 ETF 의 종목 정보로 바뀝니다.</p>`;
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSameRows, coSdivFrom, coSdivCheck });
@@ -704,6 +739,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
     + ".tbl.cosame table.cosametbl tbody th small{display:block;font-size:10px;color:var(--muted);font-weight:400}.tbl.cosame tr.me{background:rgba(127,178,255,.10)}.tbl.cosame td.up{color:var(--up)}.tbl.cosame td.down{color:var(--down)}"
     + ".cosoon.cosamegap{font-size:13px;color:var(--ink)}.cosoon.cosamegap span{display:block;margin-top:4px;font-size:12px;color:var(--soft)}"
-    + ".cosdiv{margin-top:6px}.cosdiv .cosamegap small{font-size:11.5px;color:var(--soft);font-weight:400;margin-left:4px}.cosdiv ul{margin:4px 0 6px;padding-left:18px;font-size:12.5px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}.cosdiv ul li b{font-weight:600}";
+    + ".cosdiv{margin-top:6px}.cosdiv .cosamegap small{font-size:11.5px;color:var(--soft);font-weight:400;margin-left:4px}.cosdiv ul{margin:4px 0 6px;padding-left:18px;font-size:12.5px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}.cosdiv ul li b{font-weight:600}"
+    + ".cosfee{margin-top:6px}.cosfee .cosoon.cosamegap span.cosfi{display:inline-block;white-space:nowrap;margin:2px 10px 0 0;font-size:12.5px;color:var(--ink)}.cosfee .cosoon.cosamegap span.cosfi.me{color:var(--accent,#7fb2ff);font-weight:600}.cosfee .cosfi b{font-weight:600}";
   document.head.appendChild(finCss);
 }

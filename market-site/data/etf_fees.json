@@ -1,0 +1,98 @@
+{
+ "updated_at_kst": "2026-12-27 01:52",
+ "source": "Bigdata.com ETF 요약(원자료 FMP) — Expense Ratio (TER)",
+ "basis": "총보수(1년, 운용자산 대비 %). 출처가 준 값 그대로. 기준일은 출처에 따로 없음(받은 시각만).",
+ "note": "개발 작업이 2026-12-27 01:52 KST(2026-12-26 16:51~16:52 UTC)에 받은 15개 ETF(같은 지수 묶음 전부). '같은 지수 ETF 견주기' 표의 총보수 줄에만 쓴다. SPYM 은 출처 화면 이름에 옛 티커 SPLG 가 적혀 있음(Bigdata.com 의 같은 펀드 상장 표기 XNYS:SPYM 확인). SPY 0.09 는 data/etf/SPY.json(2026-12-19 받음)의 값과 같음.",
+ "symbols": {
+  "VOO": {
+   "er": 0.03,
+   "aum_src": "1,100.00B",
+   "src_name": "Vanguard S&P 500 ETF (VOO)",
+   "fetched_utc": "2026-12-26 16:51"
+  },
+  "IVV": {
+   "er": 0.03,
+   "aum_src": "876.53B",
+   "src_name": "iShares Core S&P 500 ETF (IVV)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "SPY": {
+   "er": 0.09,
+   "aum_src": "782.81B",
+   "src_name": "State Street SPDR S&P 500 ETF (SPY)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "SPYM": {
+   "er": 0.02,
+   "aum_src": "95.72B",
+   "src_name": "SPDR Portfolio S&P 500 ETF (SPLG)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "QQQ": {
+   "er": 0.18,
+   "aum_src": "478.45B",
+   "src_name": "Invesco QQQ Trust, Series 1 (QQQ)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "QQQM": {
+   "er": 0.15,
+   "aum_src": "114.38B",
+   "src_name": "Invesco NASDAQ 100 ETF (QQQM)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "GLD": {
+   "er": 0.4,
+   "aum_src": "121.44B",
+   "src_name": "SPDR Gold Shares (GLD)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "IAU": {
+   "er": 0.25,
+   "aum_src": "53.76B",
+   "src_name": "iShares Gold Trust (IAU)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "GLDM": {
+   "er": 0.1,
+   "aum_src": "28.16B",
+   "src_name": "SPDR Gold MiniShares Trust (GLDM)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "IWF": {
+   "er": 0.18,
+   "aum_src": "121.59B",
+   "src_name": "iShares Russell 1000 Growth ETF (IWF)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "VONG": {
+   "er": 0.06,
+   "aum_src": "43.40B",
+   "src_name": "Vanguard Russell 1000 Growth ETF (VONG)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "IVW": {
+   "er": 0.18,
+   "aum_src": "73.00B",
+   "src_name": "iShares S&P 500 Growth ETF (IVW)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "SPYG": {
+   "er": 0.04,
+   "aum_src": "53.19B",
+   "src_name": "State Street SPDR Portfolio S&P 500 Growth ETF (SPYG)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "IVE": {
+   "er": 0.18,
+   "aum_src": "50.17B",
+   "src_name": "iShares S&P 500 Value ETF (IVE)",
+   "fetched_utc": "2026-12-26 16:52"
+  },
+  "SPYV": {
+   "er": 0.04,
+   "aum_src": "38.06B",
+   "src_name": "State Street SPDR Portfolio S&P 500 Value ETF (SPYV)",
+   "fetched_utc": "2026-12-26 16:52"
+  }
+ }
+}
