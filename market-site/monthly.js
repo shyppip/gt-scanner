@@ -71,12 +71,13 @@ function paintMonCard() {
   let box = document.getElementById("chartMon");
   if (!box) {
     const st = document.createElement("style");
+    // 2026-12-27 07:31 개발 작업: "부분"·"DD일까지"·"진행 중" 글을 숫자 오른쪽 10.5px → 숫자 아래 줄 11.5px(휴대폰에서 읽기 쉽고 칸 폭이 숫자만큼으로 줄어듦)
     st.textContent = ".cmon{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:13px}.cmon[hidden]{display:none}"
       + ".cmon>summary{cursor:pointer;list-style:none;display:flex;flex-direction:column;gap:4px;min-height:40px;justify-content:center}.cmon>summary::-webkit-details-marker{display:none}"
       + ".cmon>summary b{font-size:13.5px;font-weight:600}.cmon>summary b::after{content:' ▾';color:var(--muted);font-weight:400}.cmon[open]>summary b::after{content:' ▴'}"
       + ".cmon>summary span{color:var(--soft);overflow-wrap:anywhere}.cmon p{margin:8px 0 0;color:var(--soft);overflow-wrap:anywhere}.cmon small{display:block;margin-top:8px;font-size:11.5px;color:var(--muted);overflow-wrap:anywhere}"
       + ".cmonw{overflow-x:auto;margin-top:10px}.cmon table{border-collapse:collapse;width:100%;font-size:12.5px}.cmon th{color:var(--muted);font-weight:500;text-align:right;padding:5px 6px;white-space:nowrap}.cmon th:first-child{text-align:left}"
-      + ".cmon td{text-align:right;padding:5px 6px;border-top:1px solid var(--line);white-space:nowrap}.cmon td em{font-style:normal;color:var(--muted);font-size:10.5px;margin-left:2px}.cmon td.cmz{color:var(--muted)}"
+      + ".cmon td{text-align:right;padding:5px 6px;border-top:1px solid var(--line);white-space:nowrap}.cmon td em{display:block;font-style:normal;color:var(--muted);font-size:11.5px;line-height:1.25;margin-top:1px;white-space:nowrap}.cmon td.cmz{color:var(--muted)}"
       + ".cmon tr.cmy td{border-top:2px solid var(--line);font-weight:600}.cmon td.cmb{background:rgba(55,211,154,.13)}.cmon td.cmx{background:rgba(255,122,122,.13)}";
     document.head.appendChild(st);
     box = document.createElement("details"); box.id = "chartMon"; box.className = "cmon"; box.setAttribute("aria-label", "이 종목의 월별 수익률");
