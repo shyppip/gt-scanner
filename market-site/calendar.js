@@ -56,6 +56,25 @@ function kxLadder(markets) {   // "X 넘을까" 사다리: 기준값 순으로 �
   const key = r.filter(v => v.p >= 0.05 && v.p <= 0.95), pick = key.length > 5 ? key.filter((v, i) => i % Math.ceil(key.length / 5) === 0) : key;
   return { steps: r, med, show: pick };
 }
+// ── 값이 앞 낱말과 떨어지지 않게(2026-12-26 19:10 개발 작업, 로드맵 J) — "기준일 2026-12-28" · "주당 $0.65" · "배당수익률 1.23%" 처럼
+// 짧은 낱말(6자 이하) + 띄어쓰기 + 값(날짜 · $ · % 숫자, 뒤 조사 2자까지)과 괄호 날짜 "(2026-10-14)과"를 span.calnb(줄 안 바꿈)로 감싼다. 글자(textContent)는 그대로.
+// 알림 글(.calnote)은 한글을 띄어쓰기에서 꺾는다(keep-all, 긴 낱말은 anywhere 로 잘림).
+const CAL_GLUE = /[가-힣A-Za-z]{1,6} (?:\d{4}-\d{2}-\d{2}[가-힣]{0,2}|\$[\d.,]+|[+\u2212-]?[\d.,]+%)|\(\d{4}-\d{2}-\d{2}\)[가-힣]{0,3}/g;
+function calGlue(node) {
+  if (!node || typeof document === "undefined") return node;
+  [...node.childNodes].forEach(t => {
+    if (t.nodeType !== 3) return;
+    const s = t.data; CAL_GLUE.lastIndex = 0; if (!CAL_GLUE.test(s)) return; CAL_GLUE.lastIndex = 0;
+    const f = document.createDocumentFragment(); let at = 0, m;
+    while ((m = CAL_GLUE.exec(s))) {
+      if (m.index > at) f.appendChild(document.createTextNode(s.slice(at, m.index)));
+      const sp = document.createElement("span"); sp.className = "calnb"; sp.textContent = m[0]; f.appendChild(sp); at = m.index + m[0].length;
+    }
+    if (at < s.length) f.appendChild(document.createTextNode(s.slice(at)));
+    node.replaceChild(f, t);
+  });
+  return node;
+}
 // ── 배당 일정 (2026-12-19 21:31 개발 작업, 로드맵 Q "배당 일정") — data/dividends.json(회사가 발표한 배당만, 추정 없음)을 일정 줄로 바꾼다.
 // 배당락일(ex) 줄: 앞으로 올 것만. 지급일(pay) 줄: 배당락일이 이미 지났고 지급일이 앞으로 올 때만(같은 배당을 두 번 세지 않게).
 // 금액은 공급자가 준 주당 금액 그대로(분할 조정 안 함). 직전 배당과 견줄 때는 두 날짜 사이에 index.json 의 분할 기록이 있으면 견주지 않는다.
@@ -203,7 +222,7 @@ if (typeof document !== "undefined") (function () {
     return det;
   }
   const KX_OPEN = new Set();
-  { const y = document.createElement("style"); y.textContent = ".calcount{margin:-2px 0 0;font-size:12px;color:var(--soft)}.calkxerr{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.calkxerr .tog{min-height:40px}.calfold{display:block}.calfold>summary{list-style:none;cursor:pointer;display:grid;gap:2px;min-height:40px;align-content:center}.calfold>summary::-webkit-details-marker{display:none}.calsumt{font-size:14px;font-weight:600}.calsumm{font-size:12px;color:var(--soft)}.calsumm::after{content:\" ▾\"}.calfold[open] .calsumm::after{content:\" ▴\"}.calmktin{display:grid;gap:6px;margin-top:8px}.calmktin .calmkth{display:none}.calmkt{margin-top:8px;padding:10px 12px;border-radius:12px;background:#13223A;display:grid;gap:6px}.calmkth{margin:0;font-size:12px;color:var(--soft)}.calmkts{margin:2px 0 0;font-size:14px;font-weight:600}.calmktn{margin:0;font-size:11px;color:var(--muted)}.calbar{display:grid;grid-template-columns:minmax(0,9em) 1fr 3.2em;align-items:center;gap:8px;font-size:13px}.calbl{color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.calbt{height:8px;border-radius:4px;background:#2A3B55;overflow:hidden}.calbt i{display:block;height:100%;background:var(--ma20)}.calbar b{text-align:right;font-weight:600}.calitem.cal-div{border-left-color:var(--vwap)}.caldivl{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column}.caldivr{border-top:1px dashed var(--line);padding:8px 0;display:flex;flex-direction:column;gap:4px}.caldivh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.caldivh>b{font-size:14px}.caldivn{font-size:13px;color:var(--ink)}.caldivy{margin:0;font-size:13px;color:var(--ink)}"; document.head.appendChild(y); }
+  { const y = document.createElement("style"); y.textContent = ".calcount{margin:-2px 0 0;font-size:12px;color:var(--soft)}.calkxerr{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.calkxerr .tog{min-height:40px}.calfold{display:block}.calfold>summary{list-style:none;cursor:pointer;display:grid;gap:2px;min-height:40px;align-content:center}.calfold>summary::-webkit-details-marker{display:none}.calsumt{font-size:14px;font-weight:600}.calsumm{font-size:12px;color:var(--soft)}.calsumm::after{content:\" ▾\"}.calfold[open] .calsumm::after{content:\" ▴\"}.calmktin{display:grid;gap:6px;margin-top:8px}.calmktin .calmkth{display:none}.calmkt{margin-top:8px;padding:10px 12px;border-radius:12px;background:#13223A;display:grid;gap:6px}.calmkth{margin:0;font-size:12px;color:var(--soft)}.calmkts{margin:2px 0 0;font-size:14px;font-weight:600}.calmktn{margin:0;font-size:11px;color:var(--muted)}.calbar{display:grid;grid-template-columns:minmax(0,9em) 1fr 3.2em;align-items:center;gap:8px;font-size:13px}.calbl{color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.calbt{height:8px;border-radius:4px;background:#2A3B55;overflow:hidden}.calbt i{display:block;height:100%;background:var(--ma20)}.calbar b{text-align:right;font-weight:600}.calitem.cal-div{border-left-color:var(--vwap)}.caldivl{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column}.caldivr{border-top:1px dashed var(--line);padding:8px 0;display:flex;flex-direction:column;gap:4px}.caldivh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.caldivh>b{font-size:14px}.caldivn{font-size:13px;color:var(--ink)}.caldivy{margin:0;font-size:13px;color:var(--ink)}.calnb{white-space:nowrap}.calnote{word-break:keep-all;overflow-wrap:anywhere}"; document.head.appendChild(y); }
   const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const etMs = s => (typeof rtEtMs === "function" ? rtEtMs(s) : NaN);
   const watch = () => { try { return watchItems(order, W.docs).map(x => x.sym); } catch (e) { try { return order.slice(); } catch (e2) { return []; } } };
@@ -217,12 +236,12 @@ if (typeof document !== "undefined") (function () {
     const ul = el("ul", "caldivl");
     rows.forEach(r => { const li = el("li", "caldivr"), h = el("div", "caldivh");
       const b = typeof books !== "undefined" && books[r.sym] ? el("button", "ntick", r.sym + " 차트") : el("b", "", r.sym); if (b.tagName === "BUTTON") { b.type = "button"; b.dataset.sym = r.sym; } h.appendChild(b);
-      h.appendChild(el("span", "caldivn num", r.next ? "다음 배당락 " + r.next.ex + " · 주당 " + calDivUsd(r.next.amount) : "다음 배당 아직 발표 안 됨")); li.appendChild(h);
+      h.appendChild(calGlue(el("span", "caldivn num", r.next ? "다음 배당락 " + r.next.ex + " · 주당 " + calDivUsd(r.next.amount) : "다음 배당 아직 발표 안 됨"))); li.appendChild(h);
       li.appendChild(el("p", "calnote num", (r.last ? "최근 배당락 " + r.last.ex + " · 주당 " + calDivUsd(r.last.amount) : "지난 배당 기록 없음") + " · 최근 1년 " + r.n12 + "번" + (r.sum12 != null ? " · 합 " + calDivUsd(r.sum12) : r.splitIn ? " · 1년 안에 주식 분할이 있어 합을 내지 않음" : "")));
       if (r.sum12 != null) {   // 과거 1년 배당수익률 (calDivYield) — 종가는 app.js 의 저장 일봉(books)
         const bk = typeof books !== "undefined" && books[r.sym] && Array.isArray(books[r.sym].rows) && books[r.sym].rows.length ? books[r.sym].rows : null, lc = bk ? bk[bk.length - 1] : null;
         const y = calDivYield(r.sum12, lc ? lc.c : null, bk ? bk[0].d : "", r.yearAgo);
-        if (y) li.appendChild(el("p", "caldivy num", y.why ? y.why : "과거 1년 배당수익률 " + y.pct.toFixed(2) + "% — 합 " + calDivUsd(r.sum12) + " ÷ " + lc.d.slice(5).replace("-", "/") + " 종가 $" + lc.c.toFixed(2) + " (세전 · 지난 배당 기준)"));
+        if (y) li.appendChild(calGlue(el("p", "caldivy num", y.why ? y.why : "과거 1년 배당수익률 " + y.pct.toFixed(2) + "% — 합 " + calDivUsd(r.sum12) + " ÷ " + lc.d.slice(5).replace("-", "/") + " 종가 $" + lc.c.toFixed(2) + " (세전 · 지난 배당 기준)")));
       }
       ul.appendChild(li); });
     card.appendChild(ul);
@@ -320,7 +339,7 @@ if (typeof document !== "undefined") (function () {
       if (it.sym && typeof books !== "undefined" && books[it.sym]) { const b = el("button", "ntick", it.sym + " 차트"); b.type = "button"; b.dataset.sym = it.sym; title.appendChild(document.createTextNode(" ")); title.appendChild(b); }
       else if (it.sym) title.appendChild(el("span", "ntick off", it.sym));
       li.appendChild(title);
-      if (it.note) li.appendChild(el("p", "calnote", it.note));
+      if (it.note) li.appendChild(calGlue(el("p", "calnote", it.note)));
       if (st.n >= 4 || it.kind === "earn") li.appendChild(el("p", "calwhy", "중요도 " + st.n + " · " + st.why));
       { const mk = kxBox(it); if (mk) li.appendChild(mk); }
       ul.appendChild(li);
