@@ -11,6 +11,13 @@ function avxRow(sym, rows, earn, F) {
   AVX_KINDS.forEach(([k]) => { const x = F.avfSum(R, S[k]); o.c[k] = x ? { d: x.d, n: x.n, avg: x.avg, gap: x.gap, run: x.run, side: x.side } : null; });
   return o;
 }
+// 칸 아래 시작 날 글자(2026-12-26 17:31 개발 작업): 월/일만 적고, 마지막 날과 해가 다르면 연도를 그 아래 따로 한 줄로 적는다(390px 에서 "25/12/19"가 옆 칸에 붙던 것).
+// d · ref = "YYYY-MM-DD" → [월/일, 연도 글자 또는 null]. 한 해 전이면 "작년", 그보다 앞이면 "’24년"처럼. 모양이 이상하면 받은 글자 그대로
+function avxDay(d, ref) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(d || "")) return [String(d == null ? "" : d), null];
+  const m = d.slice(5).replace("-", "/"), y = +d.slice(0, 4), ry = /^\d{4}/.test(ref || "") ? +ref.slice(0, 4) : y;
+  return y === ry ? [m, null] : [m, ry - y === 1 ? "작년" : "\u2019" + d.slice(2, 4) + "년"];
+}
 // key: "order" 내 순서 | 시작 날. view 가 "run" 이면 위로 이어진 날(+)·아래로 이어진 날(−), 아니면 거리로 줄 세운다. 값이 없는 종목은 늘 맨 아래
 function avxSort(list, key, dir, view) {
   if (key === "order") return list.slice(); const v = r => { const x = r.c[key]; return !x ? null : view === "run" ? x.side * x.run : x.gap; };
@@ -47,7 +54,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + T + "{table-layout:fixed;width:100%}" + T + " thead th{padding:0;vertical-align:bottom}" + T + " thead th:first-child{width:21%}"
         + T + " thead th button{width:100%;min-height:44px;padding:9px 5px 9px 0;font-size:11.5px;line-height:1.3;text-align:right;color:var(--soft);white-space:normal;word-break:keep-all}" + T + " thead th:first-child button{text-align:left;padding-left:10px}" + T + " thead th[aria-sort] button{color:var(--ink);font-weight:600}"
         + T + " tbody th{vertical-align:top}" + T + " tbody th .go{padding:9px 0 0 10px;gap:5px;font-size:12.5px}" + T + " tbody th small{display:block;padding:0 0 9px 10px;font-size:10.5px;font-weight:400;color:var(--muted);text-align:left}" + T + " tbody th small.avxo{color:var(--ma5)}"
-        + T + " td:last-child," + T + " thead th:last-child button{padding-right:9px!important}" + T + " td{padding:9px 5px 9px 0;font-size:12px;vertical-align:top;white-space:nowrap}" + T + " td small{display:block;font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.5}" + T + " td small.avxo{color:var(--ma5);font-family:var(--body)}" + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:11px;white-space:normal;word-break:keep-all}"
+        + T + " td:last-child," + T + " thead th:last-child button{padding-right:9px!important}" + T + " td{padding:9px 5px 9px 0;font-size:12px;vertical-align:top;white-space:nowrap}" + T + " td small{display:block;font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.5}" + T + " td small.avxo{color:var(--ma5);font-family:var(--body)}" + T + " td small.avxy{font-family:var(--body);opacity:.85}" + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:11px;white-space:normal;word-break:keep-all}"
         + "@media (max-width:379px){" + T + " td{font-size:11px;padding-right:6px}" + T + " thead th:first-child{width:19%}" + T + " td small{font-size:10px;letter-spacing:-.3px}" + T + " thead th button{font-size:10.5px;padding-right:3px}" + T + " tbody th .go{padding-left:6px;font-size:11.5px}" + T + " tbody th small," + T + " thead th:first-child button{padding-left:6px}}";
       b.appendChild(st); b.appendChild(make("h2", "그날부터 거래된 평균 가격", "dsh"));
       const g = make("div", null, "seg avxv"); g.setAttribute("role", "group"); g.setAttribute("aria-label", "표에 보일 값"); VIEWS.forEach(([v, t]) => { const x = make("button", t); x.type = "button"; x.dataset.avxv = v; g.appendChild(x); }); b.appendChild(g);
@@ -80,13 +87,13 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       if (!r.ok) { const td = make("td", "저장 일봉이 모자람", "soft"); td.colSpan = AVX_KINDS.length; tr.appendChild(td); return; }
       AVX_KINDS.forEach(([k, n]) => { const x = r.c[k]; if (!x) { tr.appendChild(make("td", why(k, r.sym), "soft")); return; }
         const td = make("td", null, "num"); td.appendChild(v === "gap" ? make("span", pct(x.gap), tone(x.gap)) : v === "avg" ? make("span", short(x.avg)) : make("span", x.side ? (x.side > 0 ? "▲ " : "▼ ") + x.run + "일" : "같음", x.side > 0 ? "up" : x.side < 0 ? "down" : ""));
-        td.appendChild(make("small", x.d.slice(0, 4) === r.d.slice(0, 4) ? md(x.d) : ymd(x.d))); if (x.n < AVX_AGE) td.appendChild(make("small", x.n + "일치뿐", "avxo")); td.title = n + "(" + ymd(x.d) + ")부터 " + x.n + "거래일 평균 " + usd(x.avg) + ", 종가는 " + pct(x.gap); tr.appendChild(td); });
+        { const [dm, dy] = avxDay(x.d, r.d); td.appendChild(make("small", dm)); if (dy) td.appendChild(make("small", dy, "avxy")); } if (x.n < AVX_AGE) td.appendChild(make("small", x.n + "일치뿐", "avxo")); td.title = n + "(" + ymd(x.d) + ")부터 " + x.n + "거래일 평균 " + usd(x.avg) + ", 종가는 " + pct(x.gap); tr.appendChild(td); });
     });
     if (!C.n) sum.textContent = "계산할 수 있는 종목이 없습니다.";
     else sum.textContent = md(C.day) + " 종가 기준. 종가가 그날부터의 평균보다 위인 종목: " + AVX_KINDS.filter(([k]) => C.k[k].got).map(([k, n]) => n + " " + C.k[k].got + "개 중 " + C.k[k].up + "개").join(", ") + "."
       + (C.all.length ? " 시작한 지 " + AVX_AGE + "거래일 이상 된 시작 날 모두에서 위: " + C.all.join("·") + "." : "") + (C.none.length ? " 모두에서 아래: " + C.none.join("·") + "." : "") + (C.odd.length ? " 마지막 날이 다른 종목(" + C.odd.join("·") + ")은 이 셈에서 뺐습니다." : "");
     const W = rows.filter(r => r.wait && r.c.earn).map(r => r.sym + "(" + md(r.wait) + ")"), bad = E.st === "bad"; if (W.length || bad) { warn.hidden = false; warn.textContent = bad ? "실적 발표일 파일을 읽지 못해 \"지난 실적\" 칸이 비어 있습니다. 페이지를 다시 열어 주세요." : "새 발표가 저장 일봉에 아직 반영되지 않아 그 앞 발표부터 센 종목: " + W.join(", ") + "."; }
-    foot.textContent = "그날부터 마지막 저장 일봉까지 거래된 가격을 거래량으로 가중한 평균입니다(흔히 앵커드 VWAP). " + (v === "gap" ? "거리 = 마지막 종가가 그 평균보다 몇 % 위(+) · 아래(\u2212)인지. " : v === "avg" ? "큰 글자가 그 평균 가격, 종목 이름 아래가 마지막 종가입니다. " : "며칠째 = 종가가 그날까지의 평균보다 위(▲) · 아래(▼)에서 이어진 거래일 수. ") + "칸 아래 날짜는 셈을 시작한 날로, 종목마다 다릅니다(지난해면 연도도 적음). 1년 = 지난 252거래일(저장된 기간이 더 짧으면 그만큼). 최고가 · 최저가 날은 지나고 나서야 알 수 있는 날입니다. "
+    foot.textContent = "그날부터 마지막 저장 일봉까지 거래된 가격을 거래량으로 가중한 평균입니다(흔히 앵커드 VWAP). " + (v === "gap" ? "거리 = 마지막 종가가 그 평균보다 몇 % 위(+) · 아래(\u2212)인지. " : v === "avg" ? "큰 글자가 그 평균 가격, 종목 이름 아래가 마지막 종가입니다. " : "며칠째 = 종가가 그날까지의 평균보다 위(▲) · 아래(▼)에서 이어진 거래일 수. ") + "칸 아래 날짜는 셈을 시작한 날로, 종목마다 다릅니다(지난해 날이면 그 아래에 \"작년\"). 1년 = 지난 252거래일(저장된 기간이 더 짧으면 그만큼). 최고가 · 최저가 날은 지나고 나서야 알 수 있는 날입니다. "
       + "이 가격 가까이에서 주가가 멈추는지는 차트 탭 \"그날부터\" 칸에서 지난 기록으로 확인했고, 차이가 있다고 말할 수 없었습니다(2026-12-25 셈). 거래된 가격의 평균이지 지금 들고 있는 사람들의 평균 단가가 아닙니다. 하루 (고가 + 저가 + 종가) ÷ 3 으로 셈한 어림이고, 저장된 확정 일봉(분할 조정, 배당 미반영)만 썼으며 지금 가격은 넣지 않았습니다. 머리글을 누르면 그 칸의 " + (v === "run" ? "이어진 날" : "거리") + " 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 종목 이름을 누르면 차트 탭이 열립니다. 예측이나 매수·매도 추천이 아닙니다.";
     give(rows, warn.textContent);
   }
