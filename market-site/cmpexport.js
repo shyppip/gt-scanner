@@ -225,13 +225,22 @@ function cxpCorrPairs(c) {
   return L.map((r, i) => [r, i]).sort((A, B) => { const a = A[0].x, b = B[0].x; return cxpNum(a) && cxpNum(b) ? b - a || A[1] - B[1] : cxpNum(a) ? -1 : cxpNum(b) ? 1 : A[1] - B[1]; }).map(z => z[0]);
 }
 function cxpCorrCsv(o) { const c = o.corr, s = c.cm.syms; return [["corr_" + c.view].concat(s)].concat(s.map((a, i) => [a].concat(s.map((_, j) => (i === j ? null : cxpR2(cxpCorrAt(c, i, j))))))); }
-function cxpCorrPairCsv(o) {
-  const c = o.corr, m = c.cm, p = c.pv;
-  return [["ticker_a", "ticker_b", "corr_now", "corr_prev", "change", "big_change", "return_days", "now_from", "now_to", "prev_from", "prev_to", "note"]].concat(cxpCorrPairs(c).map(r => {
+// 2026-12-27 01:11 회차: rows 를 넘기면(줄마다 r.etk = compare.js cmpEtfKind 결과) 나눈 ETF 가 하나라도 있을 때만 맨 끝에 etf_kind_a · etf_kind_b 두 칸(앞 칸 순서 그대로, 주식 · 못 나눔은 빈칸). rows 가 없거나 ETF 가 없으면 예전 12칸 그대로.
+function cxpCorrPairCsv(o, rows) {
+  const c = o.corr, m = c.cm, p = c.pv, km = cxpEtkMap(rows), on = Object.keys(km).length > 0;
+  const head = ["ticker_a", "ticker_b", "corr_now", "corr_prev", "change", "big_change", "return_days", "now_from", "now_to", "prev_from", "prev_to", "note"];
+  return [on ? head.concat(["etf_kind_a", "etf_kind_b"]) : head].concat(cxpCorrPairs(c).map(r => {
     const had = cxpNum(r.p), n = [];
     if (cxpNum(r.v) && Math.abs(r.v) <= c.noise) n.push("지금 값이 0 과 구분하기 어려운 크기"); if (!had) n.push("직전 기간 시세 모자람");
-    return [r.a, r.b, cxpR2(r.v), cxpR2(r.p), cxpR2(r.d), had ? (r.f ? "Y" : "N") : null, m.n, m.from, m.to, had ? p.from : null, had ? p.to : null, n.join(" / ") || null];
+    const line = [r.a, r.b, cxpR2(r.v), cxpR2(r.p), cxpR2(r.d), had ? (r.f ? "Y" : "N") : null, m.n, m.from, m.to, had ? p.from : null, had ? p.to : null, n.join(" / ") || null];
+    return on ? line.concat([km[r.a] || null, km[r.b] || null]) : line;
   }));
+}
+// 쌍 목록(CSV) 안내 글에 붙일 한 줄 — ETF 종류 칸이 붙을 때만(레버리지가 있으면 주의 한 줄 더). 없으면 "".
+function cxpCorrKindNote(rows) {
+  const km = cxpEtkMap(rows); if (!Object.keys(km).length) return "";
+  const lev = (rows || []).some(r => r && r.etk && r.etk.id === "lev");
+  return " · 맨 끝 두 칸 = 두 종목의 ETF 종류(펀드 이름의 낱말로 나눔 · 운용사 공식 분류 아님, 주식은 빈칸)" + (lev ? ". 레버리지 · 인버스 ETF 는 며칠 넘게 들고 있으면 수익률이 '기초 지수 등락 × 배수'와 달라질 수 있음" : "");
 }
 function cxpCorrLines(rows, o) {
   const c = o.corr, m = c.cm, p = c.pv, L = [], all = cxpCorrPairs(c), ok = all.filter(r => cxpNum(r.x)), df = c.view === "diff", now = c.view === "now";
@@ -590,7 +599,7 @@ function cxpEtkNote(rows) {
 function cmpExpText(kind, rows, fmt, o) {
   if (!rows || !rows.length) return "";
   if (kind === "fin") return fmt === "csv" ? cxpFinCsv(rows, o).map(a => a.map(watchCsvCell).join(",")).join("\n") : cxpFinLines(rows, o).join("\n");
-  if (kind === "corr" && fmt !== "text") return (fmt === "pairs" ? cxpCorrPairCsv(o) : cxpCorrCsv(o)).map(a => a.map(watchCsvCell).join(",")).join("\n");
+  if (kind === "corr" && fmt !== "text") return (fmt === "pairs" ? cxpCorrPairCsv(o, rows) : cxpCorrCsv(o)).map(a => a.map(watchCsvCell).join(",")).join("\n");
   const day = kind === "day", type = r => (r.etf ? "ETF" : "주식");
   if (fmt === "csv" && (kind === "dd" || kind === "mon")) return cxpCsvJoin((kind === "dd" ? cxpDdCsv(rows) : cxpMonCsv(rows, o)), rows);
   if (fmt === "csv" && kind === "mav") return cxpCsvJoin(cxpMavCsv(rows, o), rows);
@@ -646,7 +655,7 @@ function cxpSource(metas, syms) {
   const s = new Set(); (metas || []).forEach(t => { if (syms.includes(t.sym)) (t.segments || []).forEach(x => { if (x && x.source) s.add(x.source); }); });
   return [...s].join(" · ");
 }
-if (typeof module !== "undefined") module.exports = { CXP_FMTS, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cmpExpText };
+if (typeof module !== "undefined") module.exports = { CXP_FMTS, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cmpExpText };
 
 let cmpExpGive = () => {};
 if (typeof document !== "undefined") (() => {
@@ -673,7 +682,7 @@ if (typeof document !== "undefined") (() => {
       const t = cmpExpText(kind, rows, fmt, { sort: now.sort, scope: now.scope, days: now.days, span: now.span, months: now.months, med: now.med, view: now.view, got: now.got, left: now.left, n: now.n, ref: now.ref, sec: now.sec, mode: now.mode, corr: now.corr, mv: now.mv, mav: now.mav, mcx: now.mcx, zon: now.zon, flp: now.flp, trl: now.trl, emv: now.emv, avx: now.avx, tgd: now.tgd, source: cxpSource(metas, rows.map(r => r.sym)) });
       if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
       ta.style.whiteSpace = fmt !== "text" ? "pre" : "pre-wrap";
-      if (kind === "corr") note.textContent = "고른 " + rows.length + "종목" + (fmt === "text" ? " · 보고 있는 보기 그대로, 기간 · 출처가 글에 함께 들어감" : fmt === "csv" ? " · 화면과 같은 종목 × 종목 표, 없는 값은 빈칸" : " · 쌍마다 한 줄, 지금 · 직전 · 달라진 만큼을 모두 담음");
+      if (kind === "corr") note.textContent = "고른 " + rows.length + "종목" + (fmt === "text" ? " · 보고 있는 보기 그대로, 기간 · 출처가 글에 함께 들어감" : fmt === "csv" ? " · 화면과 같은 종목 × 종목 표, 없는 값은 빈칸" : " · 쌍마다 한 줄, 지금 · 직전 · 달라진 만큼을 모두 담음" + (typeof cxpCorrKindNote === "function" ? cxpCorrKindNote(rows) : ""));
       else if (kind === "flp" && fmt === "csv") note.textContent = "지금 정렬 그대로 " + rows.length + "종목 · " + (now.flp.view === "near" ? "종목마다 경계 전부를 한 줄씩, 화면에 보이는 것은 nearest 칸에 표시" : "종목마다 한 줄") + " · 가격은 달러, 거리는 %, 없는 값은 빈칸";
       else if (kind === "trl") note.textContent = "화면에 고른 보기 그대로 " + rows.length + "종목" + (now.trl.view === "mine" ? " · 내 산 기록에서 나온 값이 들어 있음" : "") + (fmt === "csv" ? " · 가격은 달러, 등락과 거리는 %, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "emv" || kind === "avx" || kind === "tgd") note.textContent = "화면에 고른 보기와 정렬 그대로 " + rows.length + "종목" + (fmt !== "csv" ? " · 기준일 · 출처가 글에 함께 들어감" : (kind === "avx" ? " · 종목과 시작 날마다 한 줄, 거리 · 평균 가격 · 며칠째를 모두 담음" : kind === "emv" && now.emv.view === "flow" ? " · 종목마다 한 줄, 보통과 최근 발표를 모두 담음" : " · 종목마다 한 줄") + " · 등락과 비율은 %, 없는 값은 빈칸");
