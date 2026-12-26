@@ -515,6 +515,36 @@ function xSameHtml(m) {
   return `<small class="xcls xsame">같은 지수(${esc(m.label)}) ETF: ${m.peers.map(p => `<button type="button" class="xsameb" data-xco="${esc(p)}" title="${esc(p)} 종목 정보">${esc(p)}</button>`).join(" · ")} <span class="xsamen">펀드 이름 기준 · 실제 추종 지수와 다를 수 있음</span></small>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { xSameIdx, xSameText });
+// ── ETF 줄 총보수 (2026-12-27 02:31 개발 작업, 02:10 메모의 다음 후보 "시장 탐색 종목 목록 ETF 줄에 총보수") ──
+// 값은 etfkind.js 의 EKF(ekfLoad — data/etf_fees.json + data/etf/<티커>.json 의 expense_ratio, 확인된 출처만)를 그대로 쓴다.
+// 확인된 값이 있는 ETF 줄에만 한 줄을 붙인다(값이 없으면 아무것도 붙이지 않음 — 지어내지 않음). 1만 달러당 1년 비용 = 10000 × 총보수% ÷ 100.
+const X_FEE = { wait: false };
+function xFeeOf(sym, m) {   // → {er, cost} | null. m 을 주면 그것으로(시험용), 아니면 EKF.m(다 읽었을 때만)
+  const src = m || (typeof EKF !== "undefined" && EKF && EKF.state === "ok" ? EKF.m : null);
+  const v = src && src[sym]; if (!v || typeof v.er !== "number" || !isFinite(v.er) || v.er < 0) return null;
+  return { er: v.er, cost: Math.round(v.er * 100 * 100) / 100 };   // 10000 × er ÷ 100, 센트까지
+}
+function xFeeText(f) {
+  if (!f) return "";
+  const pct = (Math.round(f.er * 100) / 100).toFixed(2) + "%";
+  const cost = f.cost >= 10 || Number.isInteger(f.cost) ? String(Math.round(f.cost)) : f.cost.toFixed(1);
+  return "총보수(1년) " + pct + " · 1만 달러를 1년 들고 있으면 약 " + cost + "달러 · 등락률에 이미 들어 있음";
+}
+function xFeeHtml(sym) {
+  const t = xFeeText(xFeeOf(sym)); if (!t) return "";
+  return `<small class="xcls xfee" title="출처: Bigdata.com ETF 요약(원자료 FMP) · 운용사 공식 공시와 대조 전 · 기준일 출처에 없음">${esc(t)}</small>`;
+}
+// 목록에 ETF 가 보일 때 한 번만 총보수 파일을 읽게 하고, 다 읽으면 목록을 다시 그린다(바뀐 줄만 새로 만듦 — xPaintRows).
+function xFeeEnsure() {
+  if (X_FEE.wait || typeof EKF === "undefined" || typeof ekfLoad !== "function") return;
+  if (EKF.state !== "idle" && EKF.state !== "loading") return;
+  X_FEE.wait = true;
+  (async () => {
+    try { if (EKF.state === "idle") await ekfLoad(); let n = 0; while (EKF.state === "loading" && n++ < 100) await new Promise(r => setTimeout(r, 200)); } catch (e) { /* 총보수 줄만 빠짐 */ }
+    X_FEE.wait = false; if (EKF.state === "ok") paintExplore();
+  })();
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { xFeeOf, xFeeText });
 function exploreRow(x, inWatch) {
   const has = !!books[x.sym], listed = inWatch.has(x.sym), s = esc(x.sym);
   const kind = x.type === "etf" ? "<em>ETF</em>" : "";
@@ -529,7 +559,7 @@ function exploreRow(x, inWatch) {
       + (r.r5 != null ? " · 5거래일 " + snapPct(r.r5) : "") + (r.r21 != null ? " · 21거래일 " + snapPct(r.r21) : "") + " · 거래대금 " + snapDv(r.dv_m)
       + (r.vr != null ? " · 거래량 평균의 " + r.vr.toFixed(2) + "배" : "") + (r.check ? " · 큰 변동이라 확인 중" : "")
     : X.snapState === "ok" ? "시세 요약 없음" : "";
-  return `<li class="xitem"><div class="xhead"><span class="wname"><b>${s}</b>${kind}<small>${esc(x.name || "")}</small><small class="xcls">${cls}</small>${idx ? `<small class="xcls">${esc(idx)}</small>` : ""}${etf && X.data ? xSameHtml(xSameIdx(X.data.items)[x.sym]) : ""}${quote ? `<small class="xcls num" style="white-space:normal;overflow:visible">${xQuoteHtml(quote)}</small>` : ""}</span>
+  return `<li class="xitem"><div class="xhead"><span class="wname"><b>${s}</b>${kind}<small>${esc(x.name || "")}</small><small class="xcls">${cls}</small>${idx ? `<small class="xcls">${esc(idx)}</small>` : ""}${etf && X.data ? xSameHtml(xSameIdx(X.data.items)[x.sym]) : ""}${etf ? xFeeHtml(x.sym) : ""}${quote ? `<small class="xcls num" style="white-space:normal;overflow:visible">${xQuoteHtml(quote)}</small>` : ""}</span>
     <span class="xcap num"><b>${capText(x.cap_b)}</b><small>${etf ? "운용자산" : "시가총액"}${day}</small></span></div>
     <div class="xacts"><button type="button" class="wbtn" data-xco="${s}">${etf ? "종목 정보" : "기업 정보"}</button>${open}${act}</div></li>`;
 }
@@ -565,6 +595,7 @@ function paintExplore() {
   if (typeof xsvPaint === "function") xsvPaint();   // 저장한 조건(xsaved.js)
   if (typeof xexPaint === "function") xexPaint(list);   // 목록 내보내기(xexport.js)
   if (typeof xstPaint === "function") xstPaint(list);   // 찾은 종목 한눈에(xstat.js)
+  if (list.length && list.slice(0, X.shown).some(isEtf)) xFeeEnsure();   // ETF 줄이 보일 때만 총보수 파일을 읽는다
   if (list.length) xPaintRows(box, list.slice(0, X.shown).map(x => ({ sym: x.sym, html: exploreRow(x, inWatch) })));
   else box.innerHTML = `<li class="xitem wempty">${X.idx === "etf" && X.sector !== "all" ? "ETF 는 섹터 분류가 없어 섹터를 고르면 나오지 않습니다. 섹터를 \"전체 섹터\"로 바꿔 주세요. " : ""}조건에 맞는 종목이 수집된 ${u.items.length}개 안에 없습니다. 아직 수집하지 않은 종목일 수 있습니다. 관심종목 탭에서 티커를 직접 넣으면 자동 업데이트가 시세를 찾아봅니다.</li>`;
   xHide($("xMore"), list.length <= X.shown);
@@ -600,7 +631,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
       + ".xtbar{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--ma20);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}.xtbar[hidden]{display:none}"
       + ".xtline{margin:0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}.xttag{display:inline-block;margin-right:6px;font-size:11px;font-weight:600;color:var(--bg);background:var(--ma20);border-radius:999px;padding:1px 8px}"
       + ".xtbar .xtacts{padding:0;justify-content:flex-start}"
-      + ".xitem small.xsame{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;overflow-wrap:anywhere;line-height:1.7}.xsameb{font:inherit;font-weight:600;color:var(--ma20);background:none;border:1px solid var(--line);border-radius:8px;padding:1px 7px;margin:0 1px;cursor:pointer}.xsamen{display:block;color:var(--muted);font-size:11px;line-height:1.4}"
+      + ".xitem small.xsame{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;overflow-wrap:anywhere;line-height:1.7}.xsameb{font:inherit;font-weight:600;color:var(--ma20);background:none;border:1px solid var(--line);border-radius:8px;padding:1px 7px;margin:0 1px;cursor:pointer}.xsamen{display:block;color:var(--muted);font-size:11px;line-height:1.4}.xitem small.xfee{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;overflow-wrap:anywhere;line-height:1.5}"
       + "#xFlowBox{display:flex;flex-direction:column;gap:6px}#xFlowBox[hidden]{display:none}#xFlowBox p{margin:0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}#xFlowBox p[hidden]{display:none}";
     document.head.appendChild(st); }
   onShow.explore = () => { if (!X.data) loadUniverse(); else paintExplore(); };
