@@ -344,6 +344,32 @@ function watchEtfKind(sym, b) {
   if (!c || c.id === "none") return "";
   return c.label + (c.detail ? " · " + c.detail : "");
 }
+// ── ETF 줄 총보수 (2026-12-27 03:50 개발 작업, 03:31 메모의 다음 후보 "관심종목 목록 ETF 줄에 총보수") ──
+// 값은 explore.js xFeeOf(= etfkind.js EKF — data/etf_fees.json + data/etf/<티커>.json 의 expense_ratio, 확인된 출처만)를 그대로 쓴다. 새 수집 없음.
+// 확인된 값이 있는 ETF 줄에만 한 칸을 붙인다(값이 없으면 아무것도 붙이지 않음 — 지어내지 않음). 1만 달러당 1년 비용 = 10000 × 총보수% ÷ 100.
+const W_FEE = { wait: false, done: false };
+function watchFeeText(f) {   // f = {er, cost} | null → "0.18% · 1만 달러당 1년 약 18달러" | ""
+  if (!f || typeof f.er !== "number" || !isFinite(f.er) || f.er < 0) return "";
+  const cost = typeof f.cost === "number" && isFinite(f.cost) ? f.cost : Math.round(f.er * 10000) / 100;
+  const c = cost >= 10 || Number.isInteger(cost) ? String(Math.round(cost)) : cost.toFixed(1);
+  return (Math.round(f.er * 100) / 100).toFixed(2) + "% · 1만 달러당 1년 약 " + c + "달러";
+}
+function watchFeeTag(sym, b, m) {   // m 을 주면 그것으로(시험용)
+  if (!b || b.type !== "etf" || typeof xFeeOf !== "function") return "";
+  let t = ""; try { t = watchFeeText(xFeeOf(sym, m)); } catch (e) { t = ""; }
+  return t ? `<span class="wsec wfee" title="출처: Bigdata.com ETF 요약(원자료 FMP) · 운용사 공식 공시와 대조 전 · 기준일 출처에 없음 · 총보수는 등락률에 이미 들어 있음(따로 빼지 않음)">총보수 <b>${esc(t)}</b></span>` : "";
+}
+// 목록에 ETF 가 보일 때 총보수 파일을 한 번만 읽게 하고, 다 읽으면 목록을 한 번 다시 그린다.
+function watchFeeEnsure(syms) {
+  if (W_FEE.wait || W_FEE.done || typeof EKF === "undefined" || typeof ekfLoad !== "function") return;
+  if (!(syms || []).some(s => books[s] && books[s].type === "etf")) return;
+  if (EKF.state === "ok" || EKF.state === "failed") { W_FEE.done = true; return; }
+  W_FEE.wait = true;
+  (async () => {
+    try { if (EKF.state === "idle") await ekfLoad(); let n = 0; while (EKF.state === "loading" && n++ < 100) await new Promise(r => setTimeout(r, 200)); } catch (e) { /* 총보수 칸만 빠짐 */ }
+    W_FEE.wait = false; W_FEE.done = true; if (EKF.state === "ok" && currentTab === "watch") renderWatch();
+  })();
+}
 function watchRow(x, lastDay, first, last) {
   const s = x.sym, b = books[s], memo = x.doc && typeof x.doc.memo === "string" ? x.doc.memo : "", grp = watchGroupOf(x);
   let head;
@@ -362,7 +388,7 @@ function watchRow(x, lastDay, first, last) {
       <span class="wname"><b>${s}</b>${b.type === "etf" ? "<em>ETF</em>" : ""}<small>${esc(b.name)}</small></span>
       <span class="wspark">${sparkline(rows.slice(-30).map(v => v.c))}</span>
       <span class="wprice num"><b>${money(a.c)}</b><span class="${pct < 0 ? "down" : "up"}">${signed(pct)}</span></span>
-      <span class="wmeta num"><span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}${kind ? `<span class="wsec wkind" title="펀드 이름에 든 낱말로 나눈 것 — 운용사 공식 분류가 아닙니다">종류 <b>${esc(kind)}</b> (이름 기준)</span>` : ""}</span>
+      <span class="wmeta num"><span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}${kind ? `<span class="wsec wkind" title="펀드 이름에 든 낱말로 나눈 것 — 운용사 공식 분류가 아닙니다">종류 <b>${esc(kind)}</b> (이름 기준)</span>` : ""}${watchFeeTag(s, b)}</span>
     </button>`;
   } else {
     const miss = x.doc && x.doc.quote === "notfound";
@@ -687,6 +713,7 @@ function renderWatch() {
   $("watchList").innerHTML = !list.length ? `<li class="witem wempty">관심종목이 없습니다. 위에 티커를 적고 "추가"를 눌러 주세요.</li>`
     : !view.length ? `<li class="witem wempty">${W.grpView && !W.q ? "이 묶음에 든 종목이 없습니다. 위에서 ‘전체’를 누르면 다 보입니다." : "관심종목 안에 맞는 종목이 없습니다. 찾는 말을 지우" + (W.grpView ? "고 묶음을 ‘전체’로 하" : "") + "면 전체가 다시 보입니다."}</li>`
     : view.map((x, i) => watchRow(x, lastDay, !plain || i === 0, !plain || i === view.length - 1)).join("");
+  try { watchFeeEnsure(W.viewSyms); } catch (e) { /* 총보수 칸만 빠짐 */ }
   paintWatchExport();   // 목록 내보내기 칸이 펼쳐져 있으면 글을 새 목록·메모로 맞춘다
   paintWatchImport();   // 목록 가져오기 칸이 펼쳐져 있으면 미리 보기를 새 목록으로 맞춘다(이미 있음·자리 수)
   if (typeof paintWatchLive === "function") paintWatchLive();   // "지금 가격 한 번에 받기"로 받은 값을 줄마다 다시 그린다(watchlive.js)
