@@ -41,7 +41,7 @@ function xsvWords(c, names, idxNames) {
   if (c.price) w.push("주가 " + lab("price", c.price));
   if (c.dv) w.push("거래대금 " + lab("dv", c.dv));
   if (c.vr) w.push("거래량 " + lab("vr", c.vr));
-  if (c.amv) w.push("하루 움직임 " + lab("amv", c.amv));
+  if (c.amv) { const m = L.amv.find(b => b.id === c.amv); w.push(m && m.word ? m.word + " " + m.label.replace(/^\S+거래일 /, "") : "하루 움직임 " + lab("amv", c.amv)); }   // "5거래일 움직임 ±10% 이상" (2026-12-27 07:10)
   if (c.flow) w.push(lab("flow", c.flow));
   if (c.q) w.push("“" + c.q + "”");
   if (c.sort) w.push((xsvSorts().find(s => s.id === c.sort) || {}).label || c.sort);

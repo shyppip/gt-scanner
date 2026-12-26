@@ -47,7 +47,14 @@ const MOVE_MINS = [
   { id: "m2", label: "±2% 이상", min: 2 },
   { id: "m3", label: "±3% 이상", min: 3 },
   { id: "m5", label: "±5% 이상", min: 5 },
-  { id: "m10", label: "±10% 이상", min: 10 }
+  { id: "m10", label: "±10% 이상", min: 10 },
+  // 5 · 21거래일 움직임 크기도 같은 상자에서 (2026-12-27 07:10 개발 작업). key: 시세 요약에서 볼 값(없으면 chg = 전일 대비). word: 저장 조건 · 접힌 줄에 붙는 앞 말
+  { id: "w5", label: "5거래일 ±5% 이상", min: 5, key: "r5", word: "5거래일 움직임" },
+  { id: "w10", label: "5거래일 ±10% 이상", min: 10, key: "r5", word: "5거래일 움직임" },
+  { id: "w20", label: "5거래일 ±20% 이상", min: 20, key: "r5", word: "5거래일 움직임" },
+  { id: "n10", label: "21거래일 ±10% 이상", min: 10, key: "r21", word: "21거래일 움직임" },
+  { id: "n20", label: "21거래일 ±20% 이상", min: 20, key: "r21", word: "21거래일 움직임" },
+  { id: "n30", label: "21거래일 ±30% 이상", min: 30, key: "r21", word: "21거래일 움직임" }
 ];
 const SNAP_SORTS = [   // 시세 요약이 있어야 쓸 수 있는 정렬 (객관적인 숫자 순서일 뿐 추천 순위가 아니다)
   { id: "chg-desc", label: "전일 대비 많이 오른 순", key: "chg", dir: -1 },
@@ -77,7 +84,7 @@ function snapPass(r, f) {
   if (pb.id !== "all" && (r.c < pb.min || r.c >= pb.max)) return false;
   if (dm.id !== "all" && !(isFinite(r.dv_m) && r.dv_m >= dm.min)) return false;
   if (vm.id !== "all" && !(isFinite(r.vr) && r.vr >= vm.min)) return false;
-  if (mm.id !== "all" && !(typeof r.chg === "number" && isFinite(r.chg) && Math.abs(r.chg) >= mm.min)) return false;   // 값이 없으면 뺀다(0 으로 치지 않음)
+  if (mm.id !== "all") { const mv = r[mm.key || "chg"]; if (!(typeof mv === "number" && isFinite(mv) && Math.abs(mv) >= mm.min)) return false; }   // 값이 없으면 뺀다(0 으로 치지 않음). key: 전일 대비 chg · 5거래일 r5 · 21거래일 r21
   return true;
 }
 // 시세 요약 정렬 비교 함수 (값이 없거나 따로 확인이 필요한 종목(check)은 맨 뒤). 시세 요약 정렬이 아니면 null.
@@ -330,7 +337,7 @@ function fillSnapPick() {
   const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
   [["xPrice", "주가 (" + (ok ? X.snap.as_of.slice(5).replace("-", "/") + " 종가" : "시세 요약 없음") + ")", PRICE_BANDS, "price"],
    ["xDv", "그날 거래대금", DV_MINS, "dv"], ["xVr", "거래량 변화 (직전 20거래일 평균 대비)", VR_MINS, "vr"],
-   ["xAmv", "그날 움직임 크기 (전일 대비, 오름 · 내림 모두)", MOVE_MINS, "amv"]].forEach(([id, label, list, key]) => {
+   ["xAmv", "움직임 크기 (전일 대비 · 5 · 21거래일, 오름 · 내림 모두)", MOVE_MINS, "amv"]].forEach(([id, label, list, key]) => {
     let sel = $(id);
     if (!sel) {
       const lab = document.createElement("label"); lab.htmlFor = id; lab.id = id + "Wrap";
