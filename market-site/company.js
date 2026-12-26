@@ -476,6 +476,59 @@ function coSameRows(sym, items, snap) {
   CO_SAME_K.forEach(([k]) => { const vs = ok.map(r => r.q[k]).filter(v => v != null && isFinite(v)); gap[k] = vs.length >= 2 ? Math.round((Math.max(...vs) - Math.min(...vs)) * 100) / 100 : null; });
   return { label: m.label, rows, gap, counted: ok.length };
 }
+// ── 같은 지수 ETF 견주기 · 분배금(배당락) 확인 (2026-12-27 01:31 개발 작업, 23:51 메모의 다음 후보 "ETF 분배금 지급 기준일 수집") ──
+// data/etf_dividends.json(Alpha Vantage DIVIDENDS, 운용사가 발표한 분배만)으로, 표의 전일 · 5 · 21거래일 기간 (시작 종가 날짜, 기준일] 안에 배당락일이 낀 ETF 를 찾는다.
+// 배당락일에는 분배금만큼 값이 내려가므로 그 ETF 의 등락률은 분배금만큼 낮게 나온다. "분배금 더해 본 값" = 등락률 + 주당 분배금 ÷ 기준일 종가 × 100(근사 — 재투자 · 세금 무시, 나눗수는 배당락 전날 종가가 아님).
+const CO_SDIV = { state: "idle", j: null };
+// 기준일 day 에서 n거래일 앞 날짜. T = {trading, shift}(status.js). 없으면 null
+function coSdivFrom(day, n, T) { if (!T || typeof T.trading !== "function" || typeof T.shift !== "function" || !day) return null; let d = day, guard = 0; while (n > 0 && guard++ < 400) { d = T.shift(d, -1); if (T.trading(d)) n--; } return n > 0 ? null : d; }
+// rows(coSameRows 의 rows) · asOf · j(etf_dividends.json) · T · r21From → {win:{chg,r5,r21: 시작 날짜}, per:{티커:{st:"ok"|"none"|"miss", hits:[{ex, amount, pc, keys}]}}, adj:{chg,r5,r21 분배금 더한 가장 큰 차이}, any}
+function coSdivCheck(rows, asOf, j, T, r21From) {
+  const win = { chg: coSdivFrom(asOf, 1, T), r5: coSdivFrom(asOf, 5, T), r21: r21From || coSdivFrom(asOf, 21, T) };
+  const sy = j && j.symbols ? j.symbols : {}, none = new Set(j && Array.isArray(j.checked_none) ? j.checked_none : []), per = {}, adj = {};
+  let any = false;
+  (rows || []).forEach(r => {
+    const h = sy[r.sym] && Array.isArray(sy[r.sym].history) ? sy[r.sym].history : null;
+    if (!h) { per[r.sym] = { st: none.has(r.sym) ? "none" : "miss", hits: [] }; return; }
+    const c = r.q && r.q.c > 0 ? r.q.c : null;
+    const hits = h.filter(x => x && typeof x.ex === "string" && x.amount > 0 && win.r21 && x.ex > win.r21 && x.ex <= asOf).map(x => ({ ex: x.ex, amount: x.amount, pc: c ? Math.round(x.amount / c * 10000) / 100 : null, keys: CO_SAME_K.map(([k]) => k).filter(k => win[k] && x.ex > win[k]) }));
+    if (hits.length) any = true; per[r.sym] = { st: "ok", hits };
+  });
+  CO_SAME_K.forEach(([k]) => {
+    const vs = []; let fail = false;
+    (rows || []).forEach(r => { const v = r.q ? r.q[k] : null; if (v == null || !isFinite(v)) return; const p = per[r.sym]; if (!p || p.st === "miss") { fail = true; return; } let add = 0; p.hits.forEach(x => { if (x.keys.indexOf(k) >= 0) { if (x.pc == null) fail = true; else add += x.pc; } }); vs.push(v + add); });
+    adj[k] = !fail && win[k] && vs.length >= 2 ? Math.round((Math.max(...vs) - Math.min(...vs)) * 100) / 100 : null;
+  });
+  return { win, per, adj, any };
+}
+function coSdivLoad() {
+  if (CO_SDIV.state !== "idle" || typeof fetch !== "function") return; CO_SDIV.state = "loading";
+  fetch("data/etf_dividends.json").then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    .then(j => { if (!j || !j.symbols) throw new Error("모양"); CO_SDIV.j = j; CO_SDIV.state = "ok"; })
+    .catch(() => { CO_SDIV.j = null; CO_SDIV.state = "failed"; })
+    .then(() => { if (typeof paintCompany === "function") try { paintCompany(); } catch (e) { /* 다음에 그릴 때 보임 */ } });
+}
+// 화면 글(HTML). g = coSameRows 결과
+function coSdivHtml(g) {
+  if (typeof X === "undefined" || !X.snap || X.snapState !== "ok") return "";
+  if (CO_SDIV.state === "idle") coSdivLoad();
+  if (CO_SDIV.state === "loading") return `<p class="cosoon">분배금(배당락) 기록을 읽는 중…</p>`;
+  if (CO_SDIV.state !== "ok") return `<p class="cosoon">분배금 기록 파일을 읽지 못해 기간 안 배당락일을 확인하지 못했습니다.</p>`;
+  const T = typeof isTradingDay === "function" && typeof shiftDay === "function" ? { trading: isTradingDay, shift: shiftDay } : null;
+  const ref = g.rows.map(r => r.q && r.q.r21_from).find(Boolean) || null;
+  const o = coSdivCheck(g.rows, X.snap.as_of, CO_SDIV.j, T, ref);
+  if (!o.win.r21) return `<p class="cosoon">거래일 달력을 읽지 못해 기간 안 배당락일을 확인하지 못했습니다.</p>`;
+  const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10), nm = { chg: "전일", r5: "5거래일", r21: "21거래일" };
+  const lines = g.rows.map(r => { const p = o.per[r.sym];
+    if (p.st === "miss") return `<li><b>${esc(r.sym)}</b> 분배 기록 미수집</li>`;
+    if (p.st === "none") return `<li><b>${esc(r.sym)}</b> 분배 기록 없음</li>`;
+    if (!p.hits.length) return `<li><b>${esc(r.sym)}</b> 기간 안 배당락 없음</li>`;
+    return p.hits.map(x => `<li><b>${esc(r.sym)}</b> ${md(x.ex)} 배당락 · 주당 ${x.amount.toFixed(x.amount < 1 ? 4 : 2)}달러${x.pc == null ? "" : ` <span class="num">(≈${x.pc.toFixed(2)}%)</span>`} → ${x.keys.length ? esc(x.keys.map(k => nm[k]).join(" · ")) + " 값에 들어감" : "표의 기간 밖"}</li>`).join(""); }).join("");
+  const adjLine = o.any ? `<p class="cosoon cosamegap">분배금을 더해 본 가장 큰 차이(근사): ${CO_SAME_K.map(([k, n]) => n + " <b class=\"num\">" + (o.adj[k] == null ? "–" : o.adj[k].toFixed(2) + "%p") + "</b>").join(" · ")}</p>` : "";
+  const src = CO_SDIV.j.updated_at_kst ? " 받은 때 " + esc(CO_SDIV.j.updated_at_kst) + "(한국시간)." : "";
+  return `<div class="cosdiv"><p class="cosoon cosamegap">기간 안 분배금(배당락) 확인 <small>${md(o.win.r21)} 다음 날 ~ ${md(X.snap.as_of)}</small></p><ul>${lines}</ul>${adjLine}
+    <p class="foot">${o.any ? "" : "이 기간에는 표의 ETF 에 배당락일이 끼지 않았습니다. "}배당락일에는 분배금만큼 값이 내려가 그 ETF 의 등락률이 낮게 나옵니다. "분배금을 더해 본" 값은 등락률에 주당 분배금 ÷ ${esc(X.snap.as_of)} 종가를 더한 근사값입니다(재투자 · 세금 · 정확한 배당락 전날 종가 무시). 출처 Alpha Vantage 분배 기록(운용사가 발표한 것만, 다음 분배는 추정하지 않음).${src}</p></div>`;
+}
 function coSamePc(v) { return v == null || !isFinite(v) ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%"; }
 function coSameSection(s, isEtf) {
   if (!isEtf || typeof X === "undefined" || !X.data) return "";
@@ -487,15 +540,16 @@ function coSameSection(s, isEtf) {
     + `<td class="num">${r.cap_b == null ? "–" : capText(r.cap_b)}</td>`
     + CO_SAME_K.map(([k]) => { const v = r.q ? r.q[k] : null; return `<td class="num ${tone(v)}">${snapOk ? coSamePc(v) : "–"}</td>`; }).join("") + `</tr>`).join("");
   const gapLine = snapOk && g.counted >= 2
-    ? `<p class="cosoon cosamegap">이 ${g.counted}개 사이 가장 큰 차이: ${CO_SAME_K.map(([k, n]) => n + " <b class=\"num\">" + (g.gap[k] == null ? "–" : g.gap[k].toFixed(2) + "%p") + "</b>").join(" · ")}${CO_SAME_K.some(([k]) => g.gap[k] != null && g.gap[k] > 0.1) ? "<span>같은 지수인데 0.1%p 넘게 벌어졌다면, 그 기간에 어느 ETF 의 분배금(배당) 지급 기준일이 끼었을 수 있습니다(추정 — 이 표는 분배금을 반영하지 않음). 운용 보수 · 체결 시각 차이도 원인이 될 수 있습니다.</span>" : ""}</p>` : "";
+    ? `<p class="cosoon cosamegap">이 ${g.counted}개 사이 가장 큰 차이: ${CO_SAME_K.map(([k, n]) => n + " <b class=\"num\">" + (g.gap[k] == null ? "–" : g.gap[k].toFixed(2) + "%p") + "</b>").join(" · ")}${CO_SAME_K.some(([k]) => g.gap[k] != null && g.gap[k] > 0.1) ? "<span>같은 지수인데 0.1%p 넘게 벌어졌다면, 그 기간에 어느 ETF 의 분배금(배당) 지급 기준일이 끼었을 수 있습니다(아래 \"기간 안 분배금 확인\"에서 실제 배당락일을 봅니다 — 이 표의 등락률은 분배금을 반영하지 않음). 운용 보수 · 체결 시각 차이도 원인이 될 수 있습니다.</span>" : ""}</p>` : "";
+  let divBlock = ""; try { divBlock = snapOk && g.counted >= 2 ? coSdivHtml(g) : ""; } catch (e) { divBlock = ""; }
   const state = snapOk ? "" : `<p class="cosoon">${X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 등락률 칸은 비어 있습니다." : "시세 요약을 읽는 중…"}</p>`;
   const miss = snapOk ? g.rows.filter(r => !r.q).map(r => r.sym) : [];
   return `<h2 class="dsh">같은 지수 ETF 견주기 <small>${esc(g.label)} · ${g.rows.length}개 · 펀드 이름 기준</small></h2>
     <div class="tbl cosame"><table class="cosametbl"><thead><tr><th scope="col">ETF</th><th scope="col">운용자산</th>${CO_SAME_K.map(([, n]) => `<th scope="col">${n}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
-    ${gapLine}${state}
+    ${gapLine}${divBlock}${state}
     <p class="foot">펀드 정식 이름에 같은 지수(${esc(g.label)}) 이름이 적힌 ETF 를 묶은 것입니다(펀드 이름 기준 · 실제 추종 지수와 다를 수 있음). 운용자산 큰 순이며 추천 순위가 아닙니다.${snapOk ? " 등락률은 " + esc(X.snap.as_of) + " 종가를 전날 · 5거래일 · 21거래일 전 종가와 견준 값(분할 조정, 분배금 미반영), 출처 " + esc(X.snap.source || "Alpaca") + ". 값이 소수 둘째 자리까지라 0.02%p 안팎의 차이는 반올림 차이일 수 있고, 운용 보수 · 분배금 차이는 이 표에 들어 있지 않습니다." : ""}${miss.length ? " 시세 요약에 값이 없거나 따로 확인이 필요한 ETF(" + esc(miss.join(" · ")) + ")는 등락률을 비우고 차이 계산에서 뺐습니다." : ""} 다른 ETF 를 누르면 그 ETF 의 종목 정보로 바뀝니다.</p>`;
 }
-if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSameRows });
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSameRows, coSdivFrom, coSdivCheck });
 
 function paintCompany() {
   const box = $("xCoView"); if (!box || !CO.sym) return;
@@ -649,6 +703,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
     + ".tbl.cosame table.cosametbl tbody th small{display:block;font-size:10px;color:var(--muted);font-weight:400}.tbl.cosame tr.me{background:rgba(127,178,255,.10)}.tbl.cosame td.up{color:var(--up)}.tbl.cosame td.down{color:var(--down)}"
-    + ".cosoon.cosamegap{font-size:13px;color:var(--ink)}.cosoon.cosamegap span{display:block;margin-top:4px;font-size:12px;color:var(--soft)}";
+    + ".cosoon.cosamegap{font-size:13px;color:var(--ink)}.cosoon.cosamegap span{display:block;margin-top:4px;font-size:12px;color:var(--soft)}"
+    + ".cosdiv{margin-top:6px}.cosdiv .cosamegap small{font-size:11.5px;color:var(--soft);font-weight:400;margin-left:4px}.cosdiv ul{margin:4px 0 6px;padding-left:18px;font-size:12.5px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}.cosdiv ul li b{font-weight:600}";
   document.head.appendChild(finCss);
 }
