@@ -77,7 +77,8 @@ function glShort(d) {
   if (d.fin === "ok" && F && (F.rev || F.ni)) {
     const ni = F.niYoy != null ? [["순이익 ", null], [pct(F.niYoy), F.niYoy]] : F.ni ? [["순이익 " + (F.ni.val < 0 ? "적자" : "흑자"), null]] : [["순이익 –", null]];
     out.push({ name: "실적", parts: [["1년 전보다 매출 ", null], [pct(F.revYoy), F.revYoy], [" · ", null]].concat(ni) });
-  } else if (d.fin !== "etf") out.push({ name: "실적", parts: [[d.fin === "loading" ? "불러오는 중…" : d.fin === "failed" ? "실적 자료를 못 읽음" : d.fin === "none" ? "SEC 자료 수집 전" : "이어진 4개 분기 값 없음", null]] });
+  } else if (d.fin === "etf" && d.kind && (d.kind.text || d.kind.label)) out.push({ name: "종류", parts: [[((d.kind.text || "").length <= 16 ? d.kind.text : d.kind.label || d.kind.text) + " (이름 기준)", null]] });
+  else if (d.fin !== "etf") out.push({ name: "실적", parts: [[d.fin === "loading" ? "불러오는 중…" : d.fin === "failed" ? "실적 자료를 못 읽음" : d.fin === "none" ? "SEC 자료 수집 전" : "이어진 4개 분기 값 없음", null]] });
   const wait = d.ev === "loading" || d.ev === "idle" || d.div === "loading" || d.div === "idle", list = [], miss = [];
   if (wait) out.push({ name: "다음 일정", parts: [["불러오는 중…", null]] });
   else {
@@ -105,7 +106,17 @@ function glSegs(parts) {
   if (cur.length) segs.push(cur);
   return segs;
 }
-if (typeof module !== "undefined") module.exports = { glShort, glShutOf, glSegs, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow };
+// ETF 종류 한 줄(2026-12-26 21:51 개발 작업): explore.js 의 etfCat 을 그대로 쓴다(나눔 규칙은 explore.js 한 곳). 새 셈 없음.
+// items = 시장 탐색 목록(X.data.items), b = books[sym](이름은 data/index.json), cat = etfCat 함수. 주식 · 못 나눔 · etfCat 없음이면 null(지어내지 않음).
+function glEtfKind(sym, b, items, cat) {
+  if (typeof cat !== "function") return null;
+  let x = null; try { x = Array.isArray(items) ? items.find(v => v && v.sym === sym && v.type === "etf") : null; } catch (e) { x = null; }
+  if (!x && !(b && b.type === "etf")) return null;
+  let c = null; try { c = cat(x || { type: "etf", name: (b && b.name) || "" }); } catch (e) { c = null; }
+  if (!c || c.id === "none" || !c.label) return null;
+  return { id: c.id, label: c.label, detail: c.detail || "", text: c.label + (c.detail ? " \u00b7 " + c.detail : ""), name: x ? x.name || "" : (b && b.name) || "" };
+}
+if (typeof module !== "undefined") module.exports = { glEtfKind, glShort, glShutOf, glSegs, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow };
 
 if (typeof document !== "undefined") (function () {
   const hero = document.querySelector("#view-chart .hero"); if (!hero || typeof books === "undefined") return;
@@ -140,6 +151,7 @@ if (typeof document !== "undefined") (function () {
   const etToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const isEtf = sym => { try { const t = indexInfo && indexInfo.tickers ? indexInfo.tickers.find(x => x.sym === sym) : null; if (t && t.type) return t.type === "etf"; } catch (e) {}
     try { const u = typeof X !== "undefined" && X.items ? X.items.find(x => x.sym === sym) : null; if (u) return u.type === "etf"; } catch (e) {} return null; };
+  const kindOf = (sym, b) => { try { return glEtfKind(sym, b, typeof X !== "undefined" && X.data && Array.isArray(X.data.items) ? X.data.items : null, typeof etfCat === "function" ? etfCat : null); } catch (e) { return null; } };
   // 휴대폰에서는 처음에 핵심 네 줄만 보여 실시간 차트가 가까이 온다(2026-12-26). 고른 것이 있으면 그대로 따른다
   const narrow = typeof matchMedia === "function" ? matchMedia("(max-width:819.98px)") : null; let saved = null, visit = false; try { saved = localStorage.getItem("glance-shut"); } catch (e) {}
   const isShut = () => glShutOf(visit, saved, narrow && narrow.matches);
@@ -215,6 +227,10 @@ if (typeof document !== "undefined") (function () {
 
     // ② 실적
     const etf = isEtf(sym);
+    const kind = etf === true ? kindOf(sym, b) : null;
+    if (kind) row(dl, "종류", [{ parts: [[kind.text, "b"]] },
+      kind.id === "lev" ? { cls: "gls", text: "며칠 넘게 들고 있으면 수익률이 '기초 지수 등락 × 배수'와 달라질 수 있음" } : null,
+      { cls: "gls", text: "펀드 이름(" + (kind.name || sym) + ")의 낱말로 나눔 · 운용사 공식 분류 아님" }]);
     if (etf === true) row(dl, "실적", [{ cls: "gls", text: "ETF 라 회사 실적이 없습니다 — 구성은 '기업 정보 보기' → ETF 구성." }]);
     else {
       const f = GL.fin[sym]; if (!f) getFin(sym);
@@ -270,7 +286,7 @@ if (typeof document !== "undefined") (function () {
     if (shut) try {
       const f = GL.fin[sym], ok = f && typeof f === "object", F = ok ? glFinFacts(f) : null, G1 = glRange(b.rows), n = G1 ? glRangeNow(G1, typeof window.watchNowGet === "function" ? window.watchNowGet(sym) : null, Date.now()) : null;
       const key = el("dl", "glkey");
-      glShort({ P, G: G1, n, F, fin: etf === true ? "etf" : ok ? "ok" : f || "loading", N: glNext(GL.ev, GL.div, sym, today), ev: GL.evState, div: GL.divState, today }).forEach(x => {
+      glShort({ P, G: G1, n, F, fin: etf === true ? "etf" : ok ? "ok" : f || "loading", kind: etf === true ? kindOf(sym, b) : null, N: glNext(GL.ev, GL.div, sym, today), ev: GL.evState, div: GL.divState, today }).forEach(x => {
         key.appendChild(el("dt", "", x.name)); const dd = el("dd"); glPut(dd, x.parts, tone); key.appendChild(dd); });
       box.appendChild(key);
       box.appendChild(el("p", "glfoot", "저장된 자료(실시간 아님)" + (F && F.lastEnd ? " · 실적은 SEC 공시 " + F.lastEnd.slice(2, 7).replace("-", ".") + " 끝 분기까지 4분기 합" : "") + " · 일정은 미국 날짜 · 예측 아님"));
