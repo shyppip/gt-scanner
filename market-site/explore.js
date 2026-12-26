@@ -483,6 +483,38 @@ function xGlue(el) {   // el 바로 아래 글 마디만 감싼다(안쪽 요소
   hook();   // #xfdScope 는 뒤에 읽는 xfold.js 가 만든다 — 모든 파일을 읽은 뒤 한 번 더
   document.addEventListener("DOMContentLoaded", hook); window.addEventListener("load", hook);
 })();
+// ── 같은 지수 ETF 표시 (2026-12-26 23:31 개발 작업) ──
+// 펀드 정식 이름의 낱말로 같은 지수(또는 금 · 비트코인 현물)를 따르는 ETF 를 묶는다 — 규칙은 etfkind.js 의 ekIdxKey(EKD_RULES) 그대로.
+// "ETF 종류별" 보기의 "같은 지수 ETF 한 번만 세기"와 같은 묶음이 되도록 같은 종류(etfCat id) 안에서만 묶는다. 2개 이상일 때만.
+// 결과: { sym: {key, label, peers: [sym…](운용자산 큰 순, 자기 자신 빼고), n} }. ekIdxKey 가 없으면 빈 묶음(지어내지 않음).
+const X_SAME = { src: null, map: null };
+function xSameIdx(items, keyFn) {
+  const kf = keyFn || (typeof ekIdxKey === "function" ? ekIdxKey : null);
+  if (!kf || !Array.isArray(items)) return {};
+  if (!keyFn && X_SAME.src === items && X_SAME.map) return X_SAME.map;
+  const by = {}, map = {};
+  items.forEach(x => {
+    if (!isEtf(x)) return;
+    const k = kf(x); if (!k) return;
+    const c = etfCat(x), id = (c ? c.id : "none") + "|" + k.key;
+    (by[id] = by[id] || { key: k.key, label: k.label, xs: [] }).xs.push(x);
+  });
+  Object.keys(by).forEach(id => {
+    const g = by[id]; if (g.xs.length < 2) return;
+    g.xs.sort((a, b) => (b.cap_b == null ? -1 : b.cap_b) - (a.cap_b == null ? -1 : a.cap_b) || (a.sym < b.sym ? -1 : 1));
+    g.xs.forEach(x => { map[x.sym] = { key: g.key, label: g.label, peers: g.xs.filter(y => y !== x).map(y => y.sym), n: g.xs.length }; });
+  });
+  if (!keyFn) { X_SAME.src = items; X_SAME.map = map; }
+  return map;
+}
+function xSameText(m) {   // 내보내기 · 시험용 글(화면은 xSameHtml)
+  return m && m.peers && m.peers.length ? "같은 지수(" + m.label + ") ETF: " + m.peers.join(" · ") + " — 펀드 이름 기준 · 실제 추종 지수와 다를 수 있음" : "";
+}
+function xSameHtml(m) {
+  if (!m || !m.peers || !m.peers.length) return "";
+  return `<small class="xcls xsame">같은 지수(${esc(m.label)}) ETF: ${m.peers.map(p => `<button type="button" class="xsameb" data-xco="${esc(p)}" title="${esc(p)} 종목 정보">${esc(p)}</button>`).join(" · ")} <span class="xsamen">펀드 이름 기준 · 실제 추종 지수와 다를 수 있음</span></small>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { xSameIdx, xSameText });
 function exploreRow(x, inWatch) {
   const has = !!books[x.sym], listed = inWatch.has(x.sym), s = esc(x.sym);
   const kind = x.type === "etf" ? "<em>ETF</em>" : "";
@@ -497,7 +529,7 @@ function exploreRow(x, inWatch) {
       + (r.r5 != null ? " · 5거래일 " + snapPct(r.r5) : "") + (r.r21 != null ? " · 21거래일 " + snapPct(r.r21) : "") + " · 거래대금 " + snapDv(r.dv_m)
       + (r.vr != null ? " · 거래량 평균의 " + r.vr.toFixed(2) + "배" : "") + (r.check ? " · 큰 변동이라 확인 중" : "")
     : X.snapState === "ok" ? "시세 요약 없음" : "";
-  return `<li class="xitem"><div class="xhead"><span class="wname"><b>${s}</b>${kind}<small>${esc(x.name || "")}</small><small class="xcls">${cls}</small>${idx ? `<small class="xcls">${esc(idx)}</small>` : ""}${quote ? `<small class="xcls num" style="white-space:normal;overflow:visible">${xQuoteHtml(quote)}</small>` : ""}</span>
+  return `<li class="xitem"><div class="xhead"><span class="wname"><b>${s}</b>${kind}<small>${esc(x.name || "")}</small><small class="xcls">${cls}</small>${idx ? `<small class="xcls">${esc(idx)}</small>` : ""}${etf && X.data ? xSameHtml(xSameIdx(X.data.items)[x.sym]) : ""}${quote ? `<small class="xcls num" style="white-space:normal;overflow:visible">${xQuoteHtml(quote)}</small>` : ""}</span>
     <span class="xcap num"><b>${capText(x.cap_b)}</b><small>${etf ? "운용자산" : "시가총액"}${day}</small></span></div>
     <div class="xacts"><button type="button" class="wbtn" data-xco="${s}">${etf ? "종목 정보" : "기업 정보"}</button>${open}${act}</div></li>`;
 }
@@ -568,6 +600,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
       + ".xtbar{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--ma20);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}.xtbar[hidden]{display:none}"
       + ".xtline{margin:0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}.xttag{display:inline-block;margin-right:6px;font-size:11px;font-weight:600;color:var(--bg);background:var(--ma20);border-radius:999px;padding:1px 8px}"
       + ".xtbar .xtacts{padding:0;justify-content:flex-start}"
+      + ".xitem small.xsame{white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;overflow-wrap:anywhere;line-height:1.7}.xsameb{font:inherit;font-weight:600;color:var(--ma20);background:none;border:1px solid var(--line);border-radius:8px;padding:1px 7px;margin:0 1px;cursor:pointer}.xsamen{display:block;color:var(--muted);font-size:11px;line-height:1.4}"
       + "#xFlowBox{display:flex;flex-direction:column;gap:6px}#xFlowBox[hidden]{display:none}#xFlowBox p{margin:0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}#xFlowBox p[hidden]{display:none}";
     document.head.appendChild(st); }
   onShow.explore = () => { if (!X.data) loadUniverse(); else paintExplore(); };
