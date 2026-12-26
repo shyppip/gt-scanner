@@ -3,6 +3,7 @@
 // 내용·계산은 지우거나 바꾸지 않는다(CSS 로 감추기만 함). 이 파일을 빼면 예전처럼 모두 펼친 화면으로 돌아간다. 커넥터는 부르지 않는다.
 // 처음 모습: 폭 820px 미만(휴대폰)은 접힘, 그보다 넓으면 펼침. 사용자가 누른 칸은 이 기기에 기억("ui-card-fold").
 // 바로가기 줄·"비교 탭에서 관심종목 전체와 보기"로 찾아간 칸은 저절로 펼친다(기억하지는 않음 — 다시 열면 원래대로).
+// 2026-12-26 18:31: 접었을 때 남는 요약 한 줄에서 값(−66.6% · 2.0배 · $119.22)이 앞 낱말과 떨어져 홀로 다음 줄로 가지 않게 "낱말 값"을 한 덩어리(span.cfnb, 줄바꿈 없음)로 묶는다(cfGlueSplit·glue). 글자(textContent)는 그대로다.
 // 2026-12-23: 맨 끝에 "storage" 듣기 한 줄 — 백업 되살리기(mybackup.js ui.fold)가 접힘을 바꾸면 바로 반영한다.
 // 새 칸을 더하면 CF_CHART·CF_CMP 에 넣는다. cmpjump.js 다음(맨 끝)에 불러온다. cfParse·cfOpen·cfCount 는 node 로 테스트할 수 있다.
 // CF_CHART = [바로가기 이름(ui.js JUMPS), 칸 id]
@@ -21,7 +22,17 @@ function cfParse(text) {
 function cfOpen(id, visit, saved, width) { return visit[id] ? true : saved[id] === 1 ? true : saved[id] === 0 ? false : width >= CF_WIDE; }
 // 지금 보이는 칸 [{open}] → 안내 글자
 function cfCount(list) { const n = list.length, o = list.filter(x => x.open).length; return "기록 칸 " + n + "개 · " + (o === n ? "모두 펼침" : o ? o + "개 펼침" : "모두 접힘"); }
-if (typeof module !== "undefined") module.exports = { CF_CHART, CF_CMP, cfParse, cfOpen, cfCount };
+// 글 한 토막 → [앞 글, 묶을 "낱말 값", 앞 글, 묶을 …] 조각. 홀수 번째(1,3,…)가 묶을 조각. 낱말은 10자 이하이고 · — – 를 품지 않으며("~ $174.64" 는 묶음), 값은 + − $ 숫자로 시작하는 16자 이하 덩어리
+const CF_GLUE = /(^|\s)([^\s·—–]{1,10}) ([+−\-]?\$?\d[^\s]{0,15})(?=\s|$)/g;
+function cfGlueSplit(text) {
+  const out = []; let last = 0, m; CF_GLUE.lastIndex = 0;
+  while ((m = CF_GLUE.exec(text))) { const at = m.index + m[1].length; out.push(text.slice(last, at), m[2] + " " + m[3]); last = at + m[2].length + 1 + m[3].length; CF_GLUE.lastIndex = last; }
+  if (!out.length) return [text];
+  out.push(text.slice(last)); return out;
+}
+// 글 조각 끝이 "낱말 " 이고 바로 뒤 칸(색 글자 등)이 값으로 시작하면 그 낱말 길이, 아니면 0
+function cfGlueTail(text, next) { const m = /(^|\s)([^\s·—–]{1,10}) $/.exec(text || ""); return m && /^[+−\-]?\$?\d/.test(next || "") && next.length <= 16 ? m[2].length : 0; }
+if (typeof module !== "undefined") module.exports = { CF_CHART, CF_CMP, cfParse, cfOpen, cfCount, cfGlueSplit, cfGlueTail };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "ui-card-fold", visit = {}; let saved = {};
@@ -38,7 +49,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     + ".cfhead::after{content:\"접기\";flex:0 0 auto;font-size:12px;font-weight:400;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 11px}.cfshut>.cfhead::after{content:\"펼치기\"}"
     + ".cfhead:focus-visible{outline:2px solid var(--ma20);outline-offset:2px;border-radius:6px}.cdd.cfshut{gap:2px;padding:8px 14px 10px}.cdd>.cfhead{margin:-4px 0}"
     + "section.cfshut:not(.cdd){background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 14px 10px;gap:2px!important}section.cfshut:not(.cdd)>.cfhead{margin:0!important}"
-    + ".cfbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;color:var(--soft)}.cfbar span{flex:1 1 130px}.cfbar .wbtn{min-height:40px;padding:6px 13px}.cfbar .wbtn:disabled{opacity:.45}#cmpRelBox.cfshut>.cfbar{border-bottom:1px solid var(--line);padding-bottom:8px}.cfonly{display:none;margin:0;font-size:12px;color:var(--muted)}.cfshut>.cfonly{display:block}";
+    + ".cfbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;color:var(--soft)}.cfbar span{flex:1 1 130px}.cfbar .wbtn{min-height:40px;padding:6px 13px}.cfbar .wbtn:disabled{opacity:.45}#cmpRelBox.cfshut>.cfbar{border-bottom:1px solid var(--line);padding-bottom:8px}.cfonly{display:none;margin:0;font-size:12px;color:var(--muted)}.cfshut>.cfonly{display:block}.cfnb{white-space:nowrap}";
   document.head.appendChild(st);
 
   // 요약 문단이 없는 첫 비교 칸(#cmpRelBox)에는 무엇이 들었는지 한 줄을 접었을 때만 보인다
@@ -52,6 +63,26 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (id in sumOf) return sumOf[id] ? $id(sumOf[id]) : relNote(box);
     const P = [...box.children].filter(x => x.tagName === "P"); return P.find(x => /(^| )\w+big( |$)/.test(x.className)) || P[0] || null;
   }
+  // 요약 한 줄 안의 "낱말 값"을 span.cfnb 로 묶는다. 글자는 그대로라 다른 파일의 "글이 같으면 다시 쓰지 않음" 비교도 그대로다. 같은 글이면 다시 하지 않는다
+  const glued = new WeakMap();
+  function glue(p) {
+    if (!p || p.tagName !== "P") return;
+    const was = glued.get(p);   // 같은 글을 다시 써서 묶음만 사라진 때(글은 같고 .cfnb 가 없음)는 다시 묶는다
+    if (was && was.t === p.textContent && (!was.had || p.querySelector(".cfnb"))) return;
+    const tw = document.createTreeWalker(p, NodeFilter.SHOW_TEXT), L = []; let n;
+    while ((n = tw.nextNode())) if (!(n.parentElement && n.parentElement.closest(".cfnb"))) L.push(n);
+    L.forEach(t => {
+      const parts = cfGlueSplit(t.textContent);
+      if (parts.length > 1) {
+        const f = document.createDocumentFragment();
+        parts.forEach((x, i) => { if (!x) return; if (i % 2) { const s = document.createElement("span"); s.className = "cfnb"; s.textContent = x; f.appendChild(s); } else f.appendChild(document.createTextNode(x)); });
+        const tail = f.lastChild; t.replaceWith(f); t = tail && tail.nodeType === 3 ? tail : null;
+      }
+      const nx = t && t.nextSibling, k = t && nx && nx.nodeType === 1 && !nx.classList.contains("cfnb") ? cfGlueTail(t.textContent, nx.textContent) : 0;
+      if (k) { const w = t.splitText(t.textContent.length - k - 1), s = document.createElement("span"); s.className = "cfnb"; w.before(s); s.appendChild(w); s.appendChild(nx); }
+    });
+    glued.set(p, { t: p.textContent, had: !!p.querySelector(".cfnb") });
+  }
   function headOf(box) { return [...box.children].find(x => x.tagName === "B" || x.tagName === "H2") || null; }
   function dress(id) {
     const box = $id(id); if (!box || !box.firstElementChild) return;
@@ -61,6 +92,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     [...box.children].forEach(x => { const want = x === k || x.classList.contains("cfbar"); if (x.classList.contains("cfkeep") !== want) x.classList.toggle("cfkeep", want); });
     if (h.getAttribute("aria-expanded") !== String(o)) h.setAttribute("aria-expanded", String(o));
     if (box.classList.contains("cfshut") === o) box.classList.toggle("cfshut", !o);
+    if (k) try { glue(k); } catch (e) { /* 묶지 못해도 글은 그대로 */ }
   }
   // 모두 펼치기·접기 줄: 차트 탭은 첫 기록 칸 앞, 비교 탭은 첫 칸(#cmpRelBox) 안 맨 위 — compare.js 가 칸 순서를 바로 앞 형제로 맞추므로 사이에 끼우면 순서가 뒤바뀐다
   function bar(tab) {
