@@ -457,6 +457,46 @@ function coSplitLine(sym, rows) {
   const si = splitInfoOf(meta, rows);
   return `<p class="splitnote ${si.kind}">${si.kind === "split" ? "<b>분할 반영됨</b>" : ""}${esc(si.text)}</p>`;
 }
+// ── 같은 지수 ETF 견주기 (2026-12-26 23:51 개발 작업, 23:31 메모의 다음 후보 "같은 지수 ETF") ──
+// ETF 종목 정보에서, 펀드 이름에 같은 지수(또는 금 · 비트코인 현물) 이름이 적힌 다른 ETF 를 운용자산 · 전일 대비 · 5 · 21거래일 등락률로 나란히 보인다.
+// 묶음은 explore.js 의 xSameIdx(= etfkind.js ekIdxKey + 같은 종류)를 그대로 쓴다 — 새 규칙 없음. 값은 시세 요약(market_snapshot.json)을 옮겨 적을 뿐이다.
+const CO_SAME_K = [["chg", "전일"], ["r5", "5거래일"], ["r21", "21거래일"]];
+// sym · items(시장 탐색 목록) · snap(시세 요약 items 또는 null) → null(묶음 없음) 또는 {label, rows:[{sym, name, cap_b, q, me}], gap:{chg, r5, r21}, counted}
+function coSameRows(sym, items, snap) {
+  if (typeof xSameIdx !== "function" || !Array.isArray(items)) return null;
+  let m = null; try { m = xSameIdx(items)[sym]; } catch (e) { m = null; }
+  if (!m || !m.peers || !m.peers.length) return null;
+  const want = new Set([sym].concat(m.peers));
+  const rows = items.filter(x => want.has(x.sym)).map(x => {
+    const q = snap && snap[x.sym] && !snap[x.sym].check ? snap[x.sym] : null;
+    return { sym: x.sym, name: x.name || "", cap_b: x.cap_b == null ? null : x.cap_b, q, me: x.sym === sym };
+  });
+  rows.sort((a, b) => (b.cap_b == null ? -1 : b.cap_b) - (a.cap_b == null ? -1 : a.cap_b) || (a.sym < b.sym ? -1 : 1));
+  const ok = rows.filter(r => r.q), gap = {};
+  CO_SAME_K.forEach(([k]) => { const vs = ok.map(r => r.q[k]).filter(v => v != null && isFinite(v)); gap[k] = vs.length >= 2 ? Math.round((Math.max(...vs) - Math.min(...vs)) * 100) / 100 : null; });
+  return { label: m.label, rows, gap, counted: ok.length };
+}
+function coSamePc(v) { return v == null || !isFinite(v) ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%"; }
+function coSameSection(s, isEtf) {
+  if (!isEtf || typeof X === "undefined" || !X.data) return "";
+  const snapOk = X.snapState === "ok" && X.snap && X.snap.items;
+  if (X.snapState === "idle" && typeof loadSnapshot === "function") { try { loadSnapshot(); } catch (e) {} }   // 다 읽히면 paintExplore → paintCompany 로 다시 그려진다
+  const g = coSameRows(s, X.data.items, snapOk ? X.snap.items : null); if (!g) return "";
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const body = g.rows.map(r => `<tr${r.me ? ' class="me"' : ""}><th scope="row">${r.me ? `<b>${esc(r.sym)}</b><small>지금 보는 ETF</small>` : `<button type="button" data-co-open="${esc(r.sym)}" title="${esc(r.name)}">${esc(r.sym)}</button>`}</th>`
+    + `<td class="num">${r.cap_b == null ? "–" : capText(r.cap_b)}</td>`
+    + CO_SAME_K.map(([k]) => { const v = r.q ? r.q[k] : null; return `<td class="num ${tone(v)}">${snapOk ? coSamePc(v) : "–"}</td>`; }).join("") + `</tr>`).join("");
+  const gapLine = snapOk && g.counted >= 2
+    ? `<p class="cosoon cosamegap">이 ${g.counted}개 사이 가장 큰 차이: ${CO_SAME_K.map(([k, n]) => n + " <b class=\"num\">" + (g.gap[k] == null ? "–" : g.gap[k].toFixed(2) + "%p") + "</b>").join(" · ")}${CO_SAME_K.some(([k]) => g.gap[k] != null && g.gap[k] > 0.1) ? "<span>같은 지수인데 0.1%p 넘게 벌어졌다면, 그 기간에 어느 ETF 의 분배금(배당) 지급 기준일이 끼었을 수 있습니다(추정 — 이 표는 분배금을 반영하지 않음). 운용 보수 · 체결 시각 차이도 원인이 될 수 있습니다.</span>" : ""}</p>` : "";
+  const state = snapOk ? "" : `<p class="cosoon">${X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 등락률 칸은 비어 있습니다." : "시세 요약을 읽는 중…"}</p>`;
+  const miss = snapOk ? g.rows.filter(r => !r.q).map(r => r.sym) : [];
+  return `<h2 class="dsh">같은 지수 ETF 견주기 <small>${esc(g.label)} · ${g.rows.length}개 · 펀드 이름 기준</small></h2>
+    <div class="tbl cosame"><table class="cosametbl"><thead><tr><th scope="col">ETF</th><th scope="col">운용자산</th>${CO_SAME_K.map(([, n]) => `<th scope="col">${n}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
+    ${gapLine}${state}
+    <p class="foot">펀드 정식 이름에 같은 지수(${esc(g.label)}) 이름이 적힌 ETF 를 묶은 것입니다(펀드 이름 기준 · 실제 추종 지수와 다를 수 있음). 운용자산 큰 순이며 추천 순위가 아닙니다.${snapOk ? " 등락률은 " + esc(X.snap.as_of) + " 종가를 전날 · 5거래일 · 21거래일 전 종가와 견준 값(분할 조정, 분배금 미반영), 출처 " + esc(X.snap.source || "Alpaca") + ". 값이 소수 둘째 자리까지라 0.02%p 안팎의 차이는 반올림 차이일 수 있고, 운용 보수 · 분배금 차이는 이 표에 들어 있지 않습니다." : ""}${miss.length ? " 시세 요약에 값이 없거나 따로 확인이 필요한 ETF(" + esc(miss.join(" · ")) + ")는 등락률을 비우고 차이 계산에서 뺐습니다." : ""} 다른 ETF 를 누르면 그 ETF 의 종목 정보로 바뀝니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSameRows });
+
 function paintCompany() {
   const box = $("xCoView"); if (!box || !CO.sym) return;
   const s = CO.sym, u = X.data, ow = typeof clsOwnOf === "function" ? clsOwnOf(u, s) : null, x = u ? u.items.find(v => v.sym === s) : null, b = books[s];
@@ -560,6 +600,7 @@ function paintCompany() {
     <h2 class="dsh">기본 정보</h2>
     <dl class="rfacts cofacts">${facts}</dl>
     <p class="foot">${basicFoot}</p>
+    ${(() => { try { return coSameSection(s, isEtf); } catch (e) { return ""; } })()}
     ${intro}
     <h2 class="dsh">저장된 시세</h2>
     ${price}
@@ -603,6 +644,11 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     // 2026-12-20 00:30 ETF ↔ 종목 겹침: 보유 항목 옆 티커 단추·관심종목 표시, 맨 위 한 줄, "이 종목을 담은 ETF" 줄(순위 칸이 하나 더라 3칸)
     + ".etflist .etfn button.etftk,.etflist .etfn button.etfme{font:inherit;font-size:11.5px;line-height:1;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--soft);cursor:pointer}"
     + ".etflist .etfn button.etfme{border-color:var(--accent,#7fb2ff);color:var(--ink);background:rgba(127,178,255,.14)}.cosoon.etfwl{font-size:13px;color:var(--ink);padding:11px 14px}.cosoon.etfwl b{font-weight:600}"
-    + ".copeers.etfheld button{grid-template-columns:minmax(0,1fr) auto auto;min-height:44px}.copeers.etfheld .etfrk{font-size:12px;color:var(--soft);white-space:nowrap}";
+    + ".copeers.etfheld button{grid-template-columns:minmax(0,1fr) auto auto;min-height:44px}.copeers.etfheld .etfrk{font-size:12px;color:var(--soft);white-space:nowrap}"
+    // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
+    + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
+    + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
+    + ".tbl.cosame table.cosametbl tbody th small{display:block;font-size:10px;color:var(--muted);font-weight:400}.tbl.cosame tr.me{background:rgba(127,178,255,.10)}.tbl.cosame td.up{color:var(--up)}.tbl.cosame td.down{color:var(--down)}"
+    + ".cosoon.cosamegap{font-size:13px;color:var(--ink)}.cosoon.cosamegap span{display:block;margin-top:4px;font-size:12px;color:var(--soft)}";
   document.head.appendChild(finCss);
 }
