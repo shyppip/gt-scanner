@@ -255,14 +255,14 @@ async function loadThemes() {
 function ensureThemeBox() {
   const pane = $("xSecView"); if (!pane || $("tBox")) return;
   const seg = document.createElement("div"); seg.className = "seg"; seg.id = "sView"; seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "묶는 기준");
-  [["sector", "섹터별"], ["theme", "테마별"]].forEach(([v, t]) => { const b = document.createElement("button"); b.type = "button"; b.dataset.sview = v; b.textContent = t; seg.appendChild(b); });
+  [["sector", "섹터별"], ["theme", "테마별"]].concat(typeof ekPaint === "function" ? [["etf", "ETF 종류별"]] : []).forEach(([v, t]) => { const b = document.createElement("button"); b.type = "button"; b.dataset.sview = v; b.textContent = t; seg.appendChild(b); });
   pane.insertBefore(seg, pane.firstChild);
   const box = document.createElement("div"); box.className = "xpane"; box.id = "tBox"; box.hidden = true;
   box.innerHTML = `<p class="lead" id="tSum"></p>
     <div class="xsort" id="tSortRow"><span>테마는 비슷한 산업을 묶은 것입니다.</span><label for="tSort">정렬 <select id="tSort"></select></label></div>
     <ul class="wlist" id="tList"></ul><p class="foot" id="tFoot"></p>`;
   pane.appendChild(box);
-  seg.addEventListener("click", e => { const b = e.target.closest("button[data-sview]"); if (!b) return; THEME.view = b.dataset.sview === "theme" ? "theme" : "sector"; paintSectors(); });
+  seg.addEventListener("click", e => { const b = e.target.closest("button[data-sview]"); if (!b) return; THEME.view = b.dataset.sview === "theme" ? "theme" : b.dataset.sview === "etf" ? "etf" : "sector"; paintSectors(); });
   $("tSort").addEventListener("change", e => { THEME.sort = e.target.value; paintThemes(); });
   $("tList").addEventListener("click", e => {
     const open = e.target.closest("button[data-topen]");
@@ -316,11 +316,12 @@ function themeLeftCard(lo, total) {
 }
 function paintThemes() {
   ensureThemeBox();
-  const theme = THEME.view === "theme", pane = $("xSecView"); if (!pane) return;
+  const theme = THEME.view === "theme", etf = THEME.view === "etf", pane = $("xSecView"); if (!pane) return;   // etf = "ETF 종류별"(etfkind.js)
   pane.querySelectorAll("#sView button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sview === THEME.view)));
-  ["sSum", "sList", "sFoot"].forEach(k => { $(k).hidden = theme; });
-  const srow = $("sSort").closest(".xsort"); if (srow) srow.hidden = theme;
+  ["sSum", "sList", "sFoot"].forEach(k => { $(k).hidden = theme || etf; });
+  const srow = $("sSort").closest(".xsort"); if (srow) srow.hidden = theme || etf;
   $("tBox").hidden = !theme;
+  if (typeof ekPaint === "function") ekPaint(etf);
   if (!theme || !X.data) return;
   if (THEME.state === "idle") loadThemes();
   const sum = $("tSum"), box = $("tList"), foot = $("tFoot"), row = $("tSortRow");
