@@ -2,6 +2,7 @@
 // 보고 있는 종목 하나의 값(종가 · 지금 가격 · 기간 등락 · QQQ 와 견주기 · 1년 범위 · 이동평균선 · RSI · MACD · 볼린저 밴드 · ATR · 거래량 · 실적 · 다음 일정 · 옵션 시장 · 뉴스 분위기 · 내 브리핑)을 글 하나로 모아 복사한다. 메모나 Claude 대화에 붙여 넣을 때 쓴다.
 // 새 셈법은 없다. 이미 있는 함수를 부른다 — glance.js glRange · glNext · glDays · glWeekday, flipview.js flpState, indicators.js atrOf · volAvgOf, volroll.js vrlSeries, cmpexport.js cxpPct · cxpFill · cxpSource, 안내 문구 XEX_FOOT(xexport.js).
 // 확정된 일봉만 쓴다(live 행 제외). 지금 가격은 watchnow.js 가 이미 받아 둔 값을 trailview.js trlLiveOf 의 규칙(6시간 안 · 마지막 종가 뒤 · 분할 의심 없음)으로 거른 것만 한 줄 넣고, 지표는 지금 가격으로 다시 셈하지 않는다.
+// ETF 는 이름 줄 아래에 종류 한 줄(glance.js glEtfKind, 2026-12-26 22:11) — "운용사 공식 분류 아님" 글과 함께.
 // 평균 단가 · 주식 수 · 손익 · 메모 같은 내 보유 값은 넣지 않는다(다른 곳에 붙여 넣는 글이라서). 점수 · 추천 · 예측도 만들지 않는다(고정 규칙 1-6).
 // 옵션 시장 · 뉴스 분위기(2026-12-25 20시대 개발 작업)는 odds.js 의 window.odds.give 가 넘기는, 그 화면이 이미 받아 둔 값이다. 고정 규칙 6-6 에 걸리면(정규장 밖이라 호가가 오래됨 · 가까운 계약 없음) 확률 대신 "판단 불가(이유)"를 적는다.
 // "질문도 붙이기"는 글 맨 앞에 Claude 에게 물을 말을 더할 뿐, 이 화면이 Claude 를 부르지는 않는다. 커넥터 호출 0, 저장하는 값 0.
@@ -58,12 +59,20 @@ function sycMood(m, etf) {
   L.push("출처: Bigdata.com 감성 보고서 · " + m.F.fr + "(한국시간)");
   return L;
 }
-// o = {sym, name, etf, rows, q(QQQ 일봉 | null), today(미국 동부 날짜), live(trlLiveOf 결과 | null), kst(ms → 글자), odds(odds.js give 결과 | null), fin{state "ok|none|failed|loading|etf", F glFinFacts}, next(glNext 결과 | null), brief(report.js 의 한 종목 | null), briefDay, base(이어 붙인 종목의 저장본 마지막 날 | null), source, ask}
+// ETF 종류 줄(2026-12-26 22:11 개발 작업): glance.js glEtfKind 결과 k 를 그대로 글로 옮긴다(나눔 규칙은 explore.js etfCat 한 곳). k 가 없으면 [] — 지어내지 않음
+function sycKind(k) {
+  if (!k || !k.text) return [];
+  const L = ["ETF 종류: " + k.text + " (펀드 이름" + (k.name ? "(" + k.name + ")" : "") + "의 낱말로 나눔 · 운용사 공식 분류 아님)"];
+  if (k.id === "lev") L.push("레버리지 · 인버스 ETF 는 며칠 넘게 들고 있으면 수익률이 '기초 지수 등락 × 배수'와 달라질 수 있음");
+  return L;
+}
+// o = {sym, name, etf, kind(glEtfKind 결과 | null), rows, q(QQQ 일봉 | null), today(미국 동부 날짜), live(trlLiveOf 결과 | null), kst(ms → 글자), odds(odds.js give 결과 | null), fin{state "ok|none|failed|loading|etf", F glFinFacts}, next(glNext 결과 | null), brief(report.js 의 한 종목 | null), briefDay, base(이어 붙인 종목의 저장본 마지막 날 | null), source, ask}
 function sycText(o) {
   const R = sycRows(o.rows); if (R.length < 2) return "";
   const n = R.length, z = R[n - 1], C = R.map(r => r.c), S = flpState(C), P = (v, k = 1) => cxpPct(v, k), L = [], head = t => L.push("", "[" + t + "]"), gap = p => P((z.c / p - 1) * 100);
   if (o.ask) L.push(SYC_ASK, "");
   L.push(o.sym + (o.name ? " " + o.name : "") + (o.etf ? " (ETF)" : "") + " — 종목 요약", "마지막 확정 종가 " + sycUsd(z.c) + " (" + z.d + ") · 하루 " + P((z.c / C[n - 2] - 1) * 100, 2) + " · 실시간 아님");
+  if (o.etf) L.push(...sycKind(o.kind));
   const late = glDays(z.d, o.today); if (late > 4) L.push("주의: 저장된 종가가 오늘(미국 " + o.today + ")보다 " + late + "일 앞선 것. 아래 등락 · 지표는 모두 " + z.d + "까지의 값");
   if (o.live && o.live.why) L.push("지금 가격은 뺌 — " + o.live.why);
   else if (o.live) L.push("지금 가격 " + sycUsd(o.live.px) + " (" + o.kst(o.live.at) + " 한국시간, " + (o.live.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ") · 위 종가보다 " + P((o.live.px / z.c - 1) * 100, 2) + " · 아래 지표에는 넣지 않음");
@@ -108,7 +117,7 @@ function sycText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
@@ -127,8 +136,9 @@ if (typeof document !== "undefined") (() => {
     const b = books[now.sym]; if (!b) return;
     const R = sycRows(b.rows), end = R[R.length - 1], metas = (typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers) || [];
     let live = null; try { live = window.trlLiveOf(now.sym, end, end.c, 10); } catch (e) { live = null; }
+    let kind = null; try { kind = now.etf && typeof window.glEtfKind === "function" ? window.glEtfKind(now.sym, b, typeof X !== "undefined" && X.data && Array.isArray(X.data.items) ? X.data.items : null, typeof etfCat === "function" ? etfCat : null) : null; } catch (e) { kind = null; }
     let od = null; try { od = window.odds && window.odds.give ? window.odds.give(now.sym) : null; } catch (e) { od = null; }
-    const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, rows: R, q: books.QQQ ? books.QQQ.rows : null, today: now.today, live, kst, fin: now.fin, next: now.next, brief: now.brief, briefDay: now.briefDay,
+    const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, kind, rows: R, q: books.QQQ ? books.QQQ.rows : null, today: now.today, live, kst, fin: now.fin, next: now.next, brief: now.brief, briefDay: now.briefDay,
       base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(now.sym) : null, source: cxpSource(metas, [now.sym]), ask });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
     note.textContent = (ask ? "맨 앞에 Claude 에게 물을 말이 붙습니다. 대화에 붙여 넣으면 됩니다. " : "") + "내 평균 단가 · 주식 수 · 손익 · 메모는 들어가지 않습니다" + (now.brief ? "(내 브리핑 내용은 들어감)" : "") + ". 기준일과 출처가 글에 함께 들어갑니다.";
