@@ -566,6 +566,24 @@ function cxpKindNote(rows) {
   const lev = (rows || []).some(r => r.kind && r.kind.id === "lev");
   return "[ ] 안은 ETF 종류 — 펀드 이름의 낱말로 나눔 · 운용사 공식 분류 아님." + (lev ? " 레버리지 · 인버스 ETF 는 며칠 넘게 들고 있으면 수익률이 '기초 지수 등락 × 배수'와 달라질 수 있음." : "");
 }
+// ── ETF 종류를 다른 표에도 (2026-12-27 00:10 회차에 더함) — "ret" · "day" 말고 나머지 표(낙폭 · 월별 · 시장·섹터 · MACD · RSI 등)의 내보내기 ──
+// fill 이 모든 표의 줄에 r.etk = compare.js cmpEtfKind 결과({id, short, full} | null)를 붙인다(r.kind 는 "ret" · "day" 의 예전 이름 그대로 둠).
+// CSV: 첫 칸이 ticker 인 표면, 나눈 ETF 가 하나라도 있을 때만 맨 끝에 etf_kind_by_fund_name 칸(앞 칸 순서 그대로, 한 종목이 여러 줄이면 줄마다 같은 값). 주식 · 못 나눔은 빈칸.
+// 글: 끝에 "ETF 종류(펀드 이름의 낱말로 나눔 · 운용사 공식 분류 아님): QQQ 미국 주식 · 나스닥 100 / …" 한 줄(+ 레버리지 주의 한 줄). 새 계산 없음.
+const cxpEtkFull = r => (r && r.etk && r.etk.full ? String(r.etk.full) : "");
+function cxpEtkMap(rows) { const m = {}; (rows || []).forEach(r => { const f = cxpEtkFull(r); if (f && r.sym) m[r.sym] = f; }); return m; }
+function cxpEtkCsv(arr, rows) {
+  const m = cxpEtkMap(rows);
+  if (!Array.isArray(arr) || !arr.length || !Array.isArray(arr[0]) || arr[0][0] !== "ticker" || arr[0].includes("etf_kind_by_fund_name") || !Object.keys(m).length) return arr;
+  return arr.map((a, i) => i === 0 ? a.concat(["etf_kind_by_fund_name"]) : a.concat([Array.isArray(a) && m[a[0]] ? m[a[0]] : null]));
+}
+const cxpCsvJoin = (arr, rows) => cxpEtkCsv(arr, rows).map(a => a.map(watchCsvCell).join(",")).join("\n");
+function cxpEtkNote(rows) {
+  const seen = new Set(), parts = []; let lev = false;
+  (rows || []).forEach(r => { const f = cxpEtkFull(r); if (!f || seen.has(r.sym)) return; seen.add(r.sym); parts.push(r.sym + " " + f); if (r.etk.id === "lev") lev = true; });
+  if (!parts.length) return "";
+  return "ETF 종류(펀드 이름의 낱말로 나눔 · 운용사 공식 분류 아님): " + parts.join(" / ") + "." + (lev ? " 레버리지 · 인버스 ETF 는 며칠 넘게 들고 있으면 수익률이 '기초 지수 등락 × 배수'와 달라질 수 있음." : "");
+}
 // kind "ret": rows[{sym, name, etf, date, close, live, base, d1, d5, m1, m3, kind}]
 // kind "day": rows[{sym, name, etf, date, base, med, sum, cells[{d, r}]}], o.days = 날짜들(오래된 날이 앞)
 // o = {sort 정렬 이름, scope 종목 범위 이름, source}
@@ -574,14 +592,14 @@ function cmpExpText(kind, rows, fmt, o) {
   if (kind === "fin") return fmt === "csv" ? cxpFinCsv(rows, o).map(a => a.map(watchCsvCell).join(",")).join("\n") : cxpFinLines(rows, o).join("\n");
   if (kind === "corr" && fmt !== "text") return (fmt === "pairs" ? cxpCorrPairCsv(o) : cxpCorrCsv(o)).map(a => a.map(watchCsvCell).join(",")).join("\n");
   const day = kind === "day", type = r => (r.etf ? "ETF" : "주식");
-  if (fmt === "csv" && (kind === "dd" || kind === "mon")) return (kind === "dd" ? cxpDdCsv(rows) : cxpMonCsv(rows, o)).map(a => a.map(watchCsvCell).join(",")).join("\n");
-  if (fmt === "csv" && kind === "mav") return cxpMavCsv(rows, o).map(a => a.map(watchCsvCell).join(",")).join("\n");
-  if (fmt === "csv" && (kind === "mcx" || kind === "zon")) return (kind === "mcx" ? cxpMcxCsv(rows, o) : cxpZonCsv(rows, o)).map(a => a.map(watchCsvCell).join(",")).join("\n");
-  if (fmt === "csv" && kind === "flp") return cxpFlpCsv(rows, o).map(a => a.map(watchCsvCell).join(",")).join("\n");
-  if (fmt === "csv" && (kind === "emv" || kind === "avx" || kind === "tgd")) return (kind === "emv" ? cxpEmvCsv : kind === "avx" ? cxpAvxCsv : cxpTgdCsv)(rows, o).map(a => a.map(watchCsvCell).join(",")).join("\n");
-  if (fmt === "csv" && kind === "trl") return cxpTrlCsv(rows, o).map(a => a.map(watchCsvCell).join(",")).join("\n");
-  if (fmt === "csv" && kind === "mvp") return cxpMvpCsv(rows, o).map(a => a.map(watchCsvCell).join(",")).join("\n");
-  if (fmt === "csv" && (kind === "rel" || kind === "rkr")) return (kind === "rel" ? cxpRelCsv(rows, o) : cxpRkrCsv(rows)).map(a => a.map(watchCsvCell).join(",")).join("\n");
+  if (fmt === "csv" && (kind === "dd" || kind === "mon")) return cxpCsvJoin((kind === "dd" ? cxpDdCsv(rows) : cxpMonCsv(rows, o)), rows);
+  if (fmt === "csv" && kind === "mav") return cxpCsvJoin(cxpMavCsv(rows, o), rows);
+  if (fmt === "csv" && (kind === "mcx" || kind === "zon")) return cxpCsvJoin((kind === "mcx" ? cxpMcxCsv(rows, o) : cxpZonCsv(rows, o)), rows);
+  if (fmt === "csv" && kind === "flp") return cxpCsvJoin(cxpFlpCsv(rows, o), rows);
+  if (fmt === "csv" && (kind === "emv" || kind === "avx" || kind === "tgd")) return cxpCsvJoin((kind === "emv" ? cxpEmvCsv : kind === "avx" ? cxpAvxCsv : cxpTgdCsv)(rows, o), rows);
+  if (fmt === "csv" && kind === "trl") return cxpCsvJoin(cxpTrlCsv(rows, o), rows);
+  if (fmt === "csv" && kind === "mvp") return cxpCsvJoin(cxpMvpCsv(rows, o), rows);
+  if (fmt === "csv" && (kind === "rel" || kind === "rkr")) return cxpCsvJoin((kind === "rel" ? cxpRelCsv(rows, o) : cxpRkrCsv(rows)), rows);
   if (fmt === "csv") {
     const kd = cxpKindCsvOn(rows);   // ETF 종류를 나눈 줄이 하나라도 있으면 맨 끝에 칸 하나(앞 칸 순서는 그대로)
     const out = [(day ? ["ticker", "name", "type"].concat(o.days.map(d => d + "_pct"), ["total_" + o.days.length + "d_pct", "usual_abs_move_pct"])
@@ -616,6 +634,7 @@ function cmpExpText(kind, rows, fmt, o) {
     L.push("", "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비. 시세가 모자란 칸은 비움(–).");
   }
   if ((kind === "ret" || day) && cxpKindCsvOn(rows)) L.push(cxpKindNote(rows));
+  else if (kind !== "ret" && !day) { const en = cxpEtkNote(rows); if (en) L.push(en); }
   L.push("가격 기준: 분할 조정, 배당 미반영. 지난 기록이며 순서는 고른 정렬일 뿐 추천 순위가 아닙니다.");
   const f = cxpFill(rows); if (f) L.push(f);
   if (o.source) L.push("출처: " + o.source);
@@ -627,7 +646,7 @@ function cxpSource(metas, syms) {
   const s = new Set(); (metas || []).forEach(t => { if (syms.includes(t.sym)) (t.segments || []).forEach(x => { if (x && x.source) s.add(x.source); }); });
   return [...s].join(" · ");
 }
-if (typeof module !== "undefined") module.exports = { CXP_FMTS, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cmpExpText };
+if (typeof module !== "undefined") module.exports = { CXP_FMTS, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cmpExpText };
 
 let cmpExpGive = () => {};
 if (typeof document !== "undefined") (() => {
@@ -649,8 +668,8 @@ if (typeof document !== "undefined") (() => {
     function fill() {
       if (panel.hidden || !now) return;
       const metas = (typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers) || [], basis = typeof window.dyfBaseDay === "function" ? window.dyfBaseDay : () => null;
-      const rows = now.rows.map(r => { const m = metas.find(t => t.sym === r.sym), b = books[r.sym]; let kd = null; if ((kind === "ret" || kind === "day") && typeof cmpEtfKind === "function") { try { kd = cmpEtfKind(r.sym, b); } catch (e) { kd = null; } }
-        return Object.assign({ name: m ? m.name : "", etf: !!b && b.type === "etf", base: basis(r.sym), kind: kd }, r); });
+      const rows = now.rows.map(r => { const m = metas.find(t => t.sym === r.sym), b = books[r.sym]; let kd = null, ek = null; if (typeof cmpEtfKind === "function") { try { ek = cmpEtfKind(r.sym, b); } catch (e) { ek = null; } } if (kind === "ret" || kind === "day") kd = ek;
+        return Object.assign({ name: m ? m.name : "", etf: !!b && b.type === "etf", base: basis(r.sym), kind: kd, etk: ek }, r); });
       const t = cmpExpText(kind, rows, fmt, { sort: now.sort, scope: now.scope, days: now.days, span: now.span, months: now.months, med: now.med, view: now.view, got: now.got, left: now.left, n: now.n, ref: now.ref, sec: now.sec, mode: now.mode, corr: now.corr, mv: now.mv, mav: now.mav, mcx: now.mcx, zon: now.zon, flp: now.flp, trl: now.trl, emv: now.emv, avx: now.avx, tgd: now.tgd, source: cxpSource(metas, rows.map(r => r.sym)) });
       if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
       ta.style.whiteSpace = fmt !== "text" ? "pre" : "pre-wrap";
