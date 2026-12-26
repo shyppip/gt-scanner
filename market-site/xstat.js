@@ -321,7 +321,7 @@ if (typeof document !== "undefined") (() => {
   const XST_GSHOW = 13;
   function groups(S) {
     const all = X.data && X.data.items; if (!all) return null;
-    const names = X.data.sectors, g = xstGroups(last, all, S.items, per, medianOf, gs), back = X.sector !== "all" || X.ind !== "all" || X.idx === "etf"; if (g.rows.length < 2 && !back) return null;
+    const names = X.data.sectors, g = xstGroups(last, all, S.items, per, medianOf, gs), back = X.sector !== "all" || X.ind !== "all" || /^etf/.test(X.idx); if (g.rows.length < 2 && !back) return null;
     const w = mk("div", "xstSec"), head = mk("div", "", "xsth"), seg = (label, opts, attr, cur) => { const e = mk("div", "", "seg"); e.setAttribute("role", "group"); e.setAttribute("aria-label", label); opts.forEach(([v, t]) => { const b = mk("button", "", "", t); b.dataset[attr] = v; b.setAttribute("aria-pressed", String(v === cur)); e.appendChild(b); }); return e; };
     head.appendChild(mk("span", "", "", g.by === "ind" ? (names[g.sector] || g.sector) + " 안에서 어느 산업에 많나" : "어느 섹터에 많나")); w.appendChild(head);
     if (g.rows.length > 1) { head.appendChild(seg("등락을 볼 기간", XST_KEYS, "xstper", per)); w.appendChild(seg("섹터 순서", XST_GSORT, "xstgs", gs)); }
@@ -380,7 +380,7 @@ if (typeof document !== "undefined") (() => {
     const b = e.target.closest("button"); if (!b) return; const D = b.dataset; let back = "";
     if (D.xstsym) { openChart(D.xstsym); return; }
     if (D.xstg != null || D.xstwide) {   // 섹터 · 산업으로 좁히기 / 넓히기: 다른 조건은 건드리지 않는다
-      if (D.xstwide) { X.sector = X.ind = "all"; if (X.idx === "etf") X.idx = "all"; }
+      if (D.xstwide) { X.sector = X.ind = "all"; if (/^etf/.test(X.idx)) X.idx = "all"; }
       else if (D.xstgby === "ind") { const x = last.find(v => v.industry === D.xstg); X.sector = x ? x.sector : X.sector; X.ind = D.xstg; }
       else if (D.xstg === "etf") X.idx = "etf"; else { X.sector = D.xstg; X.ind = "all"; }
       X.shown = EXPLORE_PAGE; X.msg = ""; fillSectorPick(); paintExplore();

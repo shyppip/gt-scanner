@@ -97,6 +97,63 @@ function capText(capB) {
 // idx: "all" | "stock"(주식만) | "etf"(ETF 만) | "sp500" | "ndx" (종류 또는 속한 지수)
 // ETF 는 섹터·산업 분류가 없으므로 섹터를 고르면(분류 미확인 포함) 빠진다.
 const isEtf = x => !!x && x.type === "etf";
+// ── ETF 종류 (2026-12-26 20:31 개발 작업, 로드맵 K "ETF 의 종류") ──
+// universe.json 의 ETF 100개에는 종류가 없다(출처 etfdb 목록이 적지 않음). 그래서 출처에 적힌 펀드 정식 이름에 든 낱말로만 나눈다.
+// 운용사 · 거래소의 공식 분류가 아니므로 화면에 "펀드 이름 기준"이라고 적는다. 이름으로 못 나누면 "이름으로 못 나눔"(지어내지 않는다).
+// 순서가 중요하다(앞에서 걸리면 끝): 레버리지 → 가상자산 → 금 · 원자재 → 옵션 인컴 → 채권 → 해외 주식 → 섹터 → 배당 → 미국 주식.
+//   예: "ProShares UltraPro QQQ" 는 QQQ 가 들어도 레버리지, "Total International Bond" 는 International 이 들어도 채권, "Dow Jones Industrial Average" 는 섹터가 아니라 미국 주식.
+const ETF_CATS = [
+  { id: "lev", label: "레버리지 · 인버스", re: /\bUltraPro\b|\bUltraShort\b|\bUltra\b(?!-)|\bShort (QQQ|S&P|Dow|Russell)|\b[23]x\b|\b(Bull|Bear|Inverse)\b/i },
+  { id: "crypto", label: "가상자산", re: /\b(Bitcoin|Ether|Ethereum|Crypto)\b/i },
+  { id: "gold", label: "금 · 원자재", re: /\b(Gold|Silver|Commodity|Commodities|Oil)\b/i },
+  { id: "income", label: "주식 + 옵션 인컴", re: /\bPremium Income\b|\bCovered Call\b|\bBuy-?Write\b/i },
+  { id: "bond", label: "채권", re: /\b(Bond|Treasury|T-Bill|Muni|Tax-Exempt|Corporate|CLO|MBS|Aggregate)\b|\bUltra-Short\b/i },
+  { id: "intl", label: "해외 주식", re: /\b(International|Developed|Emerging|EAFE|ex-US|Europe|World|ACWI|All-World)\b/i },
+  { id: "sector", label: "섹터", re: /\b(Technology|Semiconductor|Financial|Health Care|Energy|Industrial(?! Average)|Real Estate|Utilities|Materials|Consumer|Communication)\b/i },
+  { id: "div", label: "배당", re: /\bDividend\b/i },
+  { id: "us", label: "미국 주식", re: /S&P|\bTotal Stock\b|\bRussell\b|\bDow Jones\b|\bNASDAQ\b|\bQQQ\b|\bLarge-?Cap\b|\bMid-?Cap\b|\bMidcap\b|\bSmall[- ]?Cap\b|\bMega Cap\b|\bGrowth\b|\bValue\b|\bQuality\b|\bFactor\b|\bEqual Weight\b|\bU\.S\.|\bUS\b|\bBroad Market\b|\bExtended Market\b/i }
+];
+const ETF_CAT_NONE = { id: "none", label: "이름으로 못 나눔" };
+// 종류 안의 짧은 설명(이름에 그 낱말이 있을 때만). 없으면 ""
+function etfCatDetail(id, n) {
+  const has = re => re.test(n);
+  if (id === "bond") {
+    const what = has(/T-Bill|\b[0-3]-3 Month\b|Ultra-Short/i) ? "초단기 · 현금에 가까움" : has(/Muni|Tax-Exempt/i) ? "지방채" : has(/High Yield/i) ? "하이일드 회사채"
+      : has(/Corporate|Investment Grade/i) ? "회사채" : has(/Treasury/i) ? "국채" : has(/\bMBS\b/i) ? "주택저당증권(MBS)" : has(/\bCLO\b/i) ? "대출채권담보부증권(CLO)"
+      : has(/International/i) ? "미국 밖 채권" : "여러 채권 종합";
+    const term = /^초단기/.test(what) ? "" : has(/Short-Term|\b1-3 Year\b/i) ? "단기" : has(/Intermediate|\b[3-9]-10 Year\b/i) ? "중기" : has(/\b20\+ Year\b|Long-Term|Extended Duration/i) ? "장기" : "";
+    return term ? what + " · " + term : what;
+  }
+  if (id === "intl") return has(/ACWI|Total World/i) ? "세계 전체(미국 포함)" : has(/Emerging/i) ? "신흥국" : has(/Europe/i) ? "유럽" : "미국 밖 선진국 중심";
+  if (id === "sector") {
+    const m = [["반도체", /Semiconductor/i], ["기술", /Technology/i], ["금융", /Financial/i], ["헬스케어", /Health Care/i], ["에너지", /Energy/i], ["산업재", /Industrial/i], ["부동산", /Real Estate/i], ["유틸리티", /Utilities/i], ["소재", /Materials/i], ["소비재", /Consumer/i], ["커뮤니케이션", /Communication/i]].find(([, re]) => re.test(n));
+    return m ? m[0] : "";
+  }
+  if (id === "lev") return has(/QQQ|NASDAQ/i) ? "나스닥 100 · 하루 움직임의 배수" : "하루 움직임의 배수";
+  if (id === "us") {
+    const size = has(/Extended Market/i) ? "S&P 500 밖 중 · 소형주" : has(/Mega Cap/i) ? "초대형주" : has(/Small[- ]?Cap|Russell 2000/i) ? "소형주" : has(/Mid-?Cap|Midcap/i) ? "중형주" : "";
+    const style = has(/Growth/i) ? "성장" : has(/Value/i) ? "가치" : "";
+    const sp = has(/Equal Weight/i) ? "동일 비중" : has(/Factor|Quality/i) ? "팩터" : has(/NASDAQ|QQQ/i) ? "나스닥 100" : has(/Dow Jones/i) ? "다우 30" : has(/Fundamental/i) ? "재무 지표 가중" : "";
+    const t = [sp, size ? (style ? size.replace("주", "") + " " + style + "주" : size) : style ? style + "주" : ""].filter(Boolean).join(" · ");
+    return t || "시장 전체 · 대형주 중심";
+  }
+  return "";
+}
+// ETF 한 개의 종류: {id, label, detail}. 주식이면 null
+function etfCat(x) {
+  if (!isEtf(x)) return null;
+  const n = String(x.name || ""), c = ETF_CATS.find(k => k.re.test(n)) || ETF_CAT_NONE;
+  return { id: c.id, label: c.label, detail: etfCatDetail(c.id, n) };
+}
+// 종목 줄 · 기업 정보에 쓰는 글: "채권 · 국채 · 단기"
+function etfCatText(x) { const c = etfCat(x); return c ? c.label + (c.detail ? " · " + c.detail : "") : ""; }
+// 종류별 개수: [{id, label, n}] — ETF_CATS 순서, 0개는 뺌(못 나눈 것은 맨 뒤)
+function etfCatCounts(items) {
+  const n = {}; (items || []).forEach(x => { const c = etfCat(x); if (c) n[c.id] = (n[c.id] || 0) + 1; });
+  return ETF_CATS.concat([ETF_CAT_NONE]).filter(c => n[c.id]).map(c => ({ id: c.id, label: c.label, n: n[c.id] }));
+}
+// 고르기 값 "etf:bond" → 종류 이름. 아니면 ""
+function etfCatName(v) { const m = /^etf:(\w+)$/.exec(String(v || "")); if (!m) return ""; const c = ETF_CATS.concat([ETF_CAT_NONE]).find(k => k.id === m[1]); return c ? c.label : ""; }
 const stocksOf = items => items.filter(x => !isEtf(x));
 // snap(선택): {items: 시세 요약의 종목별 값, price, dv, vr} — 주가·거래대금·거래량 배수 거르기와 시세 요약 정렬에 쓴다
 function exploreFilter(items, q, bandId, sort, sector, ind, names, idx, snap) {
@@ -105,7 +162,7 @@ function exploreFilter(items, q, bandId, sort, sector, ind, names, idx, snap) {
     if (band.id !== "all" && (x.cap_b == null || x.cap_b < band.min || x.cap_b >= band.max)) return false;
     if (sector && sector !== "all" && (isEtf(x) || (sector === "none" ? !!x.sector : x.sector !== sector))) return false;
     if (ind && ind !== "all" && x.industry !== ind) return false;
-    if (idx === "etf" ? !isEtf(x) : idx === "stock" ? isEtf(x) : idx && idx !== "all" && !(x.idx || []).includes(idx)) return false;
+    if (/^etf:/.test(idx || "") ? !(isEtf(x) && etfCat(x).id === idx.slice(4)) : idx === "etf" ? !isEtf(x) : idx === "stock" ? isEtf(x) : idx && idx !== "all" && !(x.idx || []).includes(idx)) return false;   // "etf:bond" = ETF 가운데 그 종류만(펀드 이름 기준)
     if (snap && !snapPass(snap.items && snap.items[x.sym], snap)) return false;
     if (!key) return true;
     const h = exploreHay(x, names);   // 대문자로 바꿔 둔 찾기용 글자(종목마다 한 번만 만든다 — 로드맵 U)
@@ -125,7 +182,7 @@ const EXPLORE_HAY = typeof WeakMap !== "undefined" ? new WeakMap() : null;
 function exploreHay(x, names) {
   const secName = String((names && names[x.sector]) || "");
   let h = EXPLORE_HAY && EXPLORE_HAY.get(x);
-  if (!h) { h = { sym: String(x.sym || "").toUpperCase(), name: String(x.name || "").toUpperCase(), ind: String(x.industry || "").toUpperCase(), secName: null, sec: "" }; if (EXPLORE_HAY) EXPLORE_HAY.set(x, h); }
+  if (!h) { h = { sym: String(x.sym || "").toUpperCase(), name: String(x.name || "").toUpperCase(), ind: String(x.industry || (isEtf(x) ? etfCatText(x) : "")).toUpperCase(), secName: null, sec: "" }; if (EXPLORE_HAY) EXPLORE_HAY.set(x, h); }
   if (h.secName !== secName) { h.secName = secName; h.sec = secName.toUpperCase(); }
   return h;
 }
@@ -219,7 +276,7 @@ function cleanSnapshot(s) {
 }
 // 목록에는 없지만 섹터·산업을 확인해 둔 내 종목(universe.json 의 own). 없으면 null. 목록·종목 수·섹터 값에는 넣지 않는다
 const clsOwnOf = (u, sym) => (u && Array.isArray(u.own) && u.own.find(v => v && v.sym === sym && v.sector)) || null;
-if (typeof module !== "undefined") module.exports = { capText, exploreFilter, exploreThemeFilter, sectorCounts, industryCounts, asOfText, indexCounts, CAP_BANDS, isEtf, stocksOf,
+if (typeof module !== "undefined") module.exports = { ETF_CATS, etfCat, etfCatText, etfCatCounts, etfCatName, capText, exploreFilter, exploreThemeFilter, sectorCounts, industryCounts, asOfText, indexCounts, CAP_BANDS, isEtf, stocksOf,
   PRICE_BANDS, DV_MINS, VR_MINS, SNAP_SORTS, snapPass, snapCompare, snapPct, snapDv, snapVol, cleanSnapshot, clsOwnOf, exploreHay, EXPLORE_FLOWS, exploreFlowOk, exploreFlowCounts };
 
 // 종목의 섹터·산업을 글로: "정보기술 · Semiconductors". 목록에 없거나 분류가 없으면 빈 글자.
@@ -307,7 +364,7 @@ function fillSectorPick() {
   $("xIdxWrap").hidden = Object.keys(ic).length < 2 && !nEtf;
   if (nEtf && $("xIdxWrap").firstChild && $("xIdxWrap").firstChild.nodeType === 3) $("xIdxWrap").firstChild.textContent = "종류 · 속한 지수 ";
   $("xIdx").innerHTML = opt("all", "전체 (" + u.items.length + ")")
-    + (nEtf ? opt("stock", "주식만 (" + stocks.length + ")") + opt("etf", "ETF 만 (" + nEtf + ")") : "") + Object.keys(inames).filter(k => ic[k]).map(k => opt(k, inames[k] + " (" + ic[k] + ")")).join("");
+    + (nEtf ? opt("stock", "주식만 (" + stocks.length + ")") + opt("etf", "ETF 만 (" + nEtf + ")") + etfCatCounts(u.items).map(c => opt("etf:" + c.id, "ETF · " + c.label + " (" + c.n + ")")).join("") : "") + Object.keys(inames).filter(k => ic[k]).map(k => opt(k, inames[k] + " (" + ic[k] + ")")).join("");
   $("xIdx").value = X.idx;
 }
 // 종목이 속한 지수 이름: "S&P 500 · 나스닥 100"
@@ -430,7 +487,7 @@ function exploreRow(x, inWatch) {
   const has = !!books[x.sym], listed = inWatch.has(x.sym), s = esc(x.sym);
   const kind = x.type === "etf" ? "<em>ETF</em>" : "";
   const etf = isEtf(x);
-  const cls = etf ? "상장지수펀드 · 종류는 확인 전" : x.sector ? esc(sectorName(x.sector) || x.sector) + (x.industry ? " · " + esc(x.industry) : "") : "분류 미확인";
+  const cls = etf ? "상장지수펀드 · " + esc(etfCatText(x)) + " (펀드 이름 기준)" : x.sector ? esc(sectorName(x.sector) || x.sector) + (x.industry ? " · " + esc(x.industry) : "") : "분류 미확인";
   const idx = indexText(x), day = x.asof ? " · " + x.asof.slice(5).replace("-", "/") : etf ? " · 기준일 미표시" : "";
   const act = listed ? `<span class="xin">관심종목에 있음</span>`
     : `<button type="button" class="wbtn" data-xadd="${s}"${canEdit() && !W.busy ? "" : " disabled"}>관심종목에 추가</button>`;

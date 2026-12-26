@@ -36,7 +36,7 @@ function xsvWords(c, names, idxNames) {
   if (c.theme) w.push("테마 " + c.theme.name);
   if (c.sector) w.push(c.sector === "none" ? "분류 미확인" : (names && names[c.sector]) || c.sector);
   if (c.ind) w.push(c.ind);
-  if (c.idx) w.push(c.idx === "etf" ? "ETF 만" : c.idx === "stock" ? "주식만" : (idxNames && idxNames[c.idx]) || c.idx);
+  if (c.idx) w.push(c.idx === "etf" ? "ETF 만" : /^etf:/.test(c.idx) && typeof etfCatName === "function" && etfCatName(c.idx) ? "ETF · " + etfCatName(c.idx) : c.idx === "stock" ? "주식만" : (idxNames && idxNames[c.idx]) || c.idx);
   if (c.band) w.push("시총 " + lab("band", c.band));
   if (c.price) w.push("주가 " + lab("price", c.price));
   if (c.dv) w.push("거래대금 " + lab("dv", c.dv));

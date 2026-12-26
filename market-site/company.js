@@ -467,7 +467,7 @@ function paintCompany() {
     + (listed ? `<span class="xin">관심종목에 있음</span>` : `<button type="button" class="wbtn" data-co="add"${canEdit() && !W.busy ? "" : " disabled"}>관심종목에 추가</button>`);
 
   // ── 기본 정보 ──
-  let facts = fact("종류", isEtf ? "ETF (상장지수펀드)" : "주식"), basicFoot = "";
+  let facts = fact("종류", isEtf ? "ETF (상장지수펀드)" + (typeof etfCatText === "function" && x ? " · " + esc(etfCatText(x)) + " (펀드 이름 기준)" : "") : "주식"), basicFoot = "";
   if (x) {
     const xEtf = x.type === "etf";   // ETF 는 ETF 끼리(운용자산), 주식은 주식끼리(시가총액) 크기를 견준다
     const firms = uniqueCompanies(u.items.filter(v => (v.type === "etf") === xEtf)), all = capRank(firms, x), sec = x.sector ? capRank(firms.filter(f => f.sector === x.sector), x) : null;
