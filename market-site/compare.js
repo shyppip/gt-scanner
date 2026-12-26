@@ -80,6 +80,33 @@ function cmpSplitBox() {
   const note = $("cmpNote"); if (!note) return null;
   p = document.createElement("p"); p.id = "cmpSplit"; p.className = "splitnote"; note.after(p); return p;
 }
+// ── 기간 등락률 표의 ETF 종류 글 (2026-12-26 21:31 개발 작업 추가) ──
+// explore.js 의 etfCat(펀드 정식 이름의 낱말로 나눔, 운용사 공식 분류 아님)을 그대로 쓴다. 나눔 규칙은 explore.js 한 곳에만 둔다.
+// 표 칸이 좁아 종류 이름은 짧게(CMP_ETF_SHORT), 세부 글(나스닥 100 · 하루 움직임의 배수 등)은 표 아래 글과 title 에만.
+const CMP_ETF_SHORT = { lev: "레버리지", crypto: "가상자산", gold: "금·원자재", income: "옵션 인컴", bond: "채권", intl: "해외 주식", sector: "섹터", div: "배당", us: "미국 주식" };
+// sym 의 ETF 종류: { id, short, full } 또는 null(주식 · etfCat 없음 · 이름으로 못 나눔). 시장 탐색 목록에 있으면 그 이름, 없으면 저장 시세 묶음 이름.
+function cmpEtfKind(sym, b) {
+  if (!b || b.type !== "etf" || typeof etfCat !== "function") return null;
+  let x = null;
+  try { x = typeof X !== "undefined" && X.data && Array.isArray(X.data.items) ? X.data.items.find(v => v.sym === sym && v.type === "etf") : null; } catch (e) { x = null; }
+  let c = null;
+  try { c = etfCat(x || { type: "etf", name: b.name || "" }); } catch (e) { c = null; }
+  if (!c || c.id === "none" || !CMP_ETF_SHORT[c.id]) return null;
+  return { id: c.id, short: CMP_ETF_SHORT[c.id], full: c.label + (c.detail ? " · " + c.detail : "") };
+}
+// 표 아래 한 줄: "ETF 종류(펀드 이름 기준, 운용사 공식 분류 아님): QQQ 미국 주식 · 나스닥 100 / RAM …" — 나눈 ETF 가 없으면 ""
+function cmpEtfKindNote(syms, bookMap) {
+  const parts = (syms || []).map(s => { const k = cmpEtfKind(s, bookMap[s]); return k ? s + " " + k.full : ""; }).filter(Boolean);
+  return parts.length ? " ETF 종류(펀드 이름 기준, 운용사 공식 분류 아님): " + parts.join(" / ") + "." : "";
+}
+function cmpKEsc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function cmpEtfKindCss() {
+  if (document.getElementById("cmpKindCss")) return;
+  const st = document.createElement("style"); st.id = "cmpKindCss";
+  st.textContent = "#cmpTable th small.cmpkind{display:block;margin:-6px 0 4px 30px;font-size:11px;font-weight:400;color:var(--soft);white-space:nowrap;line-height:1.2;text-align:left}@media (max-width:379px){#cmpTable th small.cmpkind{margin-left:22px}}";
+  document.head.appendChild(st);
+}
+
 function renderCompare() {
   if (!cmp.ready) return;
   const syms = order.filter(s => cmp.picked.has(s)), data = compareSeries(books, syms, cmp.n);
@@ -110,10 +137,11 @@ function renderCompare() {
   });
   const head = (key, label) => `<th scope="col" aria-sort="${k === key ? (cmp.sortDir < 0 ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${key}">${label}${k === key ? (cmp.sortDir < 0 ? " ▼" : " ▲") : ""}</button></th>`;
   $("cmpTable").innerHTML = `<thead><tr><th scope="col"><button type="button" data-sort="order">종목</button></th>${head("d1", "1일")}${head("d5", "5일")}${head("m1", "1개월")}${head("m3", "3개월")}</tr></thead><tbody>` +
-    rowsOf.map(r => `<tr><th scope="row"><button type="button" class="go" data-open="${r.s}"><i style="background:${cmpColor(r.s)}"></i>${r.s}${books[r.s].type === "etf" ? "<em>ETF</em>" : ""}</button></th>` +
+    rowsOf.map(r => `<tr><th scope="row"><button type="button" class="go" data-open="${r.s}"><i style="background:${cmpColor(r.s)}"></i>${r.s}${books[r.s].type === "etf" ? "<em>ETF</em>" : ""}</button>${(k2 => k2 ? `<small class="cmpkind" title="${cmpKEsc(k2.full)} (펀드 이름 기준, 운용사 공식 분류 아님)">${cmpKEsc(k2.short)}</small>` : "")(cmpEtfKind(r.s, books[r.s]))}</th>` +
       ["d1", "d5", "m1", "m3"].map(key => `<td class="num ${pctTone(r[key])}">${pctText(r[key])}</td>`).join("") + `</tr>`).join("") + `</tbody>`;
   const short = rowsOf.filter(r => r.m3 == null).length, least = Math.min(...rowsOf.map(r => r.days));
-  $("cmpFoot").textContent = "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비." + (short ? " 3개월 칸은 시세가 64거래일 이상 쌓이면 표시됩니다(지금 가장 짧은 종목 " + least + "거래일)." : "") + " 표의 등락률은 종목마다 자기 마지막 시세일 기준입니다(기준일은 맨 위 \"데이터 상태\"에서 확인)." + " 과거 시세의 단순 비교이며, 과거 수익률이 미래 성과를 보장하지 않습니다.";
+  $("cmpFoot").textContent = "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비." + (short ? " 3개월 칸은 시세가 64거래일 이상 쌓이면 표시됩니다(지금 가장 짧은 종목 " + least + "거래일)." : "") + " 표의 등락률은 종목마다 자기 마지막 시세일 기준입니다(기준일은 맨 위 \"데이터 상태\"에서 확인)." + cmpEtfKindNote(rowsOf.map(r => r.s), books) + " 과거 시세의 단순 비교이며, 과거 수익률이 미래 성과를 보장하지 않습니다.";
+  try { cmpEtfKindCss(); } catch (e) {}
   try {   // 표 내보내기(cmpexport.js) — 방금 그린 줄을 그대로 넘긴다
     if (typeof cmpExpGive === "function") cmpExpGive("ret", { scope: "관심종목", sort: k === "order" ? "내 순서" : ({ d1: "1일", d5: "5일", m1: "1개월", m3: "3개월" })[k] + " 등락률 " + (cmp.sortDir < 0 ? "높은" : "낮은") + " 순",
       rows: rowsOf.map(r => { const z = books[r.s].rows[books[r.s].rows.length - 1]; return { sym: r.s, date: z.d, close: z.c, live: !!z.live, d1: r.d1, d5: r.d5, m1: r.m1, m3: r.m3 }; }) });
