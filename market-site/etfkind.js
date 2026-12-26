@@ -108,6 +108,40 @@ function ekSort(rows, by) {
 const ekPc = v => { if (v == null || !isFinite(v)) return "–"; const r = Math.round(v * 10) / 10; return (r < 0 ? "\u2212" : r > 0 ? "+" : "") + Math.abs(r).toFixed(1) + "%"; };   // 반올림한 값으로 부호(−0.0% 없음)
 const ekTone = v => { const r = v == null || !isFinite(v) ? 0 : Math.round(v * 10) / 10; return r < 0 ? "down" : r > 0 ? "up" : ""; };
 
+// ── 총보수 칸 (2026-12-27 02:10 개발 작업, 01:52 메모의 다음 후보 "ETF 종류별 보기에 총보수 칸") ──
+// 확인된 출처의 값만 쓴다: data/etf_fees.json(같은 지수 묶음 15개) + data/etf/<티커>.json 의 expense_ratio(ETF 구성 칸이 있는 것).
+// 값이 없는 ETF 는 "미수집"으로 센다. 일부만 모였으므로 종류별 평균은 내지 않고, 확인된 ETF 의 범위(가장 낮은 ~ 높은)만 보인다.
+const EKF = { state: "idle", m: {} };   // m[티커] = {er: %, src: "fees" | "etf"}
+async function ekfLoad() {
+  if (EKF.state !== "idle") return; EKF.state = "loading";
+  const m = {};
+  try { const r = await fetch("data/etf_fees.json"); if (r.ok) { const j = await r.json(); Object.entries((j && j.symbols) || {}).forEach(([s, v]) => { if (v && typeof v.er === "number" && isFinite(v.er)) m[s] = { er: v.er, src: "fees" }; }); } } catch (e) { /* 파일 없음 → 아래 목록만 */ }
+  try {
+    const r = await fetch("data/etf/index.json"); const j = r.ok ? await r.json() : null;
+    const list = j && Array.isArray(j.list) ? j.list.filter(s => !m[s]) : [];
+    await Promise.all(list.map(async s => { try { const q = await fetch("data/etf/" + encodeURIComponent(s) + ".json"); if (!q.ok) return; const d = await q.json(); if (d && d.sym === s && typeof d.expense_ratio === "number" && isFinite(d.expense_ratio)) m[s] = { er: d.expense_ratio, src: "etf" }; } catch (e) { /* 그 ETF 만 미수집 */ } }));
+  } catch (e) { /* 목록 없음 */ }
+  EKF.m = m; EKF.state = Object.keys(m).length ? "ok" : "failed";
+  const box = typeof document !== "undefined" && document.getElementById("ekBox"); if (box && !box.hidden) ekPaint(true);
+}
+const ekfPct = v => (v == null || !isFinite(v) ? "–" : (Math.round(v * 100) / 100).toFixed(2) + "%");
+// members(종류 안 ETF) → {known: [{sym, er}] 낮은 순(같으면 티커 순), n 전체, lo, hi}
+function ekfOf(members, m) {
+  m = m || {}; const known = (members || []).filter(x => m[x.sym]).map(x => ({ sym: x.sym, er: m[x.sym].er }))
+    .sort((a, b) => a.er - b.er || (a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : 0));
+  return { known, n: (members || []).length, lo: known.length ? known[0].er : null, hi: known.length ? known[known.length - 1].er : null };
+}
+// 카드 한 줄(HTML). 확인된 값이 없으면 "미수집" 한 줄.
+function ekfLine(r) {
+  if (EKF.state === "idle" || EKF.state === "loading") return `<div class="stop ekfee"><small>총보수 읽는 중…</small></div>`;
+  const f = ekfOf(r.members, EKF.m);
+  if (!f.known.length) return `<div class="stop ekfee"><small>총보수(1년): 아직 수집 안 함 (이 종류 ETF ${f.n}개)</small></div>`;
+  const show = f.known.slice(0, 6).map(k => `<span><b>${esc(k.sym)}</b> <span class="num">${ekfPct(k.er)}</span></span>`).join("");
+  return `<div class="stop ekfee"><small>총보수(1년, 낮은 순 · 확인된 ${f.known.length} / ${f.n}개${f.known.length > 6 ? " · 앞 6개만" : ""})</small>${show}`
+    + (f.known.length > 1 ? `<span><small>범위 ${ekfPct(f.lo)} ~ ${ekfPct(f.hi)} · 1만 달러 1년 약 ${Math.round(f.lo * 100)} ~ ${Math.round(f.hi * 100)}달러</small></span>` : "")
+    + (f.known.length < f.n ? `<span><small>나머지 ${f.n - f.known.length}개 미수집(평균 내지 않음)</small></span>` : "") + `</div>`;
+}
+
 function ekCard(r, snapOk, ref) {
   const id = esc(r.id), opened = EK.open === r.id;
   const line = (lab, q, refv) => !q ? `<span>${lab} <b>값 없음</b></span>`
@@ -125,11 +159,12 @@ function ekCard(r, snapOk, ref) {
     const q = snapOk ? X.snap.items[x.sym] : null;
     const nums = !snapOk ? capText(x.cap_b) : !q ? "시세 요약 없음" : q.check ? "큰 변동이라 확인 중"
       : `5일 <b class="${ekTone(q.r5)}">${ekPc(q.r5)}</b> · 21일 <b class="${ekTone(q.r21)}">${ekPc(q.r21)}</b>`;
-    return `<li><button type="button" data-ekco="${esc(x.sym)}"><span class="sin"><b>${esc(x.sym)}</b><small>${esc((x.detail ? x.detail + " · " : "") + (x.name || ""))}</small></span><span class="num">${nums}</span></button></li>`;
+    const fee = EKF.m[x.sym] ? `<small class="ekfm">총보수 ${ekfPct(EKF.m[x.sym].er)}</small>` : "";
+    return `<li><button type="button" data-ekco="${esc(x.sym)}"><span class="sin"><b>${esc(x.sym)}</b><small>${esc((x.detail ? x.detail + " · " : "") + (x.name || ""))}</small></span><span class="num">${nums}${fee}</span></button></li>`;
   }).join("") + `</ul>`;
   return `<li class="scard">
     <div class="shead"><b>${esc(r.label)}</b><span class="num"><b>${capText(r.aum)}</b><small>ETF ${r.n}개</small></span></div>
-    ${ret}${dup}
+    ${ret}${dup}${ekfLine(r)}
     <div class="stop"><small>세부 구분 (펀드 이름 기준 · 숫자는 ETF 수)</small>${det}</div>
     <div class="stop"><small>운용자산이 큰 ETF</small>${top}</div>
     <div class="xacts"><button type="button" class="wbtn" data-ekopen="${id}" aria-expanded="${opened}">${opened ? "ETF 접기" : "ETF 펼치기 (" + r.n + ")"}</button>
@@ -167,6 +202,7 @@ function ekPaint(on) {
   const pane = document.getElementById("xSecView"), box = ensureEkBox(); if (!pane || !box) return;
   pane.classList.toggle("ekOn", !!on); box.hidden = !on;
   if (!on || typeof X === "undefined" || !X.data) return;
+  if (EKF.state === "idle") ekfLoad();   // 총보수 파일은 처음 열 때 한 번만 읽고, 다 읽으면 다시 그린다
   const snapOk = X.snapState === "ok" && X.snap && X.snap.items;
   const st = ekStats(X.data.items, snapOk ? X.snap.items : null, { dedupe: !!(snapOk && EK.dedupe) });
   const dd = document.getElementById("ekDedupe"); if (dd) { dd.checked = !!EK.dedupe; dd.closest("label").hidden = !snapOk; }   // 시세 요약이 없으면 수익률이 없어 뜻이 없음
@@ -191,10 +227,12 @@ function ekPaint(on) {
       + "'가중'은 ETF 마다 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균에서 SPY 의 같은 기간 등락률을 뺀 값(%p)입니다. " + (EK.dedupe ? EKD_NOTE_ON : EKD_NOTE_OFF) + " "
       + "레버리지 · 인버스는 평균을 내지 않습니다. 40% 넘게 움직여 확인 중인 ETF 는 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않으며 매수 · 매도 추천이 아닙니다."
       : (X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 기간 수익률은 보이지 않습니다." : "기간 수익률은 시세 요약을 읽으면 함께 보입니다."))
+    + (EKF.state === "ok" ? " 총보수(1년): 확인된 출처 값만 — 같은 지수 묶음 15개는 data/etf_fees.json(Bigdata.com ETF 요약, 원자료 FMP, 2026-12-26 UTC 받음), 그 밖은 ETF 구성 칸 파일(같은 출처, 2026-12-19 UTC 받음). 기준일은 출처에 없고, 운용사 공식 공시와 대조하지 않았습니다. 수집하지 않은 ETF 가 많아 종류별 평균은 내지 않습니다. 총보수는 등락률에 이미 들어 있습니다(따로 빼지 않음)."
+      : EKF.state === "failed" ? " 총보수 파일을 읽지 못해 총보수 줄은 '미수집'으로 보입니다." : "")
     + " ETF 를 누르면 종목 정보 화면이, '종목 목록에서 보기'를 누르면 그 종류 ETF 만 거른 종목 목록이 열립니다.";
 }
 if (typeof document !== "undefined") { const st = document.createElement("style");
-  st.textContent = "#xSecView.ekOn>:not(#sView):not(#ekBox){display:none!important}#ekList .eknb{white-space:nowrap}#ekSortRow .ekdl{display:inline-flex;align-items:center;gap:6px;min-height:40px}#ekSortRow .ekdl[hidden]{display:none}#ekDedupe{width:20px;height:20px}#ekList .stop span{overflow-wrap:anywhere}"
+  st.textContent = "#xSecView.ekOn>:not(#sView):not(#ekBox){display:none!important}#ekList .eknb{white-space:nowrap}#ekSortRow .ekdl{display:inline-flex;align-items:center;gap:6px;min-height:40px}#ekSortRow .ekdl[hidden]{display:none}#ekDedupe{width:20px;height:20px}#ekList .stop span{overflow-wrap:anywhere}#ekList .ekfm{display:block;font-weight:400}"
     + "@media (min-width:820px){#ekList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;align-items:start}}";
   document.head.appendChild(st); }
 // ── ETF 종류별 표 내보내기 (2026-12-26 22:50 개발 작업, 로드맵 S · 21:10 메모의 다음 후보 "비교 표 내보내기에 ETF 종류별 표") ──
@@ -236,10 +274,10 @@ function ekxText(rows, fmt, o) {
     return ekxCsv(out);
   }
   if (fmt === "etf") {
-    const out = [["kind_id", "kind_by_fund_name", "detail", "symbol", "name", "aum_busd", "d1_pct", "d5_pct", "d21_pct", "close_date", "price_status"]];
+    const out = [["kind_id", "kind_by_fund_name", "detail", "symbol", "name", "aum_busd", "d1_pct", "d5_pct", "d21_pct", "close_date", "price_status", "expense_ratio_pct"]];   // 총보수는 맨 끝 칸(02:10 추가, 미수집은 빈칸)
     rows.forEach(r => r.members.forEach(x => {
       const [st, q] = ekxQ(S, x.sym);
-      out.push([r.id, r.label, x.detail || null, x.sym, x.name || null, ekxR2(x.cap_b > 0 ? x.cap_b : null), q ? ekxR2(q.chg) : null, q ? ekxR2(q.r5) : null, q ? ekxR2(q.r21) : null, q ? o.asOf : null, st]);
+      out.push([r.id, r.label, x.detail || null, x.sym, x.name || null, ekxR2(x.cap_b > 0 ? x.cap_b : null), q ? ekxR2(q.chg) : null, q ? ekxR2(q.r5) : null, q ? ekxR2(q.r21) : null, q ? o.asOf : null, st, o.fees && o.fees[x.sym] ? o.fees[x.sym].er : null]);
     }));
     return ekxCsv(out);
   }
@@ -258,11 +296,13 @@ function ekxText(rows, fmt, o) {
       if (r.miss || r.check) L.push("   " + [r.miss ? "시세 요약 없음 " + r.miss + "개" : "", r.check ? "큰 변동이라 확인 중 " + r.check + "개 뺌" : ""].filter(Boolean).join(" · "));
     }
     L.push("   세부(숫자는 ETF 수): " + r.details.map(d => d.t + " " + d.n).join(", "));
+    if (o.fees) { const f = ekfOf(r.members, o.fees); L.push("   총보수(1년, 확인된 " + f.known.length + " / " + f.n + "개): " + (f.known.length ? f.known.map(k => k.sym + " " + ekfPct(k.er)).join(" · ") : "아직 수집 안 됨")); }
     L.push("   운용자산 큰 ETF: " + r.members.slice(0, 3).map(x => x.sym + " " + capText(x.cap_b)).join(" · "));
   });
   L.push("");
   L.push("ETF 종류는 운용사 · 거래소의 공식 분류가 아니라 펀드 정식 이름에 든 낱말로 나눈 것입니다.");
   if (has) L.push("수익률: " + o.asOf + " 종가를 5거래일 · 21거래일 · 하루 전 종가와 견준 값(분할 조정, 분배금 미반영). '가중'은 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균 − SPY 같은 기간 등락률(%p). " + (o.dedupe ? "같은 지수 ETF 는 한 번만 셌습니다(펀드 이름 기준 묶음 · 운용자산이 가장 큰 ETF 의 값, 무게는 묶음 운용자산 합). " : "같은 지수를 따르는 ETF(VOO · SPY · IVV 등)는 따로 셉니다. ") + "40% 넘게 움직여 확인 중인 ETF 는 뺍니다.");
+  if (o.fees) L.push("총보수: 확인된 출처 값만(Bigdata.com ETF 요약, 원자료 FMP · 기준일 출처에 없음 · 운용사 공시와 대조 안 함). 미수집 ETF 가 많아 평균을 내지 않습니다.");
   L.push("과거 등락의 집계일 뿐 앞으로의 움직임을 뜻하지 않습니다. 순서는 고른 정렬일 뿐 추천 순위가 아닙니다.");
   L.push("운용자산 출처: " + (o.etfSource || "etfdb") + (o.seen ? " " + o.seen + " UTC 저장본(기준일은 출처에 적혀 있지 않음)" : ""));
   if (has && o.snapSource) L.push("종가 출처: " + String(o.snapSource).split(" — ")[0]);
@@ -284,13 +324,13 @@ if (typeof document !== "undefined") (() => {
   function fill() {
     if (panel.hidden || !now) return;
     const D = (typeof X !== "undefined" && X.data) || {}, snap = now.snapOk ? X.snap : null;
-    const t = ekxText(now.rows, fmt, { snap: snap ? snap.items : null, asOf: snap ? snap.as_of : null, ref: now.ref, sort: now.sort, etfs: now.st.etfs, aum: now.st.aum, etfSource: D.etf_source || "etfdb", seen: D.etf_seen_utc || "", snapSource: snap ? snap.source : "", dedupe: !!now.dedupe });
+    const t = ekxText(now.rows, fmt, { snap: snap ? snap.items : null, asOf: snap ? snap.as_of : null, ref: now.ref, sort: now.sort, etfs: now.st.etfs, aum: now.st.aum, etfSource: D.etf_source || "etfdb", seen: D.etf_seen_utc || "", snapSource: snap ? snap.source : "", dedupe: !!now.dedupe, fees: EKF.state === "ok" ? EKF.m : null });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
     ta.style.whiteSpace = fmt === "text" ? "pre-wrap" : "pre"; copy.disabled = !t;
     const n = fmt === "etf" ? now.rows.reduce((s, r) => s + r.n, 0) : now.rows.length;
     note.textContent = "지금 정렬 그대로 " + (fmt === "etf" ? "ETF " + n + "개(종류 차례 · 종류 안은 운용자산 큰 순)" : "종류 " + n + "가지") + " · "
       + (snap ? snap.as_of + " 종가 기준 · 실시간 아님" : "시세 요약이 없어 수익률은 빠짐")
-      + (fmt === "text" ? " · 기준일 · 출처가 글에 함께 들어감" : " · 표 프로그램에 붙여 넣을 때. 수익률은 %, 운용자산은 10억 달러, 없는 값은 빈칸" + (fmt === "etf" ? ", price_status: ok 값 있음 · no_quote 시세 요약 없음 · check 큰 변동이라 확인 중" : ", 레버리지 · 인버스는 no_average = yes(평균 칸 빈칸)"))
+      + (fmt === "text" ? " · 기준일 · 출처가 글에 함께 들어감" : " · 표 프로그램에 붙여 넣을 때. 수익률은 %, 운용자산은 10억 달러, 없는 값은 빈칸" + (fmt === "etf" ? ", price_status: ok 값 있음 · no_quote 시세 요약 없음 · check 큰 변동이라 확인 중, 맨 끝 expense_ratio_pct = 총보수(%, 미수집은 빈칸)" : ", 레버리지 · 인버스는 no_average = yes(평균 칸 빈칸)"))
       + " · 종류는 펀드 이름 기준(운용사 공식 분류 아님)";
   }
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? SHUT : "ETF 종류별 표 내보내기 접기 ▴"; say.textContent = ""; fill(); });
@@ -306,4 +346,4 @@ if (typeof document !== "undefined") (() => {
     box.hidden = !rows.length; fill();
   };
 })();
-if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES };
+if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct };
