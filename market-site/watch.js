@@ -241,7 +241,17 @@ function watchExportText(list, fmt, infoOf) {
   }
   const head = ["ticker", "name", "type", "sector", "close_date", "close", "change_pct_1d", "memo", "group"];
   const r2 = v => typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
-  return [head.join(",")].concat(rows.map(r => [r.sym, r.name, r.type, r.sector, r.date, r2(r.close), r2(r.pct), r.memo, r.group || null].map(watchCsvCell).join(","))).join("\n");
+  // ETF 종류 칸(2026-12-27 00:50 개발 작업): 나눈 ETF 가 하나라도 있을 때만 맨 끝에 etf_kind_by_fund_name 칸(앞 칸 순서 그대로 — 예전 표·가져오기와 맞음). 주식·못 나눔은 빈칸
+  const kindOn = rows.some(r => typeof r.kind === "string" && r.kind);
+  if (kindOn) head.push("etf_kind_by_fund_name");
+  return [head.join(",")].concat(rows.map(r => { const a = [r.sym, r.name, r.type, r.sector, r.date, r2(r.close), r2(r.pct), r.memo, r.group || null]; if (kindOn) a.push(r.kind || null); return a.map(watchCsvCell).join(","); })).join("\n");
+}
+// 목록 내보내기 표(CSV)의 ETF 종류 안내 한 줄(2026-12-27 00:50 개발 작업). rows = [{sym, kind}] (kind 는 watchEtfKind 글). 나눈 ETF 가 없으면 ""
+function watchKindNote(rows) {
+  const k = (rows || []).filter(r => r && typeof r.kind === "string" && r.kind);
+  if (!k.length) return "";
+  const lev = k.some(r => /^레버리지/.test(r.kind));
+  return "맨 끝 etf_kind_by_fund_name 칸 = ETF 종류(" + k.map(r => r.sym).join(" · ") + " — 펀드 이름의 낱말로 나눔 · 운용사 공식 분류 아님)." + (lev ? " 레버리지 · 인버스 ETF 는 며칠 넘게 들고 있으면 수익률이 '기초 지수 등락 × 배수'와 달라질 수 있음." : "");
 }
 
 // ── 목록 가져오기 (2026-12-19 18:50 개발 작업, 로드맵 T "내보낸 목록 다시 가져오기". 계산만 하는 함수 — 테스트에서 따로 돌린다) ──
@@ -522,7 +532,8 @@ function paintWatchExport() {
     try { if (typeof sectorText === "function") sec = sectorText(s, true) || ""; } catch (e) { sec = ""; }
     const rows = b && b.rows, a = rows && rows.length ? rows[rows.length - 1] : null;
     return { name: b && b.name ? b.name : null, type: b ? (b.type === "etf" ? "ETF" : "주식") : null, sector: sec || null,
-      date: a ? a.d : null, close: a ? a.c : null, pct: b ? watchDayPct(rows) : null, memo: d && typeof d.memo === "string" ? d.memo : null, group: watchGroupOf({ doc: d }) || null };
+      date: a ? a.d : null, close: a ? a.c : null, pct: b ? watchDayPct(rows) : null, memo: d && typeof d.memo === "string" ? d.memo : null, group: watchGroupOf({ doc: d }) || null,
+      kind: (() => { try { return watchEtfKind(s, b) || null; } catch (e) { return null; } })() };
   };
   const fmt = WATCH_EXPORTS.some(o => o[0] === W.xfmt) ? W.xfmt : "csv", text = watchExportText(list, fmt, infoOf);
   if (ta.value !== text) ta.value = text;
@@ -530,7 +541,7 @@ function paintWatchExport() {
   const nMemo = list.filter(x => W.docs[x.sym] && typeof W.docs[x.sym].memo === "string" && W.docs[x.sym].memo.trim()).length;
   const dates = list.map(x => books[x.sym] && books[x.sym].rows.length ? books[x.sym].rows[books[x.sym].rows.length - 1].d : null).filter(Boolean).sort();
   const basis = !dates.length ? "" : dates[0] === dates[dates.length - 1] ? dates[0] + " 종가 기준(분할 조정·배당 미조정)" : "종목마다 종가 기준일이 다름(" + dates[0] + " ~ " + dates[dates.length - 1] + ", close_date 칸)";
-  $("wxNote").textContent = fmt === "csv" ? "관심종목 " + list.length + "개 · 내 순서 그대로(찾기·정렬과 무관) · " + (basis || "시세 없음") + " · 실시간 아님 · 시세 없는 종목은 빈칸 · 메모 " + nMemo + "개 포함. 저장소에는 아무것도 바꾸지 않습니다."
+  $("wxNote").textContent = fmt === "csv" ? "관심종목 " + list.length + "개 · 내 순서 그대로(찾기·정렬과 무관) · " + (basis || "시세 없음") + " · 실시간 아님 · 시세 없는 종목은 빈칸 · 메모 " + nMemo + "개 포함. " + (() => { const kn = watchKindNote(list.map(x => ({ sym: x.sym, kind: infoOf(x.sym).kind }))); return kn ? kn + " " : ""; })() + "저장소에는 아무것도 바꾸지 않습니다."
     : fmt === "memo" ? (nMemo ? "메모가 있는 " + nMemo + "개만 · 내 순서 그대로" : "메모를 적어 둔 종목이 없습니다(‘목록 편집 → 메모’에서 적을 수 있습니다).")
     : "관심종목 " + list.length + "개의 티커만 · 내 순서 그대로 · 다른 앱의 관심종목에 붙여 넣을 때";
 }
