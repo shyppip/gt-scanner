@@ -92,7 +92,20 @@ function glShort(d) {
 }
 // 접을지: 이번에 찾아옴(visit) → 펼침 > 사용자가 고른 것 > 처음 모습(폭 820px 미만이면 접힘, 넓으면 펼침)
 function glShutOf(visit, saved, narrow) { return visit ? false : saved === "1" ? true : saved === "0" ? false : !!narrow; }
-if (typeof module !== "undefined") module.exports = { glShort, glShutOf, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow };
+// 이름과 값이 다른 줄로 갈라지지 않게(2026-12-26 18:10 개발 작업, 로드맵 J): 글 조각 [글, 값] 목록을 " · " 자리에서 토막으로 나눈다.
+// 토막 하나 = "1년 " + "−22.5%" 처럼 이름과 값. 화면은 토막마다 한 덩어리(inline-block)로 그리고 토막 사이 " · " 에서만 줄을 바꾼다.
+// 값 조각(둘째 칸이 null · "" 가 아닌 것)은 나누지 않는다. 빈 글 조각은 버린다. 새 셈 없음 — 글을 묶기만 한다.
+function glSegs(parts) {
+  const segs = []; let cur = [];
+  (parts || []).forEach(([t, v]) => {
+    t = t == null ? "" : String(t);
+    if (v != null && v !== "") { cur.push([t, v]); return; }
+    t.split(" \u00b7 ").forEach((bit, i) => { if (i > 0) { if (cur.length) segs.push(cur); cur = []; } if (bit) cur.push([bit, v]); });
+  });
+  if (cur.length) segs.push(cur);
+  return segs;
+}
+if (typeof module !== "undefined") module.exports = { glShort, glShutOf, glSegs, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow };
 
 if (typeof document !== "undefined") (function () {
   const hero = document.querySelector("#view-chart .hero"); if (!hero || typeof books === "undefined") return;
@@ -112,7 +125,8 @@ if (typeof document !== "undefined") (function () {
     + ".glrow .glends{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--muted)}.glrow .glends span:last-child{text-align:right}"
     + ".glrow .glbar i.glnow{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:transparent;border:2.5px solid var(--ma20);box-sizing:border-box}"
     + ".glrow .glnowt{color:var(--ma20)}"
-    + ".glance .glkey{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13.5px;line-height:1.5}.glance .glkey dt{color:var(--soft);white-space:nowrap}.glance .glkey dd{margin:0;min-width:0;word-break:keep-all;overflow-wrap:anywhere}.glance .glkey b{font-weight:600}";
+    + ".glance .glkey{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13.5px;line-height:1.5}.glance .glkey dt{color:var(--soft);white-space:nowrap}.glance .glkey dd{margin:0;min-width:0;word-break:keep-all;overflow-wrap:anywhere}.glance .glkey b{font-weight:600}"
+    + ".glance .glnb{display:inline-block;max-width:100%;vertical-align:top}.glrow .glnb{word-break:keep-all}";   // 18:10: 이름+값 한 덩어리(glSegs)
   document.head.appendChild(st);
   const box = document.createElement("section"); box.className = "glance"; box.id = "glance"; box.setAttribute("aria-label", "한눈에 보기");
   hero.parentNode.insertBefore(box, hero.nextSibling);
@@ -144,9 +158,21 @@ if (typeof document !== "undefined") (function () {
     if (typeof state !== "undefined" && state.sym === sym) paint();
   }
   // 한 줄: 이름 칸(dt) + 값 줄 여러 개(dd). parts = [[글자, 클래스], …] 또는 글자
+  // 글 조각을 glSegs 토막으로 묶어 그린다. tone(v) 가 값 → 색 class(없으면 null · "" → 그냥 글)
+  function glPut(host, parts, tone) {
+    glSegs(parts).forEach((seg, i) => {
+      if (i > 0) host.appendChild(document.createTextNode(" \u00b7 "));
+      const nb = el("span", "glnb"); seg.forEach(([t, v]) => { const c = v == null || v === "" ? null : tone(v); if (v == null || v === "") nb.appendChild(document.createTextNode(t)); else nb.appendChild(el("b", c || "", t)); }); host.appendChild(nb);
+    });
+  }
+  // 이미 그린 줄(글 + <b>)을 glSegs 토막으로 다시 묶는다. 글과 굵은 글·색은 그대로(18:10)
+  function glRegroup(sp) {
+    const parts = [...sp.childNodes].map(n => (n.nodeType === 3 ? [n.textContent, ""] : [n.textContent, "b:" + (n.className || "")]));
+    sp.textContent = ""; glPut(sp, parts, c => c.slice(2));
+  }
   function row(dl, name, lines) {
     const d = el("div", "glrow"); d.appendChild(el("dt", "", name)); const dd = el("dd");
-    lines.forEach(l => { if (!l) return; const p = el("span", l.cls || "gll"); (l.parts || [[l.text, ""]]).forEach(([t, c]) => { if (c) p.appendChild(el("b", c, t)); else p.appendChild(document.createTextNode(t)); }); dd.appendChild(p); });
+    lines.forEach(l => { if (!l) return; const p = el("span", l.cls || "gll"); if (l.parts) glPut(p, l.parts, c => c); else p.appendChild(document.createTextNode(l.text)); dd.appendChild(p); });
     d.appendChild(dd); dl.appendChild(d);
   }
   function paint() {
@@ -170,7 +196,7 @@ if (typeof document !== "undefined") (function () {
     if (G) {
       const d = el("div", "glrow"); d.appendChild(el("dt", "", G.full ? "1년 범위" : "저장 범위")); const dd = el("dd");
       const l1 = el("span", "gll"); l1.appendChild(document.createTextNode("위치 ")); l1.appendChild(el("b", "", G.pos.toFixed(0) + "%"));
-      l1.appendChild(document.createTextNode(" (0% 최저 · 100% 최고) · 최저가 대비 ")); l1.appendChild(el("b", tone(G.fromLo), pct(G.fromLo))); dd.appendChild(l1);
+      l1.appendChild(document.createTextNode(" (0% 최저 · 100% 최고) · 최저가 대비 ")); l1.appendChild(el("b", tone(G.fromLo), pct(G.fromLo))); glRegroup(l1); dd.appendChild(l1);
       const bar = el("div", "glbar"); bar.setAttribute("aria-hidden", "true"); const dot = el("em"); dot.style.left = G.bar.toFixed(1) + "%"; bar.appendChild(dot); dd.appendChild(bar);
       const ends = el("div", "glends"); ends.appendChild(el("span", "", "최저 " + usd(G.lo) + " (" + G.loDay.slice(2, 4) + "." + md(G.loDay).replace("/", ".") + ")")); ends.appendChild(el("span", "", "최고 " + usd(G.hi) + " (" + G.hiDay.slice(2, 4) + "." + md(G.hiDay).replace("/", ".") + ")")); dd.appendChild(ends);
       // 지금 가격(watchnow.js 가 받아 둔 값)이 있으면 같은 범위 안 위치를 한 줄 더 + 막대에 파란 고리
@@ -180,7 +206,7 @@ if (typeof document !== "undefined") (function () {
         const ring = el("i", "glnow"); ring.style.left = gn.bar.toFixed(1) + "%"; bar.appendChild(ring);
         const l2 = el("span", "gll"); l2.appendChild(document.createTextNode("지금 " + usd(gn.ref) + " 기준 위치 ")); l2.appendChild(el("b", "glnowt", gn.pos.toFixed(0) + "%"));
         l2.appendChild(document.createTextNode(gn.side === "above" ? " (1년 최고가 위) · 최고가 대비 " : gn.side === "below" ? " (1년 최저가 아래) · 최저가 대비 " : " · 종가 기준보다 " + (gn.move < 0 ? "\u2212" : "+") + Math.abs(gn.move).toFixed(0) + "%p · 최저가 대비 "));
-        const v = gn.side === "above" ? gn.fromHi : gn.fromLo; l2.appendChild(el("b", tone(v), pct(v)));
+        const v = gn.side === "above" ? gn.fromHi : gn.fromLo; l2.appendChild(el("b", tone(v), pct(v))); glRegroup(l2);
         dd.insertBefore(l2, bar);
       }
       dd.appendChild(el("span", "gls", md(G.refDay) + " 종가가 " + (G.full ? "최근 1년(252거래일)" : "저장된 " + G.span + "거래일") + " 장중 최저가~최고가 사이 어디쯤인지(흰 점)" + (gn ? " · 파란 고리 = 지금 가격 " + kstHm(gn.at) + " 한국시간(" + (gn.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ", 관심종목·차트 탭을 보는 동안 1분마다 받는 값)" : "") + " · 관심종목 탭 막대와 같은 계산 · 예측·신호 아님"));
@@ -245,7 +271,7 @@ if (typeof document !== "undefined") (function () {
       const f = GL.fin[sym], ok = f && typeof f === "object", F = ok ? glFinFacts(f) : null, G1 = glRange(b.rows), n = G1 ? glRangeNow(G1, typeof window.watchNowGet === "function" ? window.watchNowGet(sym) : null, Date.now()) : null;
       const key = el("dl", "glkey");
       glShort({ P, G: G1, n, F, fin: etf === true ? "etf" : ok ? "ok" : f || "loading", N: glNext(GL.ev, GL.div, sym, today), ev: GL.evState, div: GL.divState, today }).forEach(x => {
-        key.appendChild(el("dt", "", x.name)); const dd = el("dd"); x.parts.forEach(([t, v]) => dd.appendChild(v == null ? document.createTextNode(t) : el("b", tone(v), t))); key.appendChild(dd); });
+        key.appendChild(el("dt", "", x.name)); const dd = el("dd"); glPut(dd, x.parts, tone); key.appendChild(dd); });
       box.appendChild(key);
       box.appendChild(el("p", "glfoot", "저장된 자료(실시간 아님)" + (F && F.lastEnd ? " · 실적은 SEC 공시 " + F.lastEnd.slice(2, 7).replace("-", ".") + " 끝 분기까지 4분기 합" : "") + " · 일정은 미국 날짜 · 예측 아님"));
     } catch (e) { console.log("glance short", e); }
