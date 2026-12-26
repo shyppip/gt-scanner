@@ -593,7 +593,27 @@ function cxpEtkNote(rows) {
   if (!parts.length) return "";
   return "ETF 종류(펀드 이름의 낱말로 나눔 · 운용사 공식 분류 아님): " + parts.join(" / ") + "." + (lev ? " 레버리지 · 인버스 ETF 는 며칠 넘게 들고 있으면 수익률이 '기초 지수 등락 × 배수'와 달라질 수 있음." : "");
 }
-// kind "ret": rows[{sym, name, etf, date, close, live, base, d1, d5, m1, m3, kind}]
+// ── 등락률 표 내보내기에 ETF 총보수 (2026-12-27 04:30 개발 작업, 04:10 메모의 다음 후보) ──
+// fill 이 "ret" 표의 ETF 줄에 r.fee = explore.js xFeeOf(sym).er(%, etfkind.js EKF 그대로 — 새 수집 없음) | null 을, o.feeState = EKF.state 를 붙인다.
+// CSV: 확인된 총보수가 있는 ETF 가 하나라도 있을 때만 맨 끝(etf_kind_by_fund_name 뒤)에 expense_ratio_pct 칸. 미수집 ETF · 주식은 빈칸(0 으로 쓰지 않음).
+// 글: 끝에 총보수 한 줄(확인 개수 · 출처 · "대조 전" · "등락률에 이미 들어 있음"). 읽는 중 · 읽기 실패는 그렇다고만 적는다.
+const cxpFeeVal = v => (typeof v === "number" && isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : null);
+const cxpFeeCsvOn = rows => (rows || []).some(r => r && r.etf && cxpFeeVal(r.fee) != null);
+const CXP_FEE_SRC = "출처 Bigdata.com ETF 요약(원자료 FMP) · 운용사 공식 공시와 대조 전 · 기준일 출처에 없음 · 총보수는 매일 조금씩 가격에서 빠지므로 등락률에 이미 들어 있음(따로 빼지 않음).";
+// csv = true 면 CSV 안내용(칸 이름을 밝힘), 아니면 글 끝 한 줄. ETF 가 없으면 "".
+function cxpFeeLine(rows, state, csv) {
+  const etf = [], seen = new Set();
+  (rows || []).forEach(r => { if (r && r.etf && !seen.has(r.sym)) { seen.add(r.sym); etf.push(r); } });
+  if (!etf.length) return "";
+  if (state === "failed") return csv ? "총보수 파일을 읽지 못해 expense_ratio_pct 칸이 빠졌습니다." : "총보수: 파일을 읽지 못해 글에 넣지 못했습니다.";
+  if (state !== "ok") return csv ? "총보수 파일을 읽는 중이라 expense_ratio_pct 칸이 아직 빠졌습니다(다 읽으면 글이 다시 채워짐)." : "총보수: 파일을 읽는 중이라 아직 빠졌습니다(다 읽으면 글이 다시 채워짐).";
+  const k = etf.filter(r => cxpFeeVal(r.fee) != null), miss = etf.length - k.length;
+  if (!k.length) return csv ? "ETF " + etf.length + "개 모두 총보수 미수집이라 expense_ratio_pct 칸을 넣지 않았습니다." : "총보수(1년): ETF " + etf.length + "개 모두 미수집.";
+  const cnt = "ETF " + etf.length + "개 가운데 " + k.length + "개 확인" + (miss ? " · " + (csv ? "빈칸 " : "나머지 ") + miss + "개는 미수집" : "");
+  if (csv) return "맨 끝 expense_ratio_pct 칸 = 총보수(1년, %) — " + k.map(r => r.sym + " " + cxpFeeVal(r.fee)).join(" · ") + " (" + cnt + "). " + CXP_FEE_SRC;
+  return "총보수(1년): " + k.map(r => { const v = cxpFeeVal(r.fee), c = Math.round(v * 100 * 100) / 100; return r.sym + " " + v.toFixed(2) + "%(1만 달러당 1년 약 " + (c >= 10 || Number.isInteger(c) ? String(Math.round(c)) : c.toFixed(1)) + "달러)"; }).join(" · ") + " (" + cnt + "). " + CXP_FEE_SRC;
+}
+// kind "ret": rows[{sym, name, etf, date, close, live, base, d1, d5, m1, m3, kind, fee}]
 // kind "day": rows[{sym, name, etf, date, base, med, sum, cells[{d, r}]}], o.days = 날짜들(오래된 날이 앞)
 // o = {sort 정렬 이름, scope 종목 범위 이름, source}
 function cmpExpText(kind, rows, fmt, o) {
@@ -611,10 +631,11 @@ function cmpExpText(kind, rows, fmt, o) {
   if (fmt === "csv" && (kind === "rel" || kind === "rkr")) return cxpCsvJoin((kind === "rel" ? cxpRelCsv(rows, o) : cxpRkrCsv(rows)), rows);
   if (fmt === "csv") {
     const kd = cxpKindCsvOn(rows);   // ETF 종류를 나눈 줄이 하나라도 있으면 맨 끝에 칸 하나(앞 칸 순서는 그대로)
+    const fe = kind === "ret" && cxpFeeCsvOn(rows);   // 확인된 총보수가 있는 ETF 가 있으면 그 뒤에 한 칸 더(04:30)
     const out = [(day ? ["ticker", "name", "type"].concat(o.days.map(d => d + "_pct"), ["total_" + o.days.length + "d_pct", "usual_abs_move_pct"])
-      : ["ticker", "name", "type", "price_date", "price", "d1_pct", "d5_pct", "d22_pct", "d63_pct", "note"]).concat(kd ? ["etf_kind_by_fund_name"] : [])];
+      : ["ticker", "name", "type", "price_date", "price", "d1_pct", "d5_pct", "d22_pct", "d63_pct", "note"]).concat(kd ? ["etf_kind_by_fund_name"] : [], fe ? ["expense_ratio_pct"] : [])];
     rows.forEach(r => out.push([r.sym, r.name || null, type(r)].concat(day ? r.cells.map(c => cxpR2(c.r)).concat([cxpR2(r.sum), cxpR2(r.med)])
-      : [r.date, cxpR2(r.close)].concat(CXP_SPANS.map(s => cxpR2(r[s[0]])), [r.live ? "장중 값(미확정)" : null]), kd ? [cxpKindFull(r) || null] : [])));
+      : [r.date, cxpR2(r.close)].concat(CXP_SPANS.map(s => cxpR2(r[s[0]])), [r.live ? "장중 값(미확정)" : null]), kd ? [cxpKindFull(r) || null] : [], fe ? [r.etf ? cxpFeeVal(r.fee) : null] : [])));
     return out.map(a => a.map(watchCsvCell).join(",")).join("\n");
   }
   const L = [], ds = [...new Set(rows.map(r => r.date))].sort(), one = ds.length === 1, live = !day && rows.some(r => r.live);
@@ -643,6 +664,7 @@ function cmpExpText(kind, rows, fmt, o) {
     L.push("", "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비. 시세가 모자란 칸은 비움(–).");
   }
   if ((kind === "ret" || day) && cxpKindCsvOn(rows)) L.push(cxpKindNote(rows));
+  if (kind === "ret") { const fl = cxpFeeLine(rows, o.feeState, false); if (fl) L.push(fl); }
   else if (kind !== "ret" && !day) { const en = cxpEtkNote(rows); if (en) L.push(en); }
   L.push("가격 기준: 분할 조정, 배당 미반영. 지난 기록이며 순서는 고른 정렬일 뿐 추천 순위가 아닙니다.");
   const f = cxpFill(rows); if (f) L.push(f);
@@ -655,7 +677,7 @@ function cxpSource(metas, syms) {
   const s = new Set(); (metas || []).forEach(t => { if (syms.includes(t.sym)) (t.segments || []).forEach(x => { if (x && x.source) s.add(x.source); }); });
   return [...s].join(" · ");
 }
-if (typeof module !== "undefined") module.exports = { CXP_FMTS, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cmpExpText };
+if (typeof module !== "undefined") module.exports = { CXP_FMTS, cxpFeeVal, cxpFeeCsvOn, cxpFeeLine, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cmpExpText };
 
 let cmpExpGive = () => {};
 if (typeof document !== "undefined") (() => {
@@ -678,15 +700,17 @@ if (typeof document !== "undefined") (() => {
       if (panel.hidden || !now) return;
       const metas = (typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers) || [], basis = typeof window.dyfBaseDay === "function" ? window.dyfBaseDay : () => null;
       const rows = now.rows.map(r => { const m = metas.find(t => t.sym === r.sym), b = books[r.sym]; let kd = null, ek = null; if (typeof cmpEtfKind === "function") { try { ek = cmpEtfKind(r.sym, b); } catch (e) { ek = null; } } if (kind === "ret" || kind === "day") kd = ek;
-        return Object.assign({ name: m ? m.name : "", etf: !!b && b.type === "etf", base: basis(r.sym), kind: kd, etk: ek }, r); });
-      const t = cmpExpText(kind, rows, fmt, { sort: now.sort, scope: now.scope, days: now.days, span: now.span, months: now.months, med: now.med, view: now.view, got: now.got, left: now.left, n: now.n, ref: now.ref, sec: now.sec, mode: now.mode, corr: now.corr, mv: now.mv, mav: now.mav, mcx: now.mcx, zon: now.zon, flp: now.flp, trl: now.trl, emv: now.emv, avx: now.avx, tgd: now.tgd, source: cxpSource(metas, rows.map(r => r.sym)) });
+        let fee = null; if (kind === "ret" && b && b.type === "etf" && typeof xFeeOf === "function") { try { const f = xFeeOf(r.sym); fee = f ? f.er : null; } catch (e) { fee = null; } }
+        return Object.assign({ name: m ? m.name : "", etf: !!b && b.type === "etf", base: basis(r.sym), kind: kd, etk: ek, fee }, r); });
+      const feeState = typeof EKF !== "undefined" && EKF ? EKF.state : "failed";
+      const t = cmpExpText(kind, rows, fmt, { sort: now.sort, scope: now.scope, days: now.days, span: now.span, months: now.months, med: now.med, view: now.view, got: now.got, left: now.left, n: now.n, ref: now.ref, sec: now.sec, mode: now.mode, corr: now.corr, mv: now.mv, mav: now.mav, mcx: now.mcx, zon: now.zon, flp: now.flp, trl: now.trl, emv: now.emv, avx: now.avx, tgd: now.tgd, feeState, source: cxpSource(metas, rows.map(r => r.sym)) });
       if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
       ta.style.whiteSpace = fmt !== "text" ? "pre" : "pre-wrap";
       if (kind === "corr") note.textContent = "고른 " + rows.length + "종목" + (fmt === "text" ? " · 보고 있는 보기 그대로, 기간 · 출처가 글에 함께 들어감" : fmt === "csv" ? " · 화면과 같은 종목 × 종목 표, 없는 값은 빈칸" : " · 쌍마다 한 줄, 지금 · 직전 · 달라진 만큼을 모두 담음" + (typeof cxpCorrKindNote === "function" ? cxpCorrKindNote(rows) : ""));
       else if (kind === "flp" && fmt === "csv") note.textContent = "지금 정렬 그대로 " + rows.length + "종목 · " + (now.flp.view === "near" ? "종목마다 경계 전부를 한 줄씩, 화면에 보이는 것은 nearest 칸에 표시" : "종목마다 한 줄") + " · 가격은 달러, 거리는 %, 없는 값은 빈칸";
       else if (kind === "trl") note.textContent = "화면에 고른 보기 그대로 " + rows.length + "종목" + (now.trl.view === "mine" ? " · 내 산 기록에서 나온 값이 들어 있음" : "") + (fmt === "csv" ? " · 가격은 달러, 등락과 거리는 %, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "emv" || kind === "avx" || kind === "tgd") note.textContent = "화면에 고른 보기와 정렬 그대로 " + rows.length + "종목" + (fmt !== "csv" ? " · 기준일 · 출처가 글에 함께 들어감" : (kind === "avx" ? " · 종목과 시작 날마다 한 줄, 거리 · 평균 가격 · 며칠째를 모두 담음" : kind === "emv" && now.emv.view === "flow" ? " · 종목마다 한 줄, 보통과 최근 발표를 모두 담음" : " · 종목마다 한 줄") + " · 등락과 비율은 %, 없는 값은 빈칸");
-      else note.textContent = "지금 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 표 프로그램에 붙여 넣을 때. " + (kind === "fin" ? "돈은 백만 달러, 비율은 %" : kind === "rel" ? "섹터 대비는 %p" : "등락률은 %") + ", 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
+      else note.textContent = "지금 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 표 프로그램에 붙여 넣을 때. " + (kind === "fin" ? "돈은 백만 달러, 비율은 %" : kind === "rel" ? "섹터 대비는 %p" : "등락률은 %") + ", 없는 값은 빈칸" + (kind === "ret" ? (() => { const fl = cxpFeeLine(rows, feeState, true); return fl ? ". " + fl : ""; })() : "") : " · 기준일 · 출처가 글에 함께 들어감");
     }
     btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? label + " 내보내기 ▾" : label + " 내보내기 접기 ▴"; say.textContent = ""; fill(); });
     copy.addEventListener("click", async () => {
