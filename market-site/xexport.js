@@ -6,6 +6,23 @@ const XEX_FMTS = [["text", "글"], ["csv", "표(CSV)"], ["sym", "티커만"]];
 const XEX_NS = [10, 30, 0];   // 위에서 몇 개. 0 = 모두
 const XEX_FOOT = "본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.";
 const xexNum = v => typeof v === "number" && isFinite(v);
+// 총보수(1년) (2026-12-27 03:10 개발 작업, 02:50 메모의 다음 후보 "목록 내보내기 CSV 에 총보수 칸"). o.fee(sym) → {er, cost} | null 은 explore.js 의 xFeeOf(etfkind.js EKF — 확인된 출처만).
+// 위에서 N개 안에 ETF 가 하나라도 있을 때만 CSV 맨 끝에 expense_ratio_pct 칸을 붙인다(주식만이면 예전 16칸 그대로 — 앞 칸 순서 그대로). 값이 없는 ETF 는 빈칸(지어내지 않음).
+const XEX_FEE_SRC = "총보수 출처: Bigdata.com ETF 요약(원자료 FMP) · 운용사 공식 공시와 대조 전 · 기준일 출처에 없음 · 총보수는 등락률에 이미 들어 있음(따로 빼지 않음)";
+function xexFeeOf(x, o) {   // → 총보수 % 숫자 | null
+  if (!o || typeof o.fee !== "function" || !isEtf(x)) return null;
+  const f = o.fee(x.sym); return f && xexNum(f.er) && f.er >= 0 ? f.er : null;
+}
+function xexFeePct(v) { return (Math.round(v * 100) / 100).toFixed(2) + "%"; }
+// 글 끝 총보수 안내 한 줄(위에서 N개 안 ETF 기준). feeState: "ok" | "loading" | "idle" | "failed"
+function xexFeeLine(top, o) {
+  const etf = top.filter(isEtf); if (!etf.length) return "";
+  const st = (o && o.feeState) || "ok";
+  if (st === "failed") return "총보수: 파일을 읽지 못해 빠짐";
+  if (st !== "ok") return "총보수: 파일을 읽는 중이라 아직 빠짐(잠시 뒤 글이 다시 채워짐)";
+  const k = etf.filter(x => xexFeeOf(x, o) != null).length;
+  return "총보수(1년): ETF " + etf.length + "개 가운데 " + k + "개 확인" + (k < etf.length ? " · 나머지 " + (etf.length - k) + "개는 미수집(빈칸)" : "") + ". " + XEX_FEE_SRC;
+}
 // list = 거르고 정렬한 종목 전부, o = {n, words, snap(없으면 null), sectors, source}
 function xexText(list, fmt, o) {
   const top = o.n > 0 ? list.slice(0, o.n) : list, S = o.snap, row = x => (S && S.items[x.sym]) || null;
@@ -13,9 +30,10 @@ function xexText(list, fmt, o) {
   if (fmt === "sym") return top.map(x => x.sym).join(", ");
   if (fmt === "csv") {
     const val = v => (xexNum(v) ? v : null);
-    const out = [["ticker", "name", "type", "sector", "industry", "close_date", "close", "day_pct", "d5_pct", "d21_pct", "volume", "dollar_volume_musd", "volume_vs_20d", "cap_or_aum_busd", "cap_date", "note"]];
+    const feeCol = top.some(isEtf) && !!(o && typeof o.fee === "function");   // 총보수 칸은 ETF 가 있을 때만, 맨 끝에
+    const out = [["ticker", "name", "type", "sector", "industry", "close_date", "close", "day_pct", "d5_pct", "d21_pct", "volume", "dollar_volume_musd", "volume_vs_20d", "cap_or_aum_busd", "cap_date", "note"].concat(feeCol ? ["expense_ratio_pct"] : [])];
     top.forEach(x => { const r = row(x); out.push([x.sym, x.name, isEtf(x) ? "ETF" : "주식", (o.sectors && o.sectors[x.sector]) || null, x.industry || null, r ? S.as_of : null]
-      .concat(r ? [r.c, r.chg, r.r5, r.r21, r.v, r.dv_m, r.vr].map(val) : [null, null, null, null, null, null, null], [val(x.cap_b), x.asof || null, r && r.check ? "큰 변동이라 확인 중" : null])); });
+      .concat(r ? [r.c, r.chg, r.r5, r.r21, r.v, r.dv_m, r.vr].map(val) : [null, null, null, null, null, null, null], [val(x.cap_b), x.asof || null, r && r.check ? "큰 변동이라 확인 중" : null], feeCol ? [xexFeeOf(x, o)] : [])); });
     return out.map(a => a.map(watchCsvCell).join(",")).join("\n");
   }
   const L = [(top.some(isEtf) ? (top.every(isEtf) ? "미국 ETF 목록" : "미국 주식 · ETF 목록") : "미국 주식 목록") + (o.words && o.words.length ? " — " + o.words.join(" · ") : ""),
@@ -30,15 +48,17 @@ function xexText(list, fmt, o) {
     const r = row(x), a = [];
     if (r) { a.push("$" + r.c.toFixed(2), "하루 " + snapPct(r.chg)); if (xexNum(r.r5)) a.push("5일 " + snapPct(r.r5)); if (xexNum(r.r21)) a.push("21일 " + snapPct(r.r21)); if (xexNum(r.vr)) a.push("거래량 평소의 " + r.vr.toFixed(1) + "배"); }
     if (xexNum(x.cap_b)) a.push((isEtf(x) ? "운용자산 " : "시총 ") + capText(x.cap_b) + "(" + (x.asof || "기준일 미표시") + ")");
+    const er = xexFeeOf(x, o); if (er != null) a.push("총보수(1년) " + xexFeePct(er));
     if (r && r.check) a.push("큰 변동이라 확인 중");
     L.push((i + 1) + ". " + x.sym + " " + (x.name || ""), "   " + (a.join(" · ") || "값 없음"));
   });
   L.push("", (S ? "5일·21일은 거래일 기준. " : "") + "순서는 고른 정렬일 뿐 추천 순위가 아닙니다.");
+  const feeLine = xexFeeLine(top, o); if (feeLine) L.push(feeLine);
   if (o.source) L.push("출처: " + o.source);
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { XEX_FMTS, XEX_NS, XEX_FOOT, xexText };
+if (typeof module !== "undefined") module.exports = { XEX_FMTS, XEX_NS, XEX_FOOT, xexText, xexFeeOf, xexFeeLine };
 
 let xexPaint = () => {};
 if (typeof document !== "undefined") (() => {
@@ -64,12 +84,15 @@ if (typeof document !== "undefined") (() => {
     const u = X.data, S = X.snapState === "ok" ? X.snap : null, c = xsvPack(X);
     const words = c ? xsvWords(c, u.sectors, u.indexes) : []; if (c && !c.sort) words.push("시가총액 큰 순");
     const src = [S && S.source ? "종가·거래량 " + S.source.split(" — ")[0] : "", u.source ? "시가총액·운용자산 " + u.source : ""].filter(Boolean).join(" / ");
-    const t = xexText(list, fmt, { n, words, snap: S, sectors: u.sectors, all: u.items, source: src });
+    const top = n ? list.slice(0, n) : list, hasEtf = top.some(isEtf);
+    const feeState = typeof EKF !== "undefined" && EKF ? EKF.state : "failed", fee = typeof xFeeOf === "function" ? s => xFeeOf(s) : null;
+    if (hasEtf && (feeState === "idle" || feeState === "loading") && typeof xFeeEnsure === "function") xFeeEnsure();   // 다 읽으면 paintExplore → 이 글이 다시 채워짐
+    const t = xexText(list, fmt, { n, words, snap: S, sectors: u.sectors, all: u.items, source: src, fee, feeState });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
     ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap";
     const k = n ? Math.min(n, list.length) : list.length;
     note.textContent = "지금 조건 · 정렬 그대로 " + list.length + "개 가운데 " + k + "개 · " + (S ? S.as_of + " 종가 기준 · 실시간 아님" : "시세 요약이 없어 가격 · 등락률은 빠짐")
-      + (fmt === "csv" ? " · 표 프로그램에 붙여 넣을 때. 등락률은 %, 거래대금은 백만 달러, 시가총액 · 운용자산은 10억 달러, 없는 값은 빈칸" : fmt === "sym" ? " · 다른 앱의 관심종목이나 관심종목 탭 “목록 가져오기”에 붙여 넣을 때(기준일 · 출처는 안 들어감)" : " · 찾은 종목 전체의 오름 · 내림 수, 기준일 · 출처가 글에 함께 들어감");
+      + (fmt === "csv" ? " · 표 프로그램에 붙여 넣을 때. 등락률은 %, 거래대금은 백만 달러, 시가총액 · 운용자산은 10억 달러, 없는 값은 빈칸" + (hasEtf && fee ? " · 맨 끝 expense_ratio_pct = ETF 총보수(1년, %) — 확인된 ETF 만(미수집은 빈칸) · 운용사 공시와 대조 전" + (feeState !== "ok" ? (feeState === "failed" ? " · 지금은 파일을 읽지 못해 비어 있음" : " · 지금은 읽는 중") : "") : "") : fmt === "sym" ? " · 다른 앱의 관심종목이나 관심종목 탭 “목록 가져오기”에 붙여 넣을 때(기준일 · 출처는 안 들어감)" : " · 찾은 종목 전체의 오름 · 내림 수, 기준일 · 출처가 글에 함께 들어감");
   }
   xexPaint = l => { list = l; box.hidden = !l.length; fill(); };
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? "목록 내보내기 ▾" : "목록 내보내기 접기 ▴"; say.textContent = ""; fill(); });
