@@ -132,7 +132,9 @@ function ekPaint(on) {
   if (!st.etfs) { sum.textContent = "수집된 목록에 ETF 가 없습니다."; list.innerHTML = ""; foot.textContent = ""; return; }
   sum.textContent = "수집된 ETF " + st.etfs + "개(운용자산 상위 100)를 종류 " + st.rows.length + "가지로 나눴습니다(펀드 이름 기준) · 운용자산 합 " + capText(st.aum)
     + (snapOk ? " · " + X.snap.as_of.slice(5).replace("-", "/") + " 종가 기준" + (ref ? ", SPY 5거래일 " + ekPc(ref.r5) + " · 21거래일 " + ekPc(ref.r21) : "") : "");
-  list.innerHTML = ekSort(st.rows, EK.sort).map(r => ekCard(r, !!snapOk, ref)).join("");
+  const sorted = ekSort(st.rows, EK.sort);
+  list.innerHTML = sorted.map(r => ekCard(r, !!snapOk, ref)).join("");
+  try { if (typeof ekxPaint === "function") { const op = sel.selectedOptions[0]; ekxPaint(sorted, { st, ref, snapOk: !!snapOk, sort: op ? op.textContent : "" }); } } catch (e) { /* 내보내기 칸만 비고 카드는 그대로 */ }   // ETF 종류별 표 내보내기(아래)
   const D = X.data;
   foot.textContent = "ETF 종류는 운용사 · 거래소의 공식 분류가 아니라 출처(" + (D.etf_source || "etfdb") + ")에 적힌 펀드 정식 이름에 든 낱말로 나눈 것입니다(이름으로 못 나누면 '이름으로 못 나눔'). "
     + "운용자산은 같은 출처의 " + (D.etf_seen_utc ? D.etf_seen_utc + " UTC " : "") + "저장본 값이며 기준일은 출처에 적혀 있지 않습니다. 운용자산 100위 밖의 ETF(SOXL 등)는 들어 있지 않습니다. "
@@ -146,4 +148,110 @@ if (typeof document !== "undefined") { const st = document.createElement("style"
   st.textContent = "#xSecView.ekOn>:not(#sView):not(#ekBox){display:none!important}#ekList .eknb{white-space:nowrap}#ekList .stop span{overflow-wrap:anywhere}"
     + "@media (min-width:820px){#ekList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;align-items:start}}";
   document.head.appendChild(st); }
-if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort };
+// ── ETF 종류별 표 내보내기 (2026-12-26 22:50 개발 작업, 로드맵 S · 21:10 메모의 다음 후보 "비교 표 내보내기에 ETF 종류별 표") ──
+// "ETF 종류별" 보기의 카드를 지금 정렬 그대로 글 / 종류 표(CSV) / ETF 별 표(CSV)로 만들어 복사한다.
+// 새 계산은 없다 — ekPaint 가 그린 ekStats · ekSort 값과 시세 요약(market_snapshot.json)의 r5 · r21 · chg 를 옮겨 적을 뿐이다. 저장하는 것은 없다.
+// 섹터별 · 테마별의 "비교 표 내보내기"(secexport.js)는 ETF 종류별 보기에서 숨겨지므로(ekOn) 이 칸이 그 자리를 맡는다. CSV 칸 모양은 watchCsvCell(watch.js)을 그대로 쓴다.
+const EKX_FMTS = [["text", "글"], ["csv", "종류 표(CSV)"], ["etf", "ETF 별 표(CSV)"]];
+const EKX_K = [["r5", "5거래일", "d5"], ["r21", "21거래일", "d21"], ["chg", "전일 대비", "d1"]];
+const ekxR2 = v => (v != null && isFinite(v) ? Math.round(v * 100) / 100 : null);
+function ekxCell(v) {
+  if (typeof watchCsvCell === "function") return watchCsvCell(v);
+  if (v == null) return ""; if (typeof v === "number") return isFinite(v) ? String(v) : "";
+  let t = String(v).replace(/\r\n?/g, "\n"); if (/^[=+\-@\t]/.test(t)) t = "'" + t;
+  return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+const ekxCsv = out => out.map(a => a.map(ekxCell).join(",")).join("\n");
+const ekxPp = v => ekPc(v).replace("%", "%p");
+// ETF 하나의 시세 상태: [상태, 값 묶음 | null]
+function ekxQ(snap, sym) { const q = snap && snap[sym]; return !snap ? ["no_snapshot", null] : !q ? ["no_quote", null] : q.check ? ["check", null] : ["ok", q]; }
+// rows = ekSort 로 정렬한 종류 줄(ekStats 의 rows), fmt = "text" | "csv" | "etf"
+// o = {snap 시세 요약 items | null, asOf 종가 기준일 | null, ref {r5, r21} SPY | null, sort 정렬 이름, etfs, aum, etfSource, seen 운용자산 저장 시각(UTC), snapSource}
+function ekxText(rows, fmt, o) {
+  if (!rows || !rows.length) return "";
+  o = o || {}; const S = o.snap || null, has = !!(S && o.asOf), ref = o.ref || null;
+  if (fmt === "csv") {
+    const head = ["kind_id", "kind_by_fund_name", "etfs", "aum_busd", "aum_missing", "details", "largest"];
+    EKX_K.forEach(k => head.push(k[2] + "_aumweighted_pct", k[2] + "_median_pct", k[2] + "_up", k[2] + "_down", k[2] + "_counted"));
+    head.push("d5_vs_spy_pp", "d21_vs_spy_pp", "no_average", "price_missing", "check_excluded", "close_date");
+    const out = [head];
+    rows.forEach(r => {
+      const a = [r.id, r.label, r.n, ekxR2(r.aum), r.aumMiss, r.details.map(d => d.t + " " + d.n).join(" / "), r.members.slice(0, 3).map(x => x.sym).join(" ")];
+      EKX_K.forEach(k => { const q = has && r.ret ? r.ret[k[0]] : null; a.push.apply(a, q ? [ekxR2(q.wavg), ekxR2(q.median), q.up, q.down, q.n] : [null, null, null, null, null]); });
+      const dv = k => { const q = has && r.ret ? r.ret[k] : null; return q && q.wavg != null && ref && ref[k] != null ? ekxR2(q.wavg - ref[k]) : null; };
+      a.push(dv("r5"), dv("r21"), r.noavg ? "yes" : "no", has ? r.miss : null, has ? r.check : null, has ? o.asOf : null);
+      out.push(a);
+    });
+    return ekxCsv(out);
+  }
+  if (fmt === "etf") {
+    const out = [["kind_id", "kind_by_fund_name", "detail", "symbol", "name", "aum_busd", "d1_pct", "d5_pct", "d21_pct", "close_date", "price_status"]];
+    rows.forEach(r => r.members.forEach(x => {
+      const [st, q] = ekxQ(S, x.sym);
+      out.push([r.id, r.label, x.detail || null, x.sym, x.name || null, ekxR2(x.cap_b > 0 ? x.cap_b : null), q ? ekxR2(q.chg) : null, q ? ekxR2(q.r5) : null, q ? ekxR2(q.r21) : null, q ? o.asOf : null, st]);
+    }));
+    return ekxCsv(out);
+  }
+  const L = ["미국 ETF 종류별 비교 — " + (o.sort || "운용자산 합 큰 순"),
+    "수집된 ETF " + o.etfs + "개(운용자산 상위 100) · 종류 " + rows.length + "가지(펀드 이름 기준) · 운용자산 합 " + capText(o.aum) + " · " + (has ? o.asOf + " 종가 기준 · 실시간 아님" : "시세 요약 없음(수익률 빠짐)")];
+  if (has && ref) L.push("SPY 같은 기간: 5거래일 " + ekPc(ref.r5) + " · 21거래일 " + ekPc(ref.r21));
+  L.push("");
+  rows.forEach((r, i) => {
+    L.push((i + 1) + ". " + r.label + " — ETF " + r.n + "개 · 운용자산 합 " + capText(r.aum) + (r.aumMiss ? " (운용자산 모름 " + r.aumMiss + "개)" : ""));
+    if (has && r.noavg) {
+      L.push("   오르는 쪽 · 내리는 쪽 · 배수가 섞여 평균을 내지 않음. ETF 별:");
+      r.members.forEach(x => { const [st, q] = ekxQ(S, x.sym); L.push("   - " + x.sym + (q ? " 5거래일 " + ekPc(q.r5) + " · 21거래일 " + ekPc(q.r21) : st === "check" ? " 큰 변동이라 확인 중" : " 시세 요약 없음")); });
+    } else if (has && r.ret) {
+      L.push("   " + EKX_K.map(k => { const q = r.ret[k[0]]; return !q ? k[1] + " 값 없음" : k[1] + " " + ekPc(q.wavg) + "(가운데 " + ekPc(q.median) + ", 오름 " + q.up + " · 내림 " + q.down + (k[0] !== "chg" && ref && ref[k[0]] != null && q.wavg != null ? ", SPY 대비 " + ekxPp(q.wavg - ref[k[0]]) : "") + ")"; }).join(" · "));
+      if (r.miss || r.check) L.push("   " + [r.miss ? "시세 요약 없음 " + r.miss + "개" : "", r.check ? "큰 변동이라 확인 중 " + r.check + "개 뺌" : ""].filter(Boolean).join(" · "));
+    }
+    L.push("   세부(숫자는 ETF 수): " + r.details.map(d => d.t + " " + d.n).join(", "));
+    L.push("   운용자산 큰 ETF: " + r.members.slice(0, 3).map(x => x.sym + " " + capText(x.cap_b)).join(" · "));
+  });
+  L.push("");
+  L.push("ETF 종류는 운용사 · 거래소의 공식 분류가 아니라 펀드 정식 이름에 든 낱말로 나눈 것입니다.");
+  if (has) L.push("수익률: " + o.asOf + " 종가를 5거래일 · 21거래일 · 하루 전 종가와 견준 값(분할 조정, 분배금 미반영). '가중'은 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균 − SPY 같은 기간 등락률(%p). 같은 지수를 따르는 ETF(VOO · SPY · IVV 등)는 따로 셉니다. 40% 넘게 움직여 확인 중인 ETF 는 뺍니다.");
+  L.push("과거 등락의 집계일 뿐 앞으로의 움직임을 뜻하지 않습니다. 순서는 고른 정렬일 뿐 추천 순위가 아닙니다.");
+  L.push("운용자산 출처: " + (o.etfSource || "etfdb") + (o.seen ? " " + o.seen + " UTC 저장본(기준일은 출처에 적혀 있지 않음)" : ""));
+  if (has && o.snapSource) L.push("종가 출처: " + String(o.snapSource).split(" — ")[0]);
+  L.push(typeof XEX_FOOT !== "undefined" ? XEX_FOOT : "본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
+  return L.join("\n");
+}
+let ekxPaint = () => {};
+if (typeof document !== "undefined") (() => {
+  const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
+  const css = mk("style"); css.textContent = "#ekxBox{display:flex;flex-direction:column;gap:8px;margin:0 0 10px}#ekxBox>.wbtn{align-self:flex-start}#ekxBox .seg{flex-wrap:wrap}#ekxBox .seg button{min-height:40px}#ekxBox .ekxa{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}#ekxBox p{overflow-wrap:anywhere}#ekxBox textarea{width:100%;box-sizing:border-box;font-size:13px}"; document.head.appendChild(css);
+  const SHUT = "ETF 종류별 표 내보내기 ▾", box = mk("section", "ekxBox", "wxbox"), btn = mk("button", "ekxBtn", "wbtn", SHUT), panel = mk("div", "ekxPanel", "wxpanel");
+  box.setAttribute("aria-label", "ETF 종류별 표 내보내기"); panel.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", "ekxPanel");
+  let fmt = "text", now = null;
+  const seg = mk("div", "", "seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "내보낼 모양");
+  EKX_FMTS.forEach(([v, w]) => { const b = mk("button", "", "", w); b.dataset.ekxf = v; b.setAttribute("aria-pressed", String(v === fmt)); b.addEventListener("click", () => { fmt = v; [...seg.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); fill(); }); seg.appendChild(b); });
+  const ta = mk("textarea", "ekxText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글");
+  const acts = mk("div", "", "ekxa"), copy = mk("button", "ekxCopy", "wbtn on", "복사"), say = mk("span", "ekxState", "wqstate"), note = mk("p", "ekxNote", "wqnote"); say.setAttribute("role", "status");
+  acts.append(copy, say); panel.append(seg, ta, acts, note); box.append(btn, panel);
+  function fill() {
+    if (panel.hidden || !now) return;
+    const D = (typeof X !== "undefined" && X.data) || {}, snap = now.snapOk ? X.snap : null;
+    const t = ekxText(now.rows, fmt, { snap: snap ? snap.items : null, asOf: snap ? snap.as_of : null, ref: now.ref, sort: now.sort, etfs: now.st.etfs, aum: now.st.aum, etfSource: D.etf_source || "etfdb", seen: D.etf_seen_utc || "", snapSource: snap ? snap.source : "" });
+    if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
+    ta.style.whiteSpace = fmt === "text" ? "pre-wrap" : "pre"; copy.disabled = !t;
+    const n = fmt === "etf" ? now.rows.reduce((s, r) => s + r.n, 0) : now.rows.length;
+    note.textContent = "지금 정렬 그대로 " + (fmt === "etf" ? "ETF " + n + "개(종류 차례 · 종류 안은 운용자산 큰 순)" : "종류 " + n + "가지") + " · "
+      + (snap ? snap.as_of + " 종가 기준 · 실시간 아님" : "시세 요약이 없어 수익률은 빠짐")
+      + (fmt === "text" ? " · 기준일 · 출처가 글에 함께 들어감" : " · 표 프로그램에 붙여 넣을 때. 수익률은 %, 운용자산은 10억 달러, 없는 값은 빈칸" + (fmt === "etf" ? ", price_status: ok 값 있음 · no_quote 시세 요약 없음 · check 큰 변동이라 확인 중" : ", 레버리지 · 인버스는 no_average = yes(평균 칸 빈칸)"))
+      + " · 종류는 펀드 이름 기준(운용사 공식 분류 아님)";
+  }
+  btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? SHUT : "ETF 종류별 표 내보내기 접기 ▴"; say.textContent = ""; fill(); });
+  copy.addEventListener("click", async () => {
+    const t = ta.value; let ok = false; if (!t) return;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
+    if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  ekxPaint = (rows, info) => {
+    now = Object.assign({ rows }, info);
+    const list = document.getElementById("ekList"); if (list && box.nextElementSibling !== list) list.before(box);
+    box.hidden = !rows.length; fill();
+  };
+})();
+if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS };
