@@ -106,6 +106,43 @@ function cmpEtfKindCss() {
   st.textContent = "#cmpTable th small.cmpkind{display:block;margin:-6px 0 4px 30px;font-size:11px;font-weight:400;color:var(--soft);white-space:nowrap;line-height:1.2;text-align:left}@media (max-width:379px){#cmpTable th small.cmpkind{margin-left:22px}}";
   document.head.appendChild(st);
 }
+// ── 기간 등락률 표의 ETF 총보수 (2026-12-27 03:31 개발 작업, 03:10 메모의 다음 후보 "비교 탭 ETF 줄에 총보수") ──
+// 값은 etfkind.js 의 EKF(ekfLoad — data/etf_fees.json + data/etf/<티커>.json 의 expense_ratio, 확인된 출처만)를 explore.js 의 xFeeOf 로 그대로 쓴다(새 수집 없음).
+// 값이 없는 ETF 는 줄에 아무것도 붙이지 않고 표 아래 글에 "미수집"으로 적는다(지어내지 않음). 총보수는 등락률에 이미 들어 있다(따로 빼지 않음).
+const CMP_FEE = { wait: false };
+// sym 의 총보수 {er, cost} 또는 null. m 을 주면 그것으로(시험용).
+function cmpFeeOf(sym, m) {
+  if (typeof xFeeOf !== "function") return null;
+  try { return xFeeOf(sym, m); } catch (e) { return null; }
+}
+const cmpFeePct = v => (Math.round(v * 100) / 100).toFixed(2) + "%";
+// 표 아래 글: ETF 가 없으면 "". state = EKF.state(시험 때 직접 줌).
+function cmpFeeNote(syms, bookMap, m, state) {
+  const etfs = (syms || []).filter(s => bookMap[s] && bookMap[s].type === "etf"); if (!etfs.length) return "";
+  if (state === "idle" || state === "loading") return " 총보수: 파일을 읽는 중이라 잠시 뒤 표에 붙습니다.";
+  if (state !== "ok") return " 총보수: 파일을 읽지 못해 표에 붙이지 못했습니다.";
+  const known = [], miss = [];
+  etfs.forEach(s => { const f = cmpFeeOf(s, m); if (f) known.push({ s, f }); else miss.push(s); });
+  if (!known.length) return " 총보수(1년): " + miss.join("·") + " 미수집.";
+  const cost = c => (c >= 10 || Number.isInteger(c) ? String(Math.round(c)) : c.toFixed(1));
+  return " 총보수(1년, 확인된 출처 값만 — Bigdata.com ETF 요약 · 원자료 FMP, 운용사 공시와 대조 전, 기준일 출처에 없음): "
+    + known.map(k => k.s + " " + cmpFeePct(k.f.er) + "(1만 달러당 1년 약 " + cost(k.f.cost) + "달러)").join(" · ")
+    + (miss.length ? " · " + miss.join("·") + " 미수집" : "") + ". 총보수는 매일 조금씩 가격에서 빠지므로 표의 등락률에 이미 들어 있습니다(따로 빼지 않음).";
+}
+// 줄 안 짧은 글("보수 0.18%"). 값이 없으면 "".
+function cmpFeeShort(sym, m) { const f = cmpFeeOf(sym, m); return f ? "보수 " + cmpFeePct(f.er) : ""; }
+// 표에 ETF 가 있을 때 한 번만 총보수 파일을 읽게 하고, 다 읽으면 표를 다시 그린다.
+function cmpFeeEnsure(syms, bookMap) {
+  if (CMP_FEE.wait || typeof EKF === "undefined" || typeof ekfLoad !== "function") return;
+  if (EKF.state !== "idle" && EKF.state !== "loading") return;
+  if (!(syms || []).some(s => bookMap[s] && bookMap[s].type === "etf")) return;
+  CMP_FEE.wait = true;
+  (async () => {
+    try { if (EKF.state === "idle") await ekfLoad(); let n = 0; while (EKF.state === "loading" && n++ < 100) await new Promise(r => setTimeout(r, 200)); } catch (e) { /* 총보수 글만 빠짐 */ }
+    CMP_FEE.wait = false; try { renderCompare(); } catch (e) {}
+  })();
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { cmpFeeNote, cmpFeeShort });
 
 function renderCompare() {
   if (!cmp.ready) return;
@@ -137,11 +174,12 @@ function renderCompare() {
   });
   const head = (key, label) => `<th scope="col" aria-sort="${k === key ? (cmp.sortDir < 0 ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${key}">${label}${k === key ? (cmp.sortDir < 0 ? " ▼" : " ▲") : ""}</button></th>`;
   $("cmpTable").innerHTML = `<thead><tr><th scope="col"><button type="button" data-sort="order">종목</button></th>${head("d1", "1일")}${head("d5", "5일")}${head("m1", "1개월")}${head("m3", "3개월")}</tr></thead><tbody>` +
-    rowsOf.map(r => `<tr><th scope="row"><button type="button" class="go" data-open="${r.s}"><i style="background:${cmpColor(r.s)}"></i>${r.s}${books[r.s].type === "etf" ? "<em>ETF</em>" : ""}</button>${(k2 => k2 ? `<small class="cmpkind" title="${cmpKEsc(k2.full)} (펀드 이름 기준, 운용사 공식 분류 아님)">${cmpKEsc(k2.short)}</small>` : "")(cmpEtfKind(r.s, books[r.s]))}</th>` +
+    rowsOf.map(r => `<tr><th scope="row"><button type="button" class="go" data-open="${r.s}"><i style="background:${cmpColor(r.s)}"></i>${r.s}${books[r.s].type === "etf" ? "<em>ETF</em>" : ""}</button>${((k2, fs) => k2 || fs ? `<small class="cmpkind" title="${cmpKEsc((k2 ? k2.full + " (펀드 이름 기준, 운용사 공식 분류 아님)" : "") + (k2 && fs ? " · " : "") + (fs ? "총보수(1년) — Bigdata.com ETF 요약(원자료 FMP), 운용사 공시와 대조 전, 등락률에 이미 들어 있음" : ""))}">${cmpKEsc((k2 ? k2.short : "") + (k2 && fs ? " · " : "") + fs)}</small>` : "")(cmpEtfKind(r.s, books[r.s]), books[r.s].type === "etf" ? cmpFeeShort(r.s) : "")}</th>` +
       ["d1", "d5", "m1", "m3"].map(key => `<td class="num ${pctTone(r[key])}">${pctText(r[key])}</td>`).join("") + `</tr>`).join("") + `</tbody>`;
   const short = rowsOf.filter(r => r.m3 == null).length, least = Math.min(...rowsOf.map(r => r.days));
-  $("cmpFoot").textContent = "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비." + (short ? " 3개월 칸은 시세가 64거래일 이상 쌓이면 표시됩니다(지금 가장 짧은 종목 " + least + "거래일)." : "") + " 표의 등락률은 종목마다 자기 마지막 시세일 기준입니다(기준일은 맨 위 \"데이터 상태\"에서 확인)." + cmpEtfKindNote(rowsOf.map(r => r.s), books) + " 과거 시세의 단순 비교이며, 과거 수익률이 미래 성과를 보장하지 않습니다.";
+  $("cmpFoot").textContent = "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비." + (short ? " 3개월 칸은 시세가 64거래일 이상 쌓이면 표시됩니다(지금 가장 짧은 종목 " + least + "거래일)." : "") + " 표의 등락률은 종목마다 자기 마지막 시세일 기준입니다(기준일은 맨 위 \"데이터 상태\"에서 확인)." + cmpEtfKindNote(rowsOf.map(r => r.s), books) + (() => { try { return cmpFeeNote(rowsOf.map(r => r.s), books, null, typeof EKF !== "undefined" ? EKF.state : "none"); } catch (e) { return ""; } })() + " 과거 시세의 단순 비교이며, 과거 수익률이 미래 성과를 보장하지 않습니다.";
   try { cmpEtfKindCss(); } catch (e) {}
+  try { cmpFeeEnsure(rowsOf.map(r => r.s), books); } catch (e) { /* 총보수 글만 빠짐 */ }
   try {   // 표 내보내기(cmpexport.js) — 방금 그린 줄을 그대로 넘긴다
     if (typeof cmpExpGive === "function") cmpExpGive("ret", { scope: "관심종목", sort: k === "order" ? "내 순서" : ({ d1: "1일", d5: "5일", m1: "1개월", m3: "3개월" })[k] + " 등락률 " + (cmp.sortDir < 0 ? "높은" : "낮은") + " 순",
       rows: rowsOf.map(r => { const z = books[r.s].rows[books[r.s].rows.length - 1]; return { sym: r.s, date: z.d, close: z.c, live: !!z.live, d1: r.d1, d5: r.d5, m1: r.m1, m3: r.m3 }; }) });
