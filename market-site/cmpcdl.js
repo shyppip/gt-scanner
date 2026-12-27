@@ -7,6 +7,7 @@
 // candle.js · compare.js(cmpScope* · cmpColor · cddGoTo) · adxcmp.js 다음에, cmpseen.js 앞에 불러온다.
 // 차트 탭 칸의 "비교 탭에서 관심종목 전체와 보기" 단추(candle.js #chartCdlGo, data-n = 기간 · data-h = 며칠 뒤 · data-k = 마지막 봉 첫 모양)를 누르면 같은 기간 · 며칠 뒤 · 모양으로 연다.
 // cdcRow · cdcSort · cdcCount 는 node 로 테스트할 수 있다.
+// 2026-12-28 02:50 회차: "마지막 봉" 칸 맨 아래에 주봉 모양 한 줄(cdcWkCell — candle.js cdlWeek 그대로, 저장된 마지막 주의 모양 기호, 덜 끝난 주는 *, 고른 모양이면 굵게) + 요약 글에 "이번 주 주봉이 고른 모양인 종목".
 // 2026-12-28 01:50 회차: 그린 표를 cmpexport.js "캔들 표 내보내기"(cmpExpGive("cdl", …))에 넘긴다 — 화면 정렬 · 범위 · 모양 · 기간 그대로, 새 계산 없음(give).
 const CDC_KEY = "cmp-cdl-v1", CDC_SORTS = ["order", "n", "med", "base", "ago"];
 // sym, T = cdlTable(rows, span, h) 결과, kind = CDL_KINDS 의 key 하나, lastK = 마지막 봉의 모양 목록
@@ -27,7 +28,15 @@ function cdcCount(rows, nmin) {
   return { n: L.length, hi: pick(1), lo: pick(-1), same: pick(0), enough: rows.filter(x => x.K && x.K.apart.n >= (nmin || 10)).map(x => x.sym),
     now: rows.filter(x => x.lastK.indexOf(x.kind) >= 0).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { CDC_SORTS, cdcRow, cdcSort, cdcCount };
+// K = candle.js cdlWeek(rows) 결과, mark = 모양 → 기호, kind = 고른 모양 → 칸에 넣을 주봉 한 줄 {t, on(고른 모양이 마지막 주에 있음), tip}
+// 마지막 주 = 저장된 마지막 주(덜 끝났으면 * — 주말까지 바뀔 수 있음). 모양이 없으면 "–". 새 기준 없음(candle.js 다섯 모양 그대로)
+function cdcWkCell(K, mark, kind) {
+  if (!K || !K.ok) return { t: "주봉 –", on: false, tip: K && K.why === "nofn" ? "주봉을 만드는 계산을 불러오지 못함" : "저장된 주가 모자라 주봉 모양을 셀 수 없음" };
+  const w = K.now, M = mark || {}, k = Array.isArray(w.k) ? w.k : [], ds = (w.d0 || "").slice(5).replace("-", "/") + "~" + (w.d || "").slice(5).replace("-", "/");
+  return { t: "주봉 " + (k.length ? k.map(x => M[x] || x).join("") : "–") + (K.partial ? "*" : ""), on: k.indexOf(kind) >= 0,
+    tip: (K.partial ? "이번 주(아직 안 끝남, " : "마지막 주(") + ds + " · " + w.days + "거래일)" };
+}
+if (typeof module !== "undefined") module.exports = { CDC_SORTS, cdcRow, cdcSort, cdcCount, cdcWkCell };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof cdlTable === "function") (function () {
   const S = { key: "order", dir: -1, kind: "doji", n: 252, h: 5 };
@@ -52,7 +61,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
         + T + " thead th button span," + T + " thead th button small{display:block}" + T + " thead th button small{font-size:10.5px;font-weight:400;color:var(--muted)}" + T + " thead th[aria-sort] button span{color:var(--ink);font-weight:600}"
         + T + " tbody th{vertical-align:top}" + T + " tbody th .go{padding:9px 2px 9px 12px}" + T + " td{padding:9px 6px 9px 0;font-size:12.5px;vertical-align:top}" + T + " td.cdcm{font-weight:600}"
         + T + " td small{display:block;font-family:var(--body);font-size:11px;font-weight:400;color:var(--muted);line-height:1.35;white-space:normal;word-break:keep-all}" + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:12px;white-space:normal}"
-        + T + " tbody tr[data-cdcnow] td.cdcl{color:var(--ink);font-weight:700}"
+        + T + " tbody tr[data-cdcnow] td.cdcl{color:var(--ink);font-weight:700}" + T + " td small.cdcwk{color:var(--soft)}" + T + " td small.cdcwk[data-on]{color:var(--ink);font-weight:700}"
         + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:4px;font-size:11.5px}" + T + " td small{font-size:10.5px}" + T + " thead th button{padding-right:4px}}";
       b.appendChild(st);
       b.appendChild(make("h2", "캔들 모양이 나온 날 뒤 (지난 기간)", "dsh"));
@@ -90,7 +99,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
     const t = $id("cmpCdlTable"), sum = $id("cmpCdlSum"), wrap = $id("cmpCdlWrap"), foot = $id("cmpCdlFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
     const syms = cmpScopeNow().filter(s => books[s] && books[s].rows); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give(null); return; }
     const h = S.h, kn = nameOf(S.kind);
-    const rows = syms.map(s => { const T = cdlTable(books[s].rows, S.n, h), R = T.R, lk = R.length >= 2 ? cdlDays(R.slice(-2)).pop().k : []; return cdcRow(s, T, S.kind, lk); });
+    const rows = syms.map(s => { const T = cdlTable(books[s].rows, S.n, h), R = T.R, lk = R.length >= 2 ? cdlDays(R.slice(-2)).pop().k : [], o = cdcRow(s, T, S.kind, lk);
+      try { o.wk = typeof cdlWeek === "function" ? cdcWkCell(cdlWeek(books[s].rows), MARK, S.kind) : null; } catch (e) { o.wk = null; }   // 주봉 한 줄(2026-12-28 02:50) — 실패해도 표는 그대로
+      return o; });
     wrap.hidden = false;
     const hr = make("tr");
     [["order", "종목", ""], ["n", "나온 날", "몇 번"], ["med", h + "일 뒤", "그 모양 뒤"], ["base", h + "일 뒤", "모든 날"], ["ago", "마지막 봉", "최근 나온 날"]].forEach(c => {
@@ -114,7 +125,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
       const td = cell(lt, x.lastDay ? ymd(x.lastDay) : "센 기간에 없음", "cdcl",
         (x.lastK.length ? "마지막 봉 " + (x.date ? ymd(x.date) : "") + ": " + x.lastK.map(nameOf).join(" · ") : "마지막 봉은 정해 둔 다섯 모양 아님") + (x.lastDay ? ". " + kn + " 최근 " + ymd(x.lastDay) : ""));
       if (x.lastDay) td.appendChild(make("small", x.ago ? x.ago + "거래일 전" : "마지막 봉"));
-      td.setAttribute("aria-label", (x.lastK.length ? "마지막 봉 " + x.lastK.map(nameOf).join(" · ") : "마지막 봉 정해 둔 모양 아님") + ", " + kn + (x.lastDay ? " 최근 " + ymd(x.lastDay) : " 센 기간에 없음"));
+      if (x.wk) { const w = td.appendChild(make("small", x.wk.t, "cdcwk")); if (x.wk.on) w.dataset.on = "1"; td.title += ". 주봉 " + x.wk.tip + ": " + x.wk.t.replace(/^주봉 /, ""); }
+      td.setAttribute("aria-label", (x.lastK.length ? "마지막 봉 " + x.lastK.map(nameOf).join(" · ") : "마지막 봉 정해 둔 모양 아님") + ", " + kn + (x.lastDay ? " 최근 " + ymd(x.lastDay) : " 센 기간에 없음")
+        + (x.wk ? ", 주봉 " + x.wk.tip + " " + (x.wk.t === "주봉 –" || x.wk.t === "주봉 –*" ? "정해 둔 모양 아님" : x.wk.t.replace(/^주봉 /, "")) : ""));
       if (x.lastK.indexOf(S.kind) >= 0) tr.dataset.cdcnow = "1";
     });
     const C = cdcCount(rows, CDL_NMIN), last = rows.map(x => x.date).filter(Boolean).sort().pop(), tot = rows.reduce((s, x) => s + x.n, 0);
@@ -124,13 +137,14 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
     else msg += h + "거래일 뒤 가운데 값이 같은 종목의 모든 날보다 " + [part(C.hi, "높았던 종목"), part(C.lo, "낮았던 종목"), part(C.same, "거의 같았던 종목")].filter(Boolean).join(", ") + " / " + C.n + "개. "
       + (C.enough.length ? "서로 겹치지 않는 날이 " + CDL_NMIN + "번 이상인 종목은 " + C.enough.length + "개뿐이라" : "어느 종목도 서로 겹치지 않는 날이 " + CDL_NMIN + "번이 안 돼") + " 차이는 우연일 수 있습니다.";
     if (C.now.length) msg += " 마지막 봉이 " + kn + "인 종목: " + C.now.join(" · ") + ".";
+    { const wn = rows.filter(x => x.wk && x.wk.on).map(x => x.sym + (x.wk.t.slice(-1) === "*" ? "*" : "")); if (wn.length) msg += " 저장된 마지막 주의 주봉이 " + kn + "인 종목: " + wn.join(" · ") + "."; }
     sum.textContent = msg;
     give(rows, C, last, tot);
     const odd = rows.filter(x => x.date && last && x.date !== last);
     foot.textContent = (odd.length ? "마지막 거래일이 다른 종목: " + odd.map(x => x.sym + " " + ymd(x.date)).join(", ") + ". " : "")
       + "모양 정의는 차트 탭 \"캔들 모양이 이랬던 날 뒤\" 칸과 같음(그날 봉만, 장악형은 전날 봉까지): 도지 = 몸통 ≤ 하루 폭의 10%, 긴 아래꼬리 = 아래꼬리 ≥ 몸통의 2배 · 위꼬리 ≤ 몸통, 긴 위꼬리 = 그 반대, 상승 · 하락 장악형 = 전날과 반대 색 봉의 몸통이 전날 몸통을 감쌈. 앞뒤 흐름은 따지지 않음. "
       + h + "일 뒤 = 그날 종가에서 " + h + "거래일 뒤 종가까지 등락의 가운데 값, 모든 날 = 같은 기간 모든 날의 같은 값(견줄 기준). 작은 글씨 오른 % = 그 뒤 오른 비율, 표본 부족 = 서로 " + h + "거래일 이상 떨어진 날이 " + CDL_NMIN + "번이 안 됨, 대기 = 아직 " + h + "거래일이 안 지난 날. "
-      + "마지막 봉 = 맨 끝 확정 봉의 모양 기호(+ 도지 · ▲ 긴 아래꼬리 · ▼ 긴 위꼬리 · ⇑ 상승 장악형 · ⇓ 하락 장악형, 고른 모양이면 굵게), 아래 작은 글씨 = 고른 모양이 가장 최근 나온 날. 칸을 길게 누르거나 마우스를 올리면 평균 · 95% 구간. "
+      + "마지막 봉 = 맨 끝 확정 봉의 모양 기호(+ 도지 · ▲ 긴 아래꼬리 · ▼ 긴 위꼬리 · ⇑ 상승 장악형 · ⇓ 하락 장악형, 고른 모양이면 굵게), 아래 작은 글씨 = 고른 모양이 가장 최근 나온 날, 맨 아래 \"주봉\" = 일봉을 월~금 한 주로 묶은 저장된 마지막 주 봉의 모양 기호(같은 다섯 기준, – = 다섯 모양 아님, * = 아직 덜 끝난 주라 주말까지 바뀔 수 있음, 고른 모양이면 굵게 — 차트 탭 캔들 칸의 주봉 줄과 같은 셈). 칸을 길게 누르거나 마우스를 올리면 평균 · 95% 구간. "
       + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영)" + (last ? " " + ymd(last) + "까지" : "") + ", 1년 = 최근 252거래일. 시가 · 고가 · 저가는 공급자 기준이라 다른 곳의 캔들과 조금 다를 수 있고, 종목끼리 같이 움직여 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며 매수·매도 추천이 아닙니다.";
   }
