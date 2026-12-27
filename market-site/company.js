@@ -443,9 +443,15 @@ function openCompany(sym) {
   exploreMode("company");
   scrollTo({ top: 0 });
 }
+// 기업 정보의 "← ○○로 돌아가기"(2026-12-27 개발 작업): 시장 탐색 밖의 어느 탭에서 열었든 그 탭 이름으로 적고 그 탭으로 돌아간다.
+// 예전에는 차트·관심종목만 이름이 맞았고(비교·보고서는 "종목 목록으로"라고 적힌 채 그 탭으로 감), 렌즈·뉴스·일정에서 열면 시장 탐색 목록으로 갔다.
+const CO_BACK_NAME = { chart: "차트로", watch: "관심종목으로", compare: "비교로", news: "뉴스로", lens: "렌즈로", calendar: "일정으로", report: "보고서로", "explore-sector": "섹터 비교로" };
+function coBackTab(from) { return from && from !== "explore" && from.indexOf("explore-") !== 0 && Object.prototype.hasOwnProperty.call(CO_BACK_NAME, from) ? from : ""; }
+function coBackLabel(from) { return Object.prototype.hasOwnProperty.call(CO_BACK_NAME, from || "") ? CO_BACK_NAME[from] : "종목 목록으로"; }
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coBackTab, coBackLabel });
 function closeCompany() {
   const from = CO.from; CO.sym = null;
-  if (from === "chart" || from === "watch" || from === "compare" || from === "report") { X.mode = "list"; exploreMode("list"); showTab(from); return; }
+  const tab = coBackTab(from); if (tab) { X.mode = "list"; exploreMode("list"); showTab(tab); return; }
   exploreMode(from === "explore-sector" ? "sector" : "list");
 }
 
@@ -682,7 +688,7 @@ function paintCompany() {
       peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(px.industry)})의 다른 종목이 없습니다.</p>`;
     }
   }
-  const back = CO.from === "chart" ? "차트로" : CO.from === "watch" ? "관심종목으로" : CO.from === "explore-sector" ? "섹터 비교로" : "종목 목록으로";
+  const back = coBackLabel(CO.from);
   box.innerHTML = `<button type="button" class="wbtn" data-co="back">← ${back} 돌아가기</button>
     <section class="cohead"><span class="wname"><b>${esc(s)}</b>${isEtf ? "<em>ETF</em>" : ""}<small>${esc(name)}</small></span><div class="xacts">${acts}</div></section>
     <p class="wmsg" role="status">${esc(X.msg)}</p>
