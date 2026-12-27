@@ -7,6 +7,7 @@
 // 2026-12-27 22:50: "종목 목록" 보기(x:list)에도 단다 — 목록 위 안내 줄(#xListView > .xsort)의 "찾은 종목 N개" 글(span#xCount) 끝에 붙인다.
 // 2026-12-27 23:10: "등락 흐름으로 종목 거르기"(x:flow — 제목 p#xFlowHead 글 끝) · "저장한 조건"(x:saved — 머리 줄 .xsvh 의 "지우기" 단추 바로 왼쪽)에도 단다.
 // 2026-12-27 23:33: "찾은 종목 목록 내보내기"(x:export) · "섹터 · 테마 비교 표 내보내기"(x:secexport)에도 단다 — 펼친 칸의 "복사" 단추 바로 오른쪽(GH_AFTER). 접혀 있으면 안 보인다.
+// 2026-12-27 23:50: 비교 탭 표 내보내기 칸 17곳(x:cmpexport · x:ddexport … — cmpexport.js 의 #cxp…Panel)에도 단다 — 펼친 칸 "복사" 바로 오른쪽(GH_AFTER, 시장 탐색 내보내기와 같은 자리).
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
   "chart:거래량은 어느 쪽에 실렸나": ["거래량 · 거래대금", "종가", "등락률"],
@@ -55,8 +56,32 @@ const GH_MORE = {
   // 2026-12-27 23:33: 내보내기 두 칸 — xexport.js(+ 글에 함께 들어가는 xstat.js 줄) · secexport.js 의 화면 글(주석 아닌 줄)에 그 말이 있는 것만
   // (xexport "종가 기준" · "5일·21일은 거래일 기준" · 거래량 · 거래대금 · 시가총액 · 운용자산 · 총보수 · 섹터(또는 산업) · ETF · xstat 가운데 값 / secexport "50일선 · 200일선" · "ad_line = 등락선" · 시장 폭 · "%p" · "분할 조정 · 배당 미반영")
   "explore:찾은 종목 목록 내보내기": ["종가", "등락률", "거래일", "거래량 · 거래대금", "시가총액", "총보수 · 운용자산", "섹터 · 산업 · 테마", "ETF", "가운데 값 (중앙값)"],
-  "explore:섹터 · 테마 비교 표 내보내기": ["종가", "거래일", "시가총액", "섹터 · 산업 · 테마", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "이동평균선", "시장 폭", "등락선", "분할 조정", "배당 미반영"]
+  "explore:섹터 · 테마 비교 표 내보내기": ["종가", "거래일", "시가총액", "섹터 · 산업 · 테마", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "이동평균선", "시장 폭", "등락선", "분할 조정", "배당 미반영"],
+  // 2026-12-27 23:50: 비교 탭 표 내보내기 17칸 — cmpexport.js 의 그 표 글을 만드는 함수(cxpDd… · cxpMav… 등, 주석 아닌 줄)에 그 말이 있는 것만.
+  // 글 모양(text)은 실적 · 주가 배수(fin)를 빼고 모두 cmpExpText 끝에서 "가격 기준: 분할 조정, 배당 미반영. 지난 기록이며 …" 줄을 붙인다 → 그 셋은 GH_CXP_FOOT 로 아래에서 함께 보탠다
+  "compare:비교 탭 등락률 표 내보내기": ["종가", "등락률", "거래일", "ETF", "총보수 · 운용자산"],
+  "compare:날마다 등락 표 내보내기": ["종가", "등락률", "거래일", "ETF"],
+  "compare:낙폭 · 변동성 표 내보내기": ["종가", "낙폭 · 최대 낙폭 (MDD)", "변동성", "표본 부족", "ETF"],
+  "compare:월별 수익률 표 내보내기": ["종가", "가운데 값 (중앙값)", "월별 수익률 · 계절성", "ETF"],
+  "compare:시장 · 섹터와 견주기 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "베타", "상관계수", "표본 부족", "95% 구간", "%p (퍼센트포인트)", "거래일", "섹터 · 산업 · 테마", "ETF"],
+  "compare:상관계수 표 내보내기": ["종가", "상관계수", "95% 구간", "ETF"],
+  "compare:수익과 흔들림 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "낙폭 · 최대 낙폭 (MDD)", "변동성", "표본 부족", "95% 구간", "샤프 비율 방식 · 소르티노 방식", "거래일", "ETF"],
+  "compare:실적 · 주가 배수 표 내보내기": ["종가", "매출 · 영업이익 · 순이익", "PER · PSR", "TTM (최근 4분기 합)", "%p (퍼센트포인트)", "분할 조정", "배당 미반영"],
+  "compare:평균선 표 내보내기": ["종가", "가운데 값 (중앙값)", "이동평균선", "표본 부족", "거래일", "ETF"],
+  "compare:MACD 표 내보내기": ["종가", "이동평균선", "MACD", "신호선 · 골든크로스 · 데드크로스", "주봉 지표", "표본 부족", "거래일", "ETF"],
+  "compare:RSI · 밴드 표 내보내기": ["종가", "가운데 값 (중앙값)", "RSI", "볼린저 밴드", "주봉 지표", "표본 부족", "ETF"],
+  "compare:바뀔 값 표 내보내기": ["종가", "주봉 지표", "표본 부족", "거래일", "ETF"],
+  "compare:실적 발표 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "표본 부족", "거래일", "ETF"],
+  "compare:그날부터 평균 표 내보내기": ["종가", "거래량 · 거래대금", "앵커드 VWAP", "시가 · 고가 · 저가", "표본 부족", "거래일", "ETF"],
+  "compare:함께 내림 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "표본 부족", "거래일", "ETF"],
+  "compare:따라 팔기 표 내보내기": ["종가", "가운데 값 (중앙값)", "표본 부족", "거래일", "ETF"],
+  "compare:시장 몫 · 종목 몫 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "베타", "시장 몫 · 종목 몫", "표본 부족", "거래일", "ETF"]
 };
+// 비교 탭 내보내기 칸 이름(QF_LIST 의 x: 뒤) → cmpexport.js 가 만드는 칸 id 앞글자. 글 끝 공통 줄의 말(GH_CXP_FOOT)은 fin 을 뺀 칸에 보탠다
+const GH_CXP = { cmpexport: "cxpRet", dayexport: "cxpDay", ddexport: "cxpDd", monexport: "cxpMon", relexport: "cxpRel", correxport: "cxpCorr", rkrexport: "cxpRkr", finexport: "cxpFin",
+  mavexport: "cxpMav", mcxexport: "cxpMcx", zonexport: "cxpZon", flpexport: "cxpFlp", emvexport: "cxpEmv", avxexport: "cxpAvx", tgdexport: "cxpTgd", trlexport: "cxpTrl", mvpexport: "cxpMvp" };
+const GH_CXP_FOOT = ["분할 조정", "배당 미반영", "지난 기록"];
+Object.keys(GH_MORE).forEach(id => { if (id.startsWith("compare:") && id.endsWith(" 내보내기") && id !== "compare:실적 · 주가 배수 표 내보내기") GH_CXP_FOOT.forEach(n => { if (!GH_MORE[id].includes(n)) GH_MORE[id].push(n); }); });
 // "x:" 칸 중 제목 줄이 늘 같은 모양인 것만 — 칸 이름(QF_LIST 의 x: 뒤) → 제목 줄 선택자
 const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", secturn: "#sctBox > .sctt", mktmap: "#mktMap > .mkmtop",
   // 제목 줄이 없는 세 보기는 맨 위 안내 줄(.xsort) — dress 가 그 안 첫 span 끝에 붙인다
@@ -71,6 +96,8 @@ const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", sectur
 const GH_TAIL = ["#xFlowHead"];
 // 단추(.wbtn) 왼쪽이 아니라 바로 오른쪽에 붙일 자리 — 내보내기 칸의 "복사" 단추 줄(왼쪽부터 복사 · "?" · 알림 글)
 const GH_AFTER = ["#xexPanel > .xexa", "#sexPanel > .sexa"];
+// 비교 탭 내보내기 칸: 단추 줄(.cxpa = 복사 · 알림 글) — 시장 탐색 내보내기와 같이 "복사" 바로 오른쪽
+Object.keys(GH_CXP).forEach(k => { const sel = "#" + GH_CXP[k] + "Panel > .cxpa"; GH_X[k] = sel; GH_AFTER.push(sel); });
 // 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드) · "x:이름"(GH_X 에 있는 시장 탐색 칸만). 다른 종류는 제목 모양이 달라 달지 않는다
 function ghWhere(go) {
   const kind = String(go || "").slice(0, 2), parts = String(go || "").slice(2).split("|"), arg = parts[0] || "", sel = parts[1] || "";
@@ -99,7 +126,7 @@ function ghCheck(terms, feats, more) {
   return bad;
 }
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, GH_TAIL, GH_AFTER, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -118,7 +145,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 등락 흐름 제목 글 끝 · 저장한 조건 머리 줄("지우기" 왼쪽, 제목은 왼쪽 끝 그대로)
     + "#xFlowHead>.ghq{margin:-10px -8px -10px 0}.xsvh>.ghq{margin:-4px -6px -4px auto}"
     // 내보내기 칸 "복사" 단추 오른쪽(줄 사이 간격 12px 를 줄여 알림 글이 밀리지 않게)
-    + ".xexa>.ghq,.sexa>.ghq{margin:-4px -8px}";
+    + ".xexa>.ghq,.sexa>.ghq,.cxpa>.ghq{margin:-4px -8px}";
   document.head.appendChild(st);
 
   function headOf(m) {
