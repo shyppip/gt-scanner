@@ -258,7 +258,23 @@ function lsSumPick(id, rows) {
   if (!items.length && !LS_SUM_NONE[n] && rows.length) { used.push(rows[0]); items.push({ k: rows[0].k, v: rows[0].v, warn: !!rows[0].warn }); }
   const w = rows.filter(r => r.warn); return { items, warns: w.filter(r => used.indexOf(r) < 0), nWarn: w.length, none: items.length ? "" : LS_SUM_NONE[n] || "" };
 }
-if (typeof module !== "undefined") module.exports = { lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro };
+// 2026-12-27 10:10 개발 작업: 커넥터로 봉을 받지 못할 때(웹사이트 · Claude 앱 밖 · 커넥터 실패) 저장된 일봉(app.js 의 books[종목].rows = data/<종목>.csv, 분할 조정 · 배당 미조정)으로 대신 계산할 봉을 만든다.
+// rows = [{d:"YYYY-MM-DD",o,h,l,c,v}] → null(30일 미만 · 형식 오류) 또는 { daily:[{t,o,h,l,c,v}], weekly:[…], first, last, n }. t 는 Alpaca 봉과 같은 "YYYY-MM-DD 00:00:00"(뉴욕 날짜), 주봉 t 는 그 주 월요일(Alpaca 1Week 와 같은 기준).
+function lsFromSaved(rows) {
+  if (!Array.isArray(rows)) return null;
+  const ok = rows.filter(r => r && /^\d{4}-\d{2}-\d{2}$/.test(r.d) && [r.o, r.h, r.l, r.c].every(n => isFinite(n) && +n > 0)).slice().sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+  if (ok.length < 30) return null;
+  const daily = ok.map(r => ({ t: r.d + " 00:00:00", o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v || 0 })), weekly = [];
+  let key = null;
+  daily.forEach(r => {
+    const t = new Date(r.t.slice(0, 10) + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 6) % 7);
+    const k = t.toISOString().slice(0, 10), w = weekly[weekly.length - 1];
+    if (k !== key) { key = k; weekly.push({ t: k + " 00:00:00", o: r.o, h: r.h, l: r.l, c: r.c, v: r.v }); return; }
+    w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.c = r.c; w.v += r.v;
+  });
+  return { daily, weekly, first: ok[0].d, last: ok[ok.length - 1].d, n: ok.length };
+}
+if (typeof module !== "undefined") module.exports = { lsFromSaved, lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro };
 
 if (typeof document !== "undefined") (function () {
   const box = document.getElementById("lensBody"); if (!box || typeof onShow === "undefined") return;
@@ -281,7 +297,7 @@ if (typeof document !== "undefined") (function () {
     return rows;
   }
   async function load() {
-    if (L.busy) return; if (typeof state === "undefined" || !state.sym) { clearTimeout(L.wait); if ((L.tries = (L.tries || 0) + 1) < 40) L.wait = setTimeout(load, 800); return; } L.tries = 0; const sym = state.sym; L.busy = true; L.err = ""; if (L.sym !== sym) { L.sym = sym; L.daily = null; L.weekly = null; L.fund = null; L.fundState = ""; L.opt = null; L.optState = ""; L.call = null; L.rawEps = null; L.payout = null; } render();
+    if (L.busy) return; if (typeof state === "undefined" || !state.sym) { clearTimeout(L.wait); if ((L.tries = (L.tries || 0) + 1) < 40) L.wait = setTimeout(load, 800); return; } L.tries = 0; const sym = state.sym; L.busy = true; L.err = ""; L.saved = null; if (L.sym !== sym) { L.sym = sym; L.daily = null; L.weekly = null; L.fund = null; L.fundState = ""; L.opt = null; L.optState = ""; L.call = null; L.rawEps = null; L.payout = null; } render();
     try {
       const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; if (!mcp) { L.err = typeof connNone === "function" ? connNone("Stock Relay", "렌즈 값을 계산합니다") : "Claude 앱에서 이 화면을 열면 계산합니다."; return; }
       const d = await bars(mcp, sym, "1Day", 560, 830), w = await bars(mcp, sym, "1Week", 280, 1960); if (state.sym !== sym) return;
@@ -291,8 +307,16 @@ if (typeof document !== "undefined") (function () {
       try { L.mkt = sym === "SPY" ? w : await bars(mcp, "SPY", "1Week", 280, 1960); } catch (e) { L.mkt = null; }
       if (!L.ev) { try { const res = await fetch("data/events.json?t=" + Date.now(), { cache: "no-store" }); if (res.ok) L.ev = (await res.json()).items || []; } catch (e) {} }
     } catch (e) { const c = e && e.code ? String(e.code) : ""; L.err = typeof connWhy === "function" && c ? connWhy("Stock Relay", e, { again: "'다시 계산'을 누르면" }) : c === "server_not_connected" ? "Stock Relay 커넥터가 연결돼 있지 않습니다." : /consent|denied|cancel|not_granted/.test(c) ? "허용하지 않아 계산하지 않았습니다. '다시 계산'을 누르면 다시 묻습니다." : "자료를 받지 못했습니다 (" + (c || "코드 없음") + ")."; }
-    finally { L.busy = false; render(); }
-    if (L.daily && state.sym === sym) extra(sym);
+    finally { L.busy = false; if (!L.daily && L.err && typeof state !== "undefined" && state.sym === sym) useSaved(sym); render(); }
+    if (L.daily && state.sym === sym && !L.saved) extra(sym);
+  }
+  // 커넥터로 못 받았을 때 저장된 일봉으로 계산(받지 못한 까닭은 L.saved.why 로 그대로 보인다). 시장(SPY) 단계 · 재무 · 옵션은 커넥터가 있어야 해서 비워 둔다
+  function useSaved(sym) {
+    try {
+      const b = typeof books !== "undefined" && books ? books[sym] : null, s = b ? lsFromSaved(b.rows) : null; if (!s) return;
+      L.saved = { why: L.err, first: s.first, last: s.last, n: s.n }; L.daily = s.daily; L.weekly = s.weekly; L.mkt = null; L.err = ""; L.at = Date.now();
+      if (!L.ev) fetch("data/events.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j && !L.ev) { L.ev = j.items || []; if (L.saved && state.sym === sym) render(); } }).catch(() => {});
+    } catch (e) { /* 저장 일봉도 못 쓰면 예전처럼 안내만 */ }
   }
   const payOf = r => (r && typeof r.payload === "string" && r.payload ? r.payload : r && Array.isArray(r.content) ? (r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n") || r.payload) : r && r.payload !== undefined ? r.payload : r);
   // 재무(SEC)와 옵션(Alpaca)은 봉 계산을 먼저 보여 준 뒤 따로 받는다(호출이 여러 번이라 몇 초 걸린다)
@@ -328,7 +352,8 @@ if (typeof document !== "undefined") (function () {
     box.textContent = ""; const sym = (typeof state !== "undefined" && state.sym) || "";
     const head = el("div", "lhead"); head.appendChild(el("b", "", sym + " · 다섯 렌즈 점검")); const again = el("button", "wbtn", L.busy ? "계산 중…" : "다시 계산"); again.type = "button"; again.id = "lensAgain"; again.disabled = L.busy; const allB = el("button", "wbtn", "모두 펼치기"); allB.type = "button"; allB.id = "lensAll"; head.appendChild(allB); head.appendChild(again); box.appendChild(head);
     box.appendChild(el("p", "foot", "받은 개념서의 계산식과 기준값을 그대로 계산한 결과입니다. '문서 기준 충족·미달'은 그 문서의 숫자와 비교한 것일 뿐이며, 매수·매도 추천이나 예측이 아닙니다. 봉 자료는 마지막 정규장 종가까지입니다(분할 조정)." + (L.at ? " " + kst(L.at) + " 한국시간에 계산." : "")));
-    if (L.err) { box.appendChild(typeof tpbLine === "function" ? tpbLine("lens", L.err, "", "", anew) : el("p", "notice", L.err)); }   // 짧은 안내 + "까닭 보기"(topbar.js)
+    { const why = L.err || (L.saved && L.saved.why) || ""; if (why) box.appendChild(typeof tpbLine === "function" ? tpbLine("lens", why, "", "", anew) : el("p", "notice", why)); }   // 짧은 안내 + "까닭 보기"(topbar.js)
+    if (L.saved) { const n = el("p", "notice lsaved"); n.id = "lensSaved"; n.textContent = "저장된 일봉으로 계산했습니다 — " + L.saved.first + " ~ " + L.saved.last + " 종가 " + L.saved.n + "거래일(분할 조정 · 지금 시세 아님). 시장(SPY) 단계 · 재무 · 옵션 칸은 커넥터로 받아야 채워집니다. 커넥터가 되면 '다시 계산'으로 최신 봉을 받습니다."; box.appendChild(n); }   // 짧은 안내 + "까닭 보기"(topbar.js)
     if (!L.daily) { if (!L.err) box.appendChild(el("p", "foot", "일봉·주봉을 받아 계산하는 중입니다…")); return; }
     const d = L.daily, w = L.weekly || [], pre = lsPreRun(d), st = lsStage(w), vol = lsVolume(d), prof = lsProfile(d, 120, 36), zn = lsZones(d, prof), rsi = lsRsi(d, 14), atr = lsAtr(d, 14), px = d[d.length - 1].c, mst = L.mkt ? lsStage(L.mkt) : null, sell = lsSell(st, d, vol), lay = lsLayers(d), cdl = lsCandle(d, zn ? zn.all : []), fm = L.fundState === "ok" && L.fund ? lsFundMore(L.fund.F, L.fund, px) : null, mac = lsMacro(L.macro, L.ratio);
     const gateBox = el("section", "lcard"); box.appendChild(gateBox);
