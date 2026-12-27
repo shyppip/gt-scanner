@@ -36,4 +36,41 @@ function netCodeOf(e, online) {
     return m;
   };
 })();
-if (typeof module !== "undefined") module.exports = { netCodeOf };
+// ── 연결이 돌아오면 끊겨서 못 받은 칸을 바로 다시 받기 (2026-12-27 13:31 개발 작업, 13:10 메모의 다음 후보 · 로드맵 J) ──
+// 웹사이트판에서만: 브라우저가 "online"(인터넷 연결 돌아옴)을 알리면 1.5초 기다린 뒤, 화면에 있는 실패 줄 중
+//   ① 끊김 · 중계 서버 실패 안내이고 ② topbar.js tpbFold 의 "다시 받기" 단추가 보이고 눌려 있지 않은 칸만 골라
+//   그 단추를 (최대 8칸) 0.6초 간격으로 대신 누른다(단추가 이미 하는 잠금 · 10초 풀림을 그대로 씀). 화면 아래에 4초 동안 한 줄 안내.
+// 다른 까닭(권한 · 앱에서 열어야 등)의 실패 칸은 건드리지 않는다. Claude 앱 안에서는 아무것도 하지 않는다.
+const NET_FAIL_RE = /인터넷 연결이 끊겼|인터넷 연결 끊김|시세 중계 서버에 닿지 못/;
+// list = [{ text, shown, busy }] → 다시 받을 칸의 번호 목록(node 테스트용)
+function netBackPick(list) {
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach((x, i) => { if (out.length < 8 && x && x.shown && !x.busy && NET_FAIL_RE.test(String(x.text || ""))) out.push(i); });
+  return out;   // 한 번에 8칸까지(시세 서버에 한꺼번에 몰리지 않게)
+}
+function netBackSay(n) { return n > 0 ? "연결이 돌아왔습니다 · 못 받은 칸 " + n + "곳 다시 받는 중" : ""; }
+(function () {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const C = window.claude;
+  if (!C || C.site !== true) return;
+  let tm = null;
+  function toast(msg) {
+    if (!msg) return;
+    let el = document.getElementById("netBack");
+    if (!el) {
+      el = document.createElement("div"); el.id = "netBack"; el.setAttribute("role", "status");
+      el.style.cssText = "position:fixed;left:16px;right:16px;bottom:16px;margin:0 auto;width:fit-content;z-index:60;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 14px;border-radius:12px;background:var(--ink,#222);color:var(--bg,#fff);font-size:13px;line-height:1.4;box-shadow:0 2px 10px rgba(0,0,0,.25);text-align:center";
+      document.body.appendChild(el);
+    }
+    el.textContent = msg; el.hidden = false; clearTimeout(el.tm); el.tm = setTimeout(() => { el.hidden = true; }, 4000);
+  }
+  function run() {
+    const hosts = Array.from(document.querySelectorAll(".tpbfold")).filter(h => h.tpbF && h.isConnected);
+    const info = hosts.map(h => { const f = h.tpbF; return { text: (f.say && f.say.textContent || "") + "\n" + (f.key || ""), shown: !h.hidden && !!f.again && !!f.redo && !f.redo.hidden, busy: !!(f.redo && f.redo.disabled) }; });
+    const pick = netBackPick(info);
+    toast(netBackSay(pick.length));
+    pick.forEach((i, k) => setTimeout(() => { try { const f = hosts[i].tpbF; if (f && f.redo && !f.redo.disabled && !f.redo.hidden) f.redo.click(); } catch (e) {} }, k * 600));
+  }
+  window.addEventListener("online", () => { clearTimeout(tm); tm = setTimeout(run, 1500); });
+})();
+if (typeof module !== "undefined") module.exports = { netCodeOf, netBackPick, netBackSay };
