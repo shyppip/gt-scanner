@@ -274,7 +274,22 @@ function lsFromSaved(rows) {
   });
   return { daily, weekly, first: ok[0].d, last: ok[ok.length - 1].d, n: ok.length };
 }
-if (typeof module !== "undefined") module.exports = { lsFromSaved, lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro };
+// 커넥터가 없을 때 저장된 SEC 값(data/company/<티커>_fin.json — company.js 의 finBuild 가 만든 분기 8개 · 연간 5개의 rev · ni · eps)을 lsFund 가 읽는 모양으로 바꾼다.
+// eps_old(주식 수 기준이 달라 견줄 수 없는 EPS)와 빈 값은 뺀다. 가장 최근 회계연도에 값이 없는 항목은 연간 값을 통째로 비운다. 연간 값의 틀(CYyyyy)은 회계연도 가운데 날의 해(SEC 달력 틀과 같은 기준). 영업현금흐름 · 설비투자 · 주식 수 · 자기자본 · 주식보상비용은 저장본에 없어 비워 둔다
+function lsFundSaved(fin) {
+  if (!fin || !Array.isArray(fin.quarters) || !Array.isArray(fin.annual)) return null;
+  const D = 86400000, F = {}; let any = false;
+  ["eps", "rev", "ni"].forEach(k => {
+    const keep = x => x && typeof x.end === "string" && typeof x.start === "string" && x[k] != null && isFinite(+x[k]) && !(k === "eps" && x.eps_old), der = x => Array.isArray(x.derived) && x.derived.indexOf(k) >= 0;
+    const qs = fin.quarters.filter(keep).map(x => ({ start: x.start, end: x.end, val: +x[k], derived: der(x) })).sort((a, b) => (a.end < b.end ? -1 : 1)), y = {};
+    const lastA = fin.annual.filter(x => x && typeof x.end === "string").sort((a, b) => (a.end < b.end ? 1 : -1))[0];   // 가장 최근 회계연도에 이 값이 없으면 연간 증가율을 옛 해로 내지 않는다(LEN 2025 회계연도 EPS 없음 → 2024 값으로 판정하지 않음)
+    if (lastA && keep(lastA)) fin.annual.filter(keep).forEach(x => { const mid = new Date((Date.parse(x.start) + Date.parse(x.end)) / 2); if (isFinite(mid)) y["CY" + mid.getUTCFullYear()] = { val: +x[k], end: x.end }; });
+    if (qs.length || Object.keys(y).length) any = true; F[k] = { q: {}, y, i: {}, qs };
+  });
+  ["ocf", "capex", "shares", "equity", "sbc"].forEach(k => { F[k] = null; });
+  return any ? { F, filed: fin.latest_filed || "", at: fin.collected_at_kst || "", missing: ["ROE", "희석률", "FCF 전환율"] } : null;
+}
+if (typeof module !== "undefined") module.exports = { lsFundSaved, lsFromSaved, lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro };
 
 if (typeof document !== "undefined") (function () {
   const box = document.getElementById("lensBody"); if (!box || typeof onShow === "undefined") return;
@@ -316,7 +331,19 @@ if (typeof document !== "undefined") (function () {
       const b = typeof books !== "undefined" && books ? books[sym] : null, s = b ? lsFromSaved(b.rows) : null; if (!s) return;
       L.saved = { why: L.err, first: s.first, last: s.last, n: s.n }; L.daily = s.daily; L.weekly = s.weekly; L.mkt = null; L.err = ""; L.at = Date.now();
       if (!L.ev) fetch("data/events.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j && !L.ev) { L.ev = j.items || []; if (L.saved && state.sym === sym) render(); } }).catch(() => {});
+      if (!L.fundState) savedFund(sym);
     } catch (e) { /* 저장 일봉도 못 쓰면 예전처럼 안내만 */ }
+  }
+  // 저장 모드의 재무: data/company/<티커>_fin.json 이 있으면 L.fundState = "saved"(커넥터로 받은 "ok" 와 구분 — lens2.js 의 ⑪ 은 "ok" 일 때만 원자료 EPS 를 기대한다).
+  // 파일이 없으면 index.json 에 등록번호가 있는 회사는 "savednone"(재무는 커넥터 필요), 없으면 "nocik"(ETF · 목록 밖)
+  async function savedFund(sym) {
+    L.fundState = "loading"; render(); let fin = null, inIndex = false;
+    try { const r = await fetch("data/company/" + encodeURIComponent(sym) + "_fin.json", { cache: "no-store" }); if (r.ok) fin = await r.json(); } catch (e) {}
+    const sv = fin && fin.sym === sym ? lsFundSaved(fin) : null;
+    if (!sv) { try { if (!L.cik) { const r = await fetch("data/company/index.json"); if (r.ok) L.cik = (await r.json()).items || {}; } inIndex = !!(L.cik && L.cik[sym] && L.cik[sym].cik); } catch (e) {} }
+    if (state.sym !== sym || !L.saved) { if (state.sym === sym && L.fundState === "loading") L.fundState = ""; return; }   // 그 사이 커넥터로 받았으면 extra() 가 재무를 받게 비워 둔다
+    if (sv) { L.fund = lsFund(sv.F); L.fundSaved = sv; L.fundState = "saved"; } else { L.fund = null; L.fundSaved = null; L.fundState = inIndex ? "savednone" : "nocik"; }
+    render();
   }
   const payOf = r => (r && typeof r.payload === "string" && r.payload ? r.payload : r && Array.isArray(r.content) ? (r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n") || r.payload) : r && r.payload !== undefined ? r.payload : r);
   // 재무(SEC)와 옵션(Alpaca)은 봉 계산을 먼저 보여 준 뒤 따로 받는다(호출이 여러 번이라 몇 초 걸린다)
@@ -353,9 +380,9 @@ if (typeof document !== "undefined") (function () {
     const head = el("div", "lhead"); head.appendChild(el("b", "", sym + " · 다섯 렌즈 점검")); const again = el("button", "wbtn", L.busy ? "계산 중…" : "다시 계산"); again.type = "button"; again.id = "lensAgain"; again.disabled = L.busy; const allB = el("button", "wbtn", "모두 펼치기"); allB.type = "button"; allB.id = "lensAll"; head.appendChild(allB); head.appendChild(again); box.appendChild(head);
     box.appendChild(el("p", "foot", "받은 개념서의 계산식과 기준값을 그대로 계산한 결과입니다. '문서 기준 충족·미달'은 그 문서의 숫자와 비교한 것일 뿐이며, 매수·매도 추천이나 예측이 아닙니다. 봉 자료는 마지막 정규장 종가까지입니다(분할 조정)." + (L.at ? " " + kst(L.at) + " 한국시간에 계산." : "")));
     { const why = L.err || (L.saved && L.saved.why) || ""; if (why) box.appendChild(typeof tpbLine === "function" ? tpbLine("lens", why, "", "", anew) : el("p", "notice", why)); }   // 짧은 안내 + "까닭 보기"(topbar.js)
-    if (L.saved) { const n = el("p", "notice lsaved"); n.id = "lensSaved"; n.textContent = "저장된 일봉으로 계산했습니다 — " + L.saved.first + " ~ " + L.saved.last + " 종가 " + L.saved.n + "거래일(분할 조정 · 지금 시세 아님). 시장(SPY) 단계 · 재무 · 옵션 칸은 커넥터로 받아야 채워집니다. 커넥터가 되면 '다시 계산'으로 최신 봉을 받습니다."; box.appendChild(n); }   // 짧은 안내 + "까닭 보기"(topbar.js)
+    if (L.saved) { const n = el("p", "notice lsaved"); n.id = "lensSaved"; n.textContent = "저장된 일봉으로 계산했습니다 — " + L.saved.first + " ~ " + L.saved.last + " 종가 " + L.saved.n + "거래일(분할 조정 · 지금 시세 아님). 시장(SPY) 단계 · 옵션 칸은 커넥터로 받아야 채워지고, 재무는 저장된 SEC 값이 있는 종목만 일부(매출 · 순이익 · EPS) 채웁니다. 커넥터가 되면 '다시 계산'으로 최신 봉을 받습니다."; box.appendChild(n); }   // 짧은 안내 + "까닭 보기"(topbar.js)
     if (!L.daily) { if (!L.err) box.appendChild(el("p", "foot", "일봉·주봉을 받아 계산하는 중입니다…")); return; }
-    const d = L.daily, w = L.weekly || [], pre = lsPreRun(d), st = lsStage(w), vol = lsVolume(d), prof = lsProfile(d, 120, 36), zn = lsZones(d, prof), rsi = lsRsi(d, 14), atr = lsAtr(d, 14), px = d[d.length - 1].c, mst = L.mkt ? lsStage(L.mkt) : null, sell = lsSell(st, d, vol), lay = lsLayers(d), cdl = lsCandle(d, zn ? zn.all : []), fm = L.fundState === "ok" && L.fund ? lsFundMore(L.fund.F, L.fund, px) : null, mac = lsMacro(L.macro, L.ratio);
+    const d = L.daily, w = L.weekly || [], pre = lsPreRun(d), st = lsStage(w), vol = lsVolume(d), prof = lsProfile(d, 120, 36), zn = lsZones(d, prof), rsi = lsRsi(d, 14), atr = lsAtr(d, 14), px = d[d.length - 1].c, mst = L.mkt ? lsStage(L.mkt) : null, sell = lsSell(st, d, vol), lay = lsLayers(d), cdl = lsCandle(d, zn ? zn.all : []), fm = (L.fundState === "ok" || L.fundState === "saved") && L.fund ? lsFundMore(L.fund.F, L.fund, px) : null, mac = lsMacro(L.macro, L.ratio);
     const gateBox = el("section", "lcard"); box.appendChild(gateBox);
     // ① 뉴스
     let c = card("① 뉴스 — 이 정보는 아직 유효한가", "문서 제3장: 실적 발표 7일 이내, 발표 전 30일 +20% 초과, 거래량 1.5배인데 가격 정체를 표시한다.");
@@ -400,14 +427,14 @@ if (typeof document !== "undefined") (function () {
       L.gate = { box: gateBox, rows: [
         ["0. 시장", mst ? mst.stage === 2 : null, mst ? "SPY 주봉 " + mst.stage + "단계" : "SPY 주봉 자료 없음"],
         ["1. 뉴스", pre ? !(pre.pre >= 20) && !(dte != null && dte <= 7) : null, pre ? "최근 30일 " + pc(pre.pre) + " (+20% 이상이면 보류)" + (dte != null ? " · 실적 D−" + dte + (dte <= 7 ? " (7일 이내)" : "") : L.earnSince != null ? " · 다음 실적일 회사 미확정(최근 발표 " + L.earnSince + "일 전)" : " · 실적 예정일 자료 없음") + " · 출처·숫자 확인은 사람이 할 일" : "자료 없음"],
-        ["2. 기업", fm ? fm.pass : null, isEtf ? "ETF·목록 밖 종목 — 재무 기준 대상 아님" : fm ? (fm.pass == null ? "확인된 항목이 4개 미만" : fm.fails.length ? "미달: " + fm.fails.join(", ") : "확인한 " + fm.checked + "개 항목 모두 충족") : "재무 자료 불러오는 중이거나 없음"],
+        ["2. 기업", fm ? fm.pass : null, isEtf ? "ETF·목록 밖 종목 — 재무 기준 대상 아님" : fm ? (fm.pass == null ? "확인된 항목이 4개 미만" : fm.fails.length ? "미달: " + fm.fails.join(", ") : "확인한 " + fm.checked + "개 항목 모두 충족") : L.fundState === "savednone" ? "저장된 재무 자료 없음 — 재무는 커넥터 필요" : L.fundState === "loading" ? "재무 자료 불러오는 중" : "재무 자료 없음"].map((v, i) => (i === 2 && fm && L.fundState === "saved" ? v + " (저장된 SEC 값 · ROE · 희석률 · FCF 전환율 빠짐)" : v)),
         ["3. 타이밍", st ? st.stage === 2 && st.pos !== "후반" : null, st ? st.stage + "단계" + (st.pos ? " " + st.pos : "") + " (2단계 초·중반 기준) · 몇 번째 바닥인지는 자동으로 세지 않음" : "주봉 부족"],
         ["4. 거래량", vol && vol.last.vr != null ? vol.last.vr >= 1.4 : null, vol ? "마지막 봉 " + x1(vol.last.vr) + " (돌파일 1.4배 기준 — 돌파일이 아니면 참고만)" : "자료 부족"],
         ["5. 차트", zn ? !!(best && best.count >= 3) : null, best ? "현재가 ±8% 안에서 근거가 가장 많은 구간 " + f2(best.lo) + "~" + f2(best.hi) + " · 근거 " + best.count + "개 (3개 기준)" : "현재가 ±8% 안에 두 번 이상 반응한 구간 없음"],
         ["6. 도구", null, "IV Rank 가 없어 판정하지 못함(1년치 IV 기록 필요)"]] }; paintGate(); }
     // ⓪ 기업 (SEC 공시)
     c = card("⓪ 기업 — 이익이 실제로 늘고 있는가", "문서 제1장: 분기 EPS +25%, 연 EPS +25%, ROE 17%, 매출 동반 증가, 희석률 5% 미만, FCF 전환율 0.8 이상. 자료: 미국 증권거래위원회(SEC) 공시(XBRL).");
-    if (L.fundState === "ok" && L.fund) { const F = L.fund, per = y => (y ? y.frame.replace("CY", "") + (y.end ? " (" + y.end + " 끝)" : "") : ""), g = (name, y, need, more) => { if (!y) { row(c, name, "자료 없음", "SEC 자료에 이 항목의 분기·연간 값이 없습니다"); return; } if (y.end && Date.now() - Date.parse(y.end) > 400 * 86400000) { row(c, name, "최근 값 없음", "SEC 자료의 마지막 값이 " + y.end + " 로 오래되어 표시하지 않습니다"); return; } row(c, name, y.pct == null ? "계산 불가" : pc(y.pct), per(y) + " · 지금 " + f2(y.now) + (y.prev != null ? " / 1년 전 " + f2(y.prev) : " / 1년 전 값 없음") + (y.pct != null && need != null ? " · " + ok(more ? y.pct >= need : y.pct < need, more ? "+" + need + "% 이상" : need + "% 미만", more ? "+" + need + "% 미만" : need + "% 이상") : "")); };
+    if ((L.fundState === "ok" || L.fundState === "saved") && L.fund) { const F = L.fund, per = y => (y ? y.frame.replace("CY", "") + (y.end ? " (" + y.end + " 끝)" : "") : ""), g = (name, y, need, more) => { if (!y) { row(c, name, "자료 없음", L.fundState === "saved" ? "저장본에 이 항목이 없거나, 주식 수 기준이 바뀌어 견줄 수 없는 값이라 뺐습니다(커넥터로 받으면 채워질 수 있음)" : "SEC 자료에 이 항목의 분기·연간 값이 없습니다"); return; } if (y.end && Date.now() - Date.parse(y.end) > 400 * 86400000) { row(c, name, "최근 값 없음", "SEC 자료의 마지막 값이 " + y.end + " 로 오래되어 표시하지 않습니다"); return; } row(c, name, y.pct == null ? "계산 불가" : pc(y.pct), per(y) + " · 지금 " + f2(y.now) + (y.prev != null ? " / 1년 전 " + f2(y.prev) : " / 1년 전 값 없음") + (y.pct != null && need != null ? " · " + ok(more ? y.pct >= need : y.pct < need, more ? "+" + need + "% 이상" : need + "% 미만", more ? "+" + need + "% 미만" : need + "% 이상") : "")); };
       g("분기 EPS 증가율(1년 전 같은 분기 대비)", F.epsQ, 25, true); g("연 EPS 증가율", F.epsY, 25, true); g("분기 매출 증가율", F.revQ, 0, true); g("희석 주식 수 증가율", F.sharesQ, 5, false);
       row(c, "ROE", F.roe == null ? "계산 불가" : F.roe.toFixed(1) + "%", (F.year ? F.year.replace("CY", "") + "년 순이익 ÷ 자기자본" + (F.equityEnd ? "(" + F.equityEnd + ")" : "") : "") + (F.roe != null ? " · " + ok(F.roe >= 17, "17% 이상", "17% 미만") : ""));
       row(c, "FCF 전환율(FCF ÷ 순이익)", F.fcfConv == null ? "계산 불가" : F.fcfConv.toFixed(2), (F.year ? F.year.replace("CY", "") + "년 · FCF = 영업현금흐름 − 설비투자" : "") + (F.fcfConv != null ? " · " + ok(F.fcfConv >= 0.8, "0.8 이상", "0.8 미만") : ""));
@@ -417,7 +444,9 @@ if (typeof document !== "undefined") (function () {
         if (fm.ttm) row(c, "최근 4개 분기 합 EPS(TTM)", f2(fm.ttm.val), fm.ttm.from + " ~ " + fm.ttm.end + (fm.perTtm ? " · PER " + fm.perTtm.toFixed(1) + "배" : "") + (fm.netMarginTtm != null ? " · 순이익률 " + fm.netMarginTtm.toFixed(1) + "%" : "") + (fm.ttm.derived ? " · 4분기 값은 연간 − 3개 분기로 계산(EPS 는 주식 수가 변하면 근사)" : ""));
         if (fm.eps8.length) row(c, "분기 EPS 추세", fm.eps8.map(x => f2(x.v) + (x.derived ? "*" : "")).join(" → "), fm.eps8[0].f + " ~ " + fm.eps8[fm.eps8.length - 1].f + " (분기 끝 달)" + (fm.eps8.some(x => x.derived) ? " · * 는 연간 − 3개 분기로 계산한 4분기" : ""));
         row(c, "종합", fm.pass == null ? "판정 불가" : fm.pass ? "문서 기준 충족" : "미달 " + fm.fails.length + "개", fm.fails.length ? "미달: " + fm.fails.join(", ") : "확인한 항목 " + fm.checked + "개", fm.pass === false ? "warn" : ""); }
+      if (L.fundState === "saved" && L.fundSaved) { const n = el("p", "notice lsaved"); n.id = "lensFundSaved"; n.textContent = "저장된 SEC 공시 값으로 계산했습니다 — 분기 8개 · 연간 5개의 매출 · 순이익 · 희석 EPS(마지막 공시 " + (L.fundSaved.filed || "–") + " · 받은 때 " + (L.fundSaved.at || "–") + " KST). " + L.fundSaved.missing.join(" · ") + "은 저장본에 없어 '계산 불가'로 두고 판정에서 뺍니다(커넥터로 받아야 채워짐). 주식 수 기준이 바뀌어 견줄 수 없는 EPS 는 뺐습니다."; c.appendChild(n); }
       c.appendChild(el("p", "foot", "분기 값은 공시의 기간(시작~끝 날짜)으로 직접 고르고, 4분기 단독 값이 없으면 연간 − 3개 분기로 계산합니다. 같은 기간이 여러 번 공시됐으면 나중 값(정정 반영)을 씁니다.")); }
+    else if (L.fundState === "savednone") row(c, "재무 자료", "저장본 없음", "이 종목은 저장된 SEC 재무 파일이 없습니다. 재무는 커넥터(Stock Relay)로 받아야 채워집니다 — Claude 앱에서 '다시 계산'을 눌러 주세요.");
     else row(c, "재무 자료", L.fundState === "loading" ? "불러오는 중…" : L.fundState === "nocik" ? "대상 아님" : L.fundState === "bad" ? "받지 못함" : "대기 중", L.fundState === "nocik" ? "SEC 에서 이 티커의 회사 등록번호(CIK)를 찾지 못했습니다. ETF 는 재무제표가 없습니다." : L.fundState === "bad" ? "SEC 자료를 받지 못했습니다. '다시 계산'을 눌러 주세요." : "SEC 공시에서 7개 항목을 받는 중입니다(몇 초).");
     // ⑥ 옵션
     c = card("⑥ 옵션 — 시장이 예상하는 움직임", "문서 제20·23장: 등가격(ATM) 스트래들 ÷ 주가 = 예상 변동폭, 델타와 N(d2)는 다른 값, 호가 폭 10% 초과는 유동성 경고. 자료: Alpaca 무료 옵션 호가(참고용·지연).");
