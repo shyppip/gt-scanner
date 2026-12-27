@@ -12,6 +12,7 @@
 // 그날의 모양은 그날까지의 봉만으로 정한다(뒤의 날을 쓰지 않음). 지난 기록을 센 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다.
 // 커넥터 · db 는 부르지 않는다. 글자는 textContent 로만 넣는다. adxzone.js 다음에 불러온다(#chartAdx 바로 뒤에 칸을 둔다).
 // 2026-12-28 01:10: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartCdlGo) — 누르면 cmpcdl.js 가 비교 탭 "캔들 모양 견주기" 표를 연다.
+// 2026-12-28 02:31: 주봉 캔들 모양 한 줄(cdlWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 다섯 모양 기준을 주봉에 씀. 덜 끝난 주는 따로 적고, 최근 52주(끝난 주) 모양별 번 수). 기준은 일봉과 같음(새 값 없음).
 // cdlRows · cdlShape · cdlKinds · cdlDays · cdlFwd · cdlApart · cdlWilson · cdlSum · cdlTable 은 node 로 테스트할 수 있다.
 const CDL_HS = [1, 5, 20], CDL_SPANS = [["1년", 252], ["전체", 0]], CDL_NMIN = 10, CDL_LIST = 8, CDL_BARS = 30;
 const CDL_DOJI = 0.1, CDL_TAIL = 2;   // 표시용 관습값(고정)
@@ -62,7 +63,21 @@ function cdlTable(rows, span, h) {
       return { key, name, n: idx.length, idx, sp, apart: as, ci: as.n >= CDL_NMIN ? cdlWilson(as.up, as.n) : null, wait: idx.filter(i => i + H >= R.length).length };
     }) };
 }
-if (typeof module !== "undefined") module.exports = { cdlRows, cdlShape, cdlKinds, cdlDays, cdlFwd, cdlApart, cdlWilson, cdlSum, cdlTable, CDL_KINDS, CDL_HS };
+// 일봉 rows → 주봉 캔들 모양. wf = 일봉을 주봉으로 묶는 함수(없으면 timeframe.js 의 weeklyOf).
+// partial = 마지막 주가 아직 덜 끝났을 수 있음(거래일 5일 미만이고 마지막 거래일이 금요일 전 — adxzone.js adzWeek 와 같은 판정).
+// now = 저장된 마지막 주, done = 끝난 마지막 주(partial 이면 그 전 주), cnt = 끝난 주 가운데 최근 CDL_WK_SPAN 주에서 모양별 번 수, weeks = 센 끝난 주 수
+const CDL_WK_SPAN = 52;
+function cdlWeek(rows, wf) {
+  const R = cdlRows(rows), f = typeof wf === "function" ? wf : typeof weeklyOf === "function" ? weeklyOf : null;
+  if (!f) return { ok: false, why: "nofn", n: 0 };
+  const W = f(R), n = W.length; if (n < 2) return { ok: false, why: "short", n };
+  const last = W[n - 1], partial = last.days < 5 && new Date(last.d + "T00:00:00Z").getUTCDay() < 5, D = cdlDays(W);
+  const snap = i => ({ d0: W[i].d0, d: W[i].d, days: W[i].days, k: D[i].k, s: cdlShape(W[i]), up: W[i].c > W[i].o ? 1 : W[i].c < W[i].o ? -1 : 0 });
+  const end = partial ? n - 1 : n, from = Math.max(1, end - CDL_WK_SPAN), cnt = {};
+  CDL_KINDS.forEach(([k]) => { cnt[k] = 0; }); for (let i = from; i < end; i++) D[i].k.forEach(k => { cnt[k]++; });
+  return { ok: true, n, partial, now: snap(n - 1), done: end >= 1 ? snap(end - 1) : null, cnt, weeks: Math.max(0, end - from) };
+}
+if (typeof module !== "undefined") module.exports = { cdlWeek, CDL_WK_SPAN, cdlRows, cdlShape, cdlKinds, cdlDays, cdlFwd, cdlApart, cdlWilson, cdlSum, cdlTable, CDL_KINDS, CDL_HS };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "chart-cdl-v1"; let span = 252, hz = 5;
@@ -119,6 +134,15 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const big = add(box, "p", "마지막 봉 " + ymd(R[L].d) + ": ", "cdlbig");
     big.appendChild(document.createTextNode(lastD.k.length ? lastD.k.map(nameOf).join(" · ") : "정해 둔 다섯 모양 아님"));
     if (s) add(box, "p", "하루 폭(고가−저가) 가운데 몸통 " + per(s.bodyR) + " · 위꼬리 " + per(s.upR) + " · 아래꼬리 " + per(s.dnR) + ", " + (R[L].c > R[L].o ? "양봉(종가가 시가보다 높음)" : R[L].c < R[L].o ? "음봉(종가가 시가보다 낮음)" : "시가 = 종가") + ".", "cddn");
+    { const K = cdlWeek(b.rows), wk = add(box, "p", null, "cddn"); wk.id = "chartCdlWk";   // 주봉 한 줄(2026-12-28 02:31)
+      if (!K.ok) wk.textContent = "주봉(월~금 한 주): " + (K.why === "nofn" ? "주봉을 만드는 계산을 불러오지 못해 셀 수 없습니다." : "저장된 주가 " + K.n + "주뿐이라 셀 수 없습니다.");
+      else {
+        const one = (w, tag) => tag + " " + ymd(w.d0) + "~" + ymd(w.d) + (w.days < 5 ? "(" + w.days + "거래일)" : "") + ": " + (w.k.length ? w.k.map(nameOf).join(" · ") : "다섯 모양 아님")
+          + (w.s ? " (몸통 " + per(w.s.bodyR) + " · 위꼬리 " + per(w.s.upR) + " · 아래꼬리 " + per(w.s.dnR) + ", " + (w.up > 0 ? "양봉" : w.up < 0 ? "음봉" : "시가 = 종가") + ")" : "");
+        const parts = [one(K.now, K.partial ? "이번 주(아직 안 끝남)" : "마지막 주")]; if (K.partial && K.done) parts.push(one(K.done, "끝난 주"));
+        const c = CDL_KINDS.map(([k, nm]) => nm + " " + K.cnt[k]).join(" · ");
+        wk.textContent = "주봉(월~금 한 주로 묶음): " + parts.join(" / ") + ". 끝난 주 최근 " + K.weeks + "주 중 " + c + "번.";
+      } }
     bars(box, R, cdlDays(R));
     add(box, "small", "아래 기호: + 도지 · ▲ 긴 아래꼬리 · ▼ 긴 위꼬리 · ⇑ 상승 장악형 · ⇓ 하락 장악형 (최근 " + Math.min(CDL_BARS, R.length) + "거래일)");
     const sg = add(box, "div", null, "cdlsegs"); segOf(sg, "센 기간", CDL_SPANS, span, "cdn"); segOf(sg, "며칠 뒤", CDL_HS.map(h => [h + "거래일 뒤", h]), hz, "cdh");
@@ -149,6 +173,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     add(box, "small", "모양 정의(그날 봉만, 장악형은 전날 봉까지): 도지 = 몸통 ≤ 하루 폭의 10%. 긴 아래꼬리 = 아래꼬리 ≥ 몸통의 2배 · 위꼬리 ≤ 몸통. 긴 위꼬리 = 그 반대. 상승 · 하락 장악형 = 전날과 반대 색 봉의 몸통이 전날 몸통을 감쌈. "
       + "앞뒤 흐름(내린 뒤의 망치 등)은 따지지 않으며, 기준은 흔히 쓰는 값으로 정해 두고 결과를 보고 바꾸지 않았습니다. 한 날이 두 모양에 함께 들 수 있습니다. "
       + "N거래일 뒤 = 그날 종가에서 N거래일 뒤 종가까지의 등락, 모든 날 = 센 기간의 모든 날에서 같은 N거래일 뒤 등락(견줄 기준). \"오른 비율\" 아래 작은 글씨 = 서로 N거래일 이상 떨어진 날만 남겨 센 비율과 95% 윌슨 구간(" + CDL_NMIN + "번 이상일 때만). 대기 = 아직 N거래일이 안 지난 날. "
+      + "주봉 = 일봉을 월~금 한 주로 묶은 봉(첫 시가 · 가장 높은 고가 · 가장 낮은 저가 · 마지막 종가)에 같은 다섯 모양 기준을 쓴 것이며, 덜 끝난 주는 주말까지 모양이 바뀔 수 있습니다. "
       + "저장된 확정 일봉(분할 조정, 배당 미반영) " + R[0].d + " ~ " + R[L].d + " 기준이며 1년 = 최근 252거래일. 시가 · 고가 · 저가는 공급자 기준이라 다른 곳의 캔들과 조금 다를 수 있습니다. 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartCdl = paint;
