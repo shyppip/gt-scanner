@@ -8,6 +8,7 @@
 // 차트 탭 칸의 "비교 탭에서 관심종목 전체와 보기" 단추(candle.js #chartCdlGo, data-n = 기간 · data-h = 며칠 뒤 · data-k = 마지막 봉 첫 모양)를 누르면 같은 기간 · 며칠 뒤 · 모양으로 연다.
 // cdcRow · cdcSort · cdcCount 는 node 로 테스트할 수 있다.
 // 2026-12-28 02:50 회차: "마지막 봉" 칸 맨 아래에 주봉 모양 한 줄(cdcWkCell — candle.js cdlWeek 그대로, 저장된 마지막 주의 모양 기호, 덜 끝난 주는 *, 고른 모양이면 굵게) + 요약 글에 "이번 주 주봉이 고른 모양인 종목".
+// 2026-12-28 03:31 회차: "캔들 표 내보내기"에도 주봉 값을 넘긴다(cdcWkGive — cdlWeek 결과를 글 · CSV 용으로 옮겨 담기만, 새 기준 없음).
 // 2026-12-28 01:50 회차: 그린 표를 cmpexport.js "캔들 표 내보내기"(cmpExpGive("cdl", …))에 넘긴다 — 화면 정렬 · 범위 · 모양 · 기간 그대로, 새 계산 없음(give).
 const CDC_KEY = "cmp-cdl-v1", CDC_SORTS = ["order", "n", "med", "base", "ago"];
 // sym, T = cdlTable(rows, span, h) 결과, kind = CDL_KINDS 의 key 하나, lastK = 마지막 봉의 모양 목록
@@ -36,7 +37,14 @@ function cdcWkCell(K, mark, kind) {
   return { t: "주봉 " + (k.length ? k.map(x => M[x] || x).join("") : "–") + (K.partial ? "*" : ""), on: k.indexOf(kind) >= 0,
     tip: (K.partial ? "이번 주(아직 안 끝남, " : "마지막 주(") + ds + " · " + w.days + "거래일)" };
 }
-if (typeof module !== "undefined") module.exports = { CDC_SORTS, cdcRow, cdcSort, cdcCount, cdcWkCell };
+// 내보내기용(2026-12-28 03:31): cdlWeek 결과를 이름 · 날짜만 옮긴다. K 가 없으면 null(내보내기에 주봉 칸을 비움)
+function cdcWkGive(K, name, kind) {
+  if (!K) return null;
+  if (!K.ok) return { ok: false, why: K.why || "short", n: K.n || 0 };
+  const w = K.now, k = Array.isArray(w.k) ? w.k : [], nm = typeof name === "function" ? name : x => x;
+  return { ok: true, partial: !!K.partial, d0: w.d0 || null, d: w.d || null, days: w.days, pats: k.map(nm), on: k.indexOf(kind) >= 0 };
+}
+if (typeof module !== "undefined") module.exports = { CDC_SORTS, cdcRow, cdcSort, cdcCount, cdcWkCell, cdcWkGive };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof cdlTable === "function") (function () {
   const S = { key: "order", dir: -1, kind: "doji", n: 252, h: 5 };
@@ -100,7 +108,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
     const syms = cmpScopeNow().filter(s => books[s] && books[s].rows); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give(null); return; }
     const h = S.h, kn = nameOf(S.kind);
     const rows = syms.map(s => { const T = cdlTable(books[s].rows, S.n, h), R = T.R, lk = R.length >= 2 ? cdlDays(R.slice(-2)).pop().k : [], o = cdcRow(s, T, S.kind, lk);
-      try { o.wk = typeof cdlWeek === "function" ? cdcWkCell(cdlWeek(books[s].rows), MARK, S.kind) : null; } catch (e) { o.wk = null; }   // 주봉 한 줄(2026-12-28 02:50) — 실패해도 표는 그대로
+      try { const WK = typeof cdlWeek === "function" ? cdlWeek(books[s].rows) : null; o.wk = WK ? cdcWkCell(WK, MARK, S.kind) : null; o.wkG = WK ? cdcWkGive(WK, nameOf, S.kind) : null; } catch (e) { o.wk = null; o.wkG = null; }   // 주봉 한 줄(2026-12-28 02:50) — 실패해도 표는 그대로
       return o; });
     wrap.hidden = false;
     const hr = make("tr");
@@ -158,8 +166,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
         rows: cdcSort(rows, S.key, S.dir).map(x => { const K = x.K, ok = x.have >= 3 && !!K;
           return { sym: x.sym, date: x.date, have: x.have, ok, n: x.n, wait: ok ? K.wait : null, med: x.med, mean: ok && K.sp.n ? K.sp.mean : null, upR: ok && K.sp.n ? K.sp.ratio : null, spN: ok ? K.sp.n : 0,
             allMed: x.T.base.n ? x.T.base.med : null, allUp: x.T.base.n ? x.T.base.ratio : null, allN: x.T.base.n, gap: x.gap, apN: ok ? K.apart.n : 0, apUp: ok && K.apart.n ? K.apart.ratio : null, ci: ok && K.ci ? K.ci.slice() : null,
-            lastN: x.lastK.map(nameOf), lastDay: x.lastDay, ago: x.ago }; }),
-        cdl: { kind: S.kind, kindName: nameOf(S.kind), span: S.n, spanName: S.n ? "최근 1년" : "저장 전체", h: S.h, nmin: CDL_NMIN, last: last || null, tot, hi: C.hi, lo: C.lo, same: C.same, cn: C.n, enough: C.enough, now: C.now } });
+            lastN: x.lastK.map(nameOf), lastDay: x.lastDay, ago: x.ago, wk: x.wkG || null }; }),
+        cdl: { kind: S.kind, kindName: nameOf(S.kind), span: S.n, spanName: S.n ? "최근 1년" : "저장 전체", h: S.h, nmin: CDL_NMIN, last: last || null, tot, hi: C.hi, lo: C.lo, same: C.same, cn: C.n, enough: C.enough, now: C.now, wkNow: rows.filter(x => x.wkG && x.wkG.ok && x.wkG.on).map(x => x.sym + (x.wkG.partial ? "*" : "")) } });
     } catch (e) { /* 내보내기 칸만 못 채움 */ }
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
