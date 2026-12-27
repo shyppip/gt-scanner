@@ -5,6 +5,7 @@
 // ETF 는 이름 줄 아래에 종류 한 줄(glance.js glEtfKind, 2026-12-26 22:11) — "운용사 공식 분류 아님" 글과 함께.
 // 그 아래 총보수 한 줄(2026-12-27 05:10, sycFee): 값은 explore.js xFeeOf(= etfkind.js EKF, 확인된 출처만). 파일은 ETF 요약을 펼칠 때 한 번만 읽고(sycFeeEnsure), 다 읽으면 글을 다시 채운다.
 // 캔들 모양 묶음(2026-12-28 02:10 개발 작업, sycCdl): candle.js 의 cdlTable · cdlShape 를 그대로 불러 마지막 봉 모양 · 그 모양 뒤 5거래일(최근 1년) · 최근 30거래일에 나온 모양 수를 적는다. 모양 기준 · 셈은 candle.js 그대로(새 정의 없음).
+// 주봉 캔들 한 줄(2026-12-28 03:10 개발 작업, sycCdlWk): 캔들 묶음의 "최근 N거래일에 나온 모양" 다음에 candle.js cdlWeek 의 이번 주 · 끝난 주 모양과 끝난 주 최근 52주 모양별 번 수를 한 줄로 적는다(차트 탭 #chartCdlWk 와 같은 값).
 // 평균 단가 · 주식 수 · 손익 · 메모 같은 내 보유 값은 넣지 않는다(다른 곳에 붙여 넣는 글이라서). 점수 · 추천 · 예측도 만들지 않는다(고정 규칙 1-6).
 // 옵션 시장 · 뉴스 분위기(2026-12-25 20시대 개발 작업)는 odds.js 의 window.odds.give 가 넘기는, 그 화면이 이미 받아 둔 값이다. 고정 규칙 6-6 에 걸리면(정규장 밖이라 호가가 오래됨 · 가까운 계약 없음) 확률 대신 "판단 불가(이유)"를 적는다.
 // "질문도 붙이기"는 글 맨 앞에 Claude 에게 물을 말을 더할 뿐, 이 화면이 Claude 를 부르지는 않는다. 커넥터 호출 0, 저장하는 값 0.
@@ -78,6 +79,17 @@ function sycFee(f, state) {
   const pct = Math.abs(f.er * 100 - Math.round(f.er * 100)) < 1e-9 ? f.er.toFixed(2) : String(Math.round(f.er * 1000) / 1000);   // 0.18 → "0.18", 0.095 → "0.095"(반올림해 다른 값처럼 보이지 않게)
   return ["총보수(1년): " + pct + "% · 1만 달러를 1년 들고 있으면 약 " + (cost >= 10 || Number.isInteger(cost) ? String(Math.round(cost)) : cost.toFixed(1)) + "달러 (출처 Bigdata.com ETF 요약(원자료 FMP) · 운용사 공식 공시와 대조 전 · 기준일 출처에 없음 · 아래 등락률에 이미 들어 있음(따로 빼지 않음))"];
 }
+// 주봉 캔들 한 줄(2026-12-28 03:10 개발 작업) — candle.js cdlWeek 결과를 글로만 옮긴다(새 기준 없음). cdlWeek 가 없으면 null(줄 안 씀)
+function sycCdlWk(R) {
+  if (typeof cdlWeek !== "function" || typeof CDL_KINDS === "undefined") return null;
+  let K; try { K = cdlWeek(R); } catch (e) { return null; }
+  if (!K || !K.ok) return "주봉(월~금 한 주): " + (K && K.why === "short" ? "저장된 주가 " + K.n + "주뿐이라 셀 수 없음" : "주봉을 만드는 계산을 불러오지 못함");
+  const nm = k => (CDL_KINDS.find(x => x[0] === k) || [k, k])[1], pr = r => Math.round(r * 100) + "%";
+  const one = (w, tag) => tag + " " + w.d0 + "~" + w.d + " · " + w.days + "거래일: " + (w.k.length ? w.k.map(nm).join(" · ") : "다섯 모양 아님")
+    + (w.s ? " (몸통 " + pr(w.s.bodyR) + " · 위꼬리 " + pr(w.s.upR) + " · 아래꼬리 " + pr(w.s.dnR) + ", " + (w.up > 0 ? "양봉" : w.up < 0 ? "음봉" : "시가 = 종가") + ")" : "");
+  const parts = [one(K.now, K.partial ? "이번 주(아직 안 끝남)" : "마지막 주")]; if (K.partial && K.done) parts.push(one(K.done, "끝난 주"));
+  return "주봉(월~금 한 주로 묶음): " + parts.join(" / ") + " · 끝난 주 최근 " + K.weeks + "주 중 " + CDL_KINDS.map(([k, n]) => n + " " + K.cnt[k]).join(" · ") + "번";
+}
 // o = {sym, name, etf, kind(glEtfKind 결과 | null), rows, q(QQQ 일봉 | null), today(미국 동부 날짜), live(trlLiveOf 결과 | null), kst(ms → 글자), odds(odds.js give 결과 | null), fin{state "ok|none|failed|loading|etf", F glFinFacts}, fee(xFeeOf 결과 | null), feeState(EKF.state | 없으면 줄 없음), next(glNext 결과 | null), brief(report.js 의 한 종목 | null), briefDay, base(이어 붙인 종목의 저장본 마지막 날 | null), source, ask}
 // 캔들 모양 묶음 — candle.js(cdlTable · cdlShape · CDL_KINDS)가 있을 때만. 차트 탭 칸과 같은 기준, 기간은 1년(252거래일) · 5거래일 뒤로 고정
 const SYC_CDL_SPAN = 252, SYC_CDL_H = 5, SYC_CDL_RECENT = 30;
@@ -95,6 +107,7 @@ function sycCdl(R, P) {
   const from = Math.max(1, C.length - SYC_CDL_RECENT), cnt = {}; for (let i = from; i < C.length; i++) cdlKinds(C[i], C[i - 1]).forEach(k => { cnt[k] = (cnt[k] || 0) + 1; });
   const got = CDL_KINDS.filter(x => cnt[x[0]]).map(x => x[1] + " " + cnt[x[0]] + "번");
   L.push("최근 " + (C.length - from) + "거래일에 나온 모양: " + (got.length ? got.join(" · ") : "다섯 모양 없음"));
+  { const w = sycCdlWk(R); if (w) L.push(w); }   // 주봉 한 줄(2026-12-28 03:10)
   L.push("기준은 차트 탭 “캔들 모양이 이랬던 날 뒤” 칸과 같음(도지 = 몸통이 하루 폭의 10% 이하 등, 앞뒤 흐름은 안 따짐) · 지난 기록을 센 것일 뿐 신호 · 예측 아님");
   return L;
 }
@@ -151,7 +164,7 @@ function sycText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
