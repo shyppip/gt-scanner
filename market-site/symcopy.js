@@ -5,6 +5,7 @@
 // ETF 는 이름 줄 아래에 종류 한 줄(glance.js glEtfKind, 2026-12-26 22:11) — "운용사 공식 분류 아님" 글과 함께.
 // 그 아래 총보수 한 줄(2026-12-27 05:10, sycFee): 값은 explore.js xFeeOf(= etfkind.js EKF, 확인된 출처만). 파일은 ETF 요약을 펼칠 때 한 번만 읽고(sycFeeEnsure), 다 읽으면 글을 다시 채운다.
 // 캔들 모양 묶음(2026-12-28 02:10 개발 작업, sycCdl): candle.js 의 cdlTable · cdlShape 를 그대로 불러 마지막 봉 모양 · 그 모양 뒤 5거래일(최근 1년) · 최근 30거래일에 나온 모양 수를 적는다. 모양 기준 · 셈은 candle.js 그대로(새 정의 없음).
+// 주봉 뒤 1 · 4주 한 줄(2026-12-28 05:31 개발 작업, sycCdlWkFwd): 주봉 한 줄 바로 다음에 candle.js cdlWkFwd(끝난 주 전체)로 마지막 끝난 주 모양이 나온 주 뒤 1주 · 4주 등락을 적는다(차트 탭 "주봉 모양이 나온 주 뒤 1 · 4주" 표와 같은 값, 새 기준 없음).
 // 주봉 캔들 한 줄(2026-12-28 03:10 개발 작업, sycCdlWk): 캔들 묶음의 "최근 N거래일에 나온 모양" 다음에 candle.js cdlWeek 의 이번 주 · 끝난 주 모양과 끝난 주 최근 52주 모양별 번 수를 한 줄로 적는다(차트 탭 #chartCdlWk 와 같은 값).
 // 평균 단가 · 주식 수 · 손익 · 메모 같은 내 보유 값은 넣지 않는다(다른 곳에 붙여 넣는 글이라서). 점수 · 추천 · 예측도 만들지 않는다(고정 규칙 1-6).
 // 옵션 시장 · 뉴스 분위기(2026-12-25 20시대 개발 작업)는 odds.js 의 window.odds.give 가 넘기는, 그 화면이 이미 받아 둔 값이다. 고정 규칙 6-6 에 걸리면(정규장 밖이라 호가가 오래됨 · 가까운 계약 없음) 확률 대신 "판단 불가(이유)"를 적는다.
@@ -79,6 +80,22 @@ function sycFee(f, state) {
   const pct = Math.abs(f.er * 100 - Math.round(f.er * 100)) < 1e-9 ? f.er.toFixed(2) : String(Math.round(f.er * 1000) / 1000);   // 0.18 → "0.18", 0.095 → "0.095"(반올림해 다른 값처럼 보이지 않게)
   return ["총보수(1년): " + pct + "% · 1만 달러를 1년 들고 있으면 약 " + (cost >= 10 || Number.isInteger(cost) ? String(Math.round(cost)) : cost.toFixed(1)) + "달러 (출처 Bigdata.com ETF 요약(원자료 FMP) · 운용사 공식 공시와 대조 전 · 기준일 출처에 없음 · 아래 등락률에 이미 들어 있음(따로 빼지 않음))"];
 }
+// 주봉 뒤 1 · 4주 한 줄(2026-12-28 05:31 개발 작업) — candle.js cdlWeek(마지막 끝난 주 모양) · cdlWkFwd(끝난 주 전체) 결과를 글로만 옮긴다. P = 등락 글자 함수. 계산을 못 부르면 null(줄 안 씀)
+function sycCdlWkFwd(R, P) {
+  if (typeof cdlWeek !== "function" || typeof cdlWkFwd !== "function" || typeof CDL_KINDS === "undefined") return null;
+  let K, F; try { K = cdlWeek(R); F = cdlWkFwd(R); } catch (e) { return null; }
+  if (!K || !K.ok || !F || !F.ok) return null;   // 주가 모자라면 위 주봉 한 줄이 이미 까닭을 적음
+  const pr = r => Math.round(r * 100) + "%", ks = K.done ? K.done.k : [], h1 = F.hs[0], h2 = F.hs[1];
+  const base = h => (F.base[h] && F.base[h].n ? "모든 끝난 주 " + h + "주 뒤 가운데 " + P(F.base[h].med) + " · 오른 비율 " + pr(F.base[h].ratio) + " (" + F.base[h].n + "번)" : "모든 끝난 주 " + h + "주 뒤: 기록 없음");
+  const head = "주봉 뒤 움직임(끝난 주 " + F.weeks + "주 전체 · " + F.from + "~" + F.to + "): ";
+  if (!K.done) return head + base(h1);
+  if (!ks.length) return head + "마지막 끝난 주(" + K.done.d0 + "~" + K.done.d + ")는 다섯 모양 아님 · " + base(h1);
+  const part = ks.map(k => { const w = F.rows.find(x => x.key === k); if (!w) return null; const nm = w.name, one = h => { const a = w.sp[h];
+      return a && a.n ? h + "주 뒤 가운데 " + P(a.med) + " · 오른 비율 " + pr(a.ratio) + " (" + a.n + "번" + (w.wait[h] ? ", 대기 " + w.wait[h] : "") + ")" : h + "주 뒤 지난 기록 없음" + (w.wait[h] ? "(대기 " + w.wait[h] + ")" : ""); };
+    const ap = w.apart[h1], ci = w.ci[h1];
+    return nm + "(" + w.n + "주) " + one(h1) + (ci ? " · 겹침 없는 " + ap.n + "번 오른 비율 95% 구간 " + pr(ci[0]) + "~" + pr(ci[1]) : " · 겹침 없는 주 " + (ap ? ap.n : 0) + "번이라 표본 부족") + " / " + one(h2); }).filter(Boolean);
+  return head + "마지막 끝난 주 모양 " + part.join(" ; ") + " · " + base(h1);
+}
 // 주봉 캔들 한 줄(2026-12-28 03:10 개발 작업) — candle.js cdlWeek 결과를 글로만 옮긴다(새 기준 없음). cdlWeek 가 없으면 null(줄 안 씀)
 function sycCdlWk(R) {
   if (typeof cdlWeek !== "function" || typeof CDL_KINDS === "undefined") return null;
@@ -108,6 +125,7 @@ function sycCdl(R, P) {
   const got = CDL_KINDS.filter(x => cnt[x[0]]).map(x => x[1] + " " + cnt[x[0]] + "번");
   L.push("최근 " + (C.length - from) + "거래일에 나온 모양: " + (got.length ? got.join(" · ") : "다섯 모양 없음"));
   { const w = sycCdlWk(R); if (w) L.push(w); }   // 주봉 한 줄(2026-12-28 03:10)
+  { const w = sycCdlWkFwd(R, P); if (w) L.push(w); }   // 주봉 뒤 1 · 4주 한 줄(2026-12-28 05:31)
   L.push("기준은 차트 탭 “캔들 모양이 이랬던 날 뒤” 칸과 같음(도지 = 몸통이 하루 폭의 10% 이하 등, 앞뒤 흐름은 안 따짐) · 지난 기록을 센 것일 뿐 신호 · 예측 아님");
   return L;
 }
@@ -164,7 +182,7 @@ function sycText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
