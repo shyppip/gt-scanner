@@ -7,6 +7,7 @@
 // 그날의 MACD 는 그날까지의 종가만으로 셈한다(뒤의 날을 쓰지 않음). 12·26·9 는 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
 // 지난 기록을 센 것일 뿐 — 신호·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터·db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
 // 2026-12-25: "무엇을 넘은 날" 고르기(신호선 · 0선). 0선 = MACD 자체의 부호가 바뀐 날 = 12일 지수평균이 26일 지수평균을 넘은 날. 같은 셈을 mcxTable 의 셋째 값 "zero" 로 돌린다.
+// 2026-12-27 19:10: window.mcxSetPick(n, by) — 비교 탭 MACD 표에서 이 칸으로 올 때 기간(252 | 0)과 기준(신호선 · 0선)을 맞춘다(macdcmp.js #cmpMcxChart).
 // bandzone.js 다음에 불러온다. mcxRows·mcxEma·mcxMacd·mcxCross·mcxFwd·mcxApart·mcxWilson·mcxSum·mcxSegs·mcxTable 은 node 로 테스트할 수 있다.
 const MCX_F = 12, MCX_S = 26, MCX_G = 9, MCX_HS = [5, 10, 20], MCX_SPANS = [["1년", 252], ["전체", 0]], MCX_NMIN = 10, MCX_LIST = 6;   // 표시용 관습값
 const MCX_FIRST = MCX_S + MCX_G - 2;   // 신호선이 처음 생기는 위치(34번째 날)
@@ -196,5 +197,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartMcx = paint;
+  // 2026-12-27 19:10: 비교 탭 MACD 표 "차트 탭 MACD 칸에서 자세히"(macdcmp.js #cmpMcxChart)에서 올 때 기간(252 | 0)과 기준("sig" | "zero")을 맞춘다. 위로 · 아래로 보기(side)는 그대로
+  window.mcxSetPick = (v, w) => { const n = +v, k = w === "zero" ? "zero" : "sig"; if (!MCX_SPANS.some(x => x[1] === n) || (n === span && k === by)) return; span = n; by = k;
+    try { localStorage.setItem(KEY, span + "|" + side + (by === "zero" ? "|zero" : "")); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

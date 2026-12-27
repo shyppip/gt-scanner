@@ -6,8 +6,11 @@
 // 12·26·9 는 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
 // 2026-12-25: "무엇을 넘은 날" 고르기(신호선 · 0선, 차트 탭 "MACD" 칸과 같은 두 보기). 0선이면 지금·주봉·넘은 뒤·넘은 횟수가 모두 0선(12일 평균 = 26일 평균인 자리) 기준이 되고 "차이"는 MACD ÷ 종가가 된다. mcxTable 의 셋째 값과 mcxWeek 의 now.zero 를 그대로 쓴다.
 // 지난 기록을 센 것일 뿐 — 신호·확률·예측·점수·매수·매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-27 19:10: 표 아래 "차트 탭 MACD 칸에서 자세히" — 종목을 고르고 누르면 그 종목 차트의 MACD 칸이 같은 기간 · 같은 기준(신호선 · 0선)으로 열린다(mccPickSym · #cmpMcxGoSel · #cmpMcxChart, quickfind.js qfGo · macdx.js mcxSetPick). adxcmp.js #cmpAdxChart 와 같은 방식.
 // macdx.js·compare.js(cmpScope*·cmpColor·cddGoTo)·daycmp.js 다음에 불러온다. mccSpan·mccRow·mccSort·mccCount 는 node 로 테스트할 수 있다.
 const MCC_KEYS = ["order", "runS", "wkS", "after", "gap", "nx"], MCC_NKEY = "cmp-mcx-span", MCC_SPANS = [[252, "1년"], [0, "전체"]], MCC_BYS = [["sig", "신호선"], ["zero", "0선"]];
+// 2026-12-27 19:10: "차트 탭 MACD 칸에서 자세히" 고르기 칸의 처음 값 — 전에 고른 종목이 표에 있으면 그것, 아니면 표 맨 위(지금 정렬) 종목, 없으면 ""
+function mccPickSym(list, prev) { const a = Array.isArray(list) ? list.filter(x => typeof x === "string" && x) : []; return a.indexOf(prev) >= 0 ? prev : a[0] || ""; }
 // 저장된 글자·버튼 값 → 고를 수 있는 기간(252·0). 모르는 값은 1년
 function mccSpan(v) { const n = Number(v); return v !== null && v !== "" && v !== undefined && MCC_SPANS.some(x => x[0] === n) ? n : 252; }
 // 기억한 글자("252" · "0" = 신호선, "252|zero" · "0|zero" = 0선) → {span, by}. 모르는 글자는 1년 · 신호선
@@ -66,10 +69,10 @@ function mccCount(rows) {
     odd: L.filter(x => x.to !== k).map(x => x.sym), few: rows.filter(x => !x.ok).map(x => x.sym),
     wkUp: pick(x => x.wk === "up"), wkDn: pick(x => x.wk === "dn"), wkFlat: pick(x => x.wk === "flat"), wkDiff: pick(x => x.wkDiff), wkFlip: pick(x => x.wkFlip), wkFew: pick(x => x.wk == null) };
 }
-if (typeof module !== "undefined") module.exports = { MCC_KEYS, MCC_SPANS, MCC_BYS, mccSpan, mccPick, mccWeek, mccRow, mccSort, mccCount };
+if (typeof module !== "undefined") module.exports = { MCC_KEYS, MCC_SPANS, MCC_BYS, mccPickSym, mccSpan, mccPick, mccWeek, mccRow, mccSort, mccCount };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
-  const S = { key: "order", dir: -1, span: 252, by: "sig" };
+  const S = { key: "order", dir: -1, span: 252, by: "sig", pick: "" };
   try { Object.assign(S, mccPick(localStorage.getItem(MCC_NKEY))); } catch (e) { /* 기본 1년 */ }
   const make = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const $id = id => document.getElementById(id), ymd = d => d.slice(2).replace(/-/g, "/"), md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10);
@@ -92,6 +95,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + T + " td{padding:9px 6px 9px 0;font-size:12.5px;vertical-align:top}" + T + " td.mccst{font-family:var(--body);font-size:12px}"
         + T + " td small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.4;white-space:normal;word-break:keep-all}" + T + " td small.mccpart," + T + " td small.mccnew{color:var(--ma5)}"
         + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:12px;white-space:normal}"
+        + "#cmpMcxGo{display:flex;flex-wrap:wrap;align-items:center;gap:8px}#cmpMcxGo[hidden]{display:none}#cmpMcxGo label{font-size:12.5px;color:var(--soft)}#cmpMcxGo select{min-height:44px;min-width:96px;font:inherit;font-size:14px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px}#cmpMcxGo .wbtn{min-height:44px}"
         + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " tbody th small{padding-left:22px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:4px;font-size:11.5px}" + T + " td.mccst{font-size:11px}" + T + " td small{font-size:10px}" + T + " thead th button{padding-right:4px}}";
       b.appendChild(st);
       b.appendChild(make("h2", "MACD · 신호선 · 0선 (지난 기록)", "dsh"));
@@ -103,6 +107,10 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       const put = (tag, id, cls) => { const x = make(tag, null, cls); x.id = id; b.appendChild(x); return x; };
       put("p", "cmpMcxSum", "foot").setAttribute("role", "status");
       const t = make("table"); t.id = "cmpMcxTable"; put("div", "cmpMcxWrap", "tbl").appendChild(t);
+      // 2026-12-27 19:10: 한 종목을 골라 차트 탭 MACD 칸(같은 셈 · 넘은 날 뒤 5 · 10 · 20거래일 움직임 표)으로 가는 줄
+      const gz = put("div", "cmpMcxGo", "mccgo"), lb = make("label", "차트 탭 MACD 칸에서 자세히:"), sl = make("select"), bz = make("button", "보기 ›", "wbtn");
+      sl.id = "cmpMcxGoSel"; lb.htmlFor = "cmpMcxGoSel"; bz.type = "button"; bz.id = "cmpMcxChart"; gz.appendChild(lb); gz.appendChild(sl); gz.appendChild(bz); gz.hidden = true;
+      sl.addEventListener("change", () => { S.pick = sl.value; });
       put("p", "cmpMcxFoot", "foot");
       b.addEventListener("click", e => {
         const z = e.target.closest("button[data-mccb]"), v = e.target.closest("button[data-mccn]"), s = e.target.closest("button[data-mccs]"), o = e.target.closest("button[data-mcco]");
@@ -110,11 +118,23 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         else if (v) { setPick(v.dataset.mccn, S.by); paint(); const f = b.querySelector('[data-mccn="' + S.span + '"]'); if (f) f.focus({ preventScroll: true }); }
         else if (s) { const k = s.dataset.mccs; if (k !== "order" && S.key === k) S.dir *= -1; else { S.key = k; S.dir = -1; } paint(); const f = b.querySelector('[data-mccs="' + k + '"]'); if (f) f.focus({ preventScroll: true }); }
         else if (o) openChart(o.dataset.mcco);
+        else if (e.target.closest("#cmpMcxChart")) toChart();
       });
     }
     const a = ["cmpDrgBox", "cmpWkyBox", "cmpYtdBox", "cmpZonBox", "cmpFinBox", "cmpMixBox", "cmpHoldBox", "cmpHilBox", "cmpVspBox", "cmpMavBox", "cmpGapBox", "cmpWkdBox", "cmpStkBox", "cmpDcaBox", "cmpKrwBox", "cmpEmBox", "cmpUdBox", "cmpMonBox", "cmpDdBox", "cmpRelBox", "cmp24Box", "cmpFoot"].map($id).find(Boolean);   // 비교 탭 맨 아래
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
+  }
+  // 고른 종목 차트의 MACD 칸을 이 표와 같은 기간 · 기준으로 연다. 기능 찾기(quickfind.js qfGo)가 없으면 그 종목 차트 맨 위만 연다
+  function fillGo(list) {
+    const g = $id("cmpMcxGo"), sel = $id("cmpMcxGoSel"); if (!g || !sel) return;
+    S.pick = mccPickSym(list, S.pick); sel.textContent = ""; g.hidden = !S.pick;
+    list.forEach(sym => { const o = make("option", sym); o.value = sym; if (sym === S.pick) o.selected = true; sel.appendChild(o); });
+  }
+  function toChart() {
+    const sel = $id("cmpMcxGoSel"), sym = sel && sel.value; if (!sym) return; S.pick = sym;
+    try { if (typeof window.mcxSetPick === "function") window.mcxSetPick(S.span, S.by); } catch (e) { /* 기간 · 기준만 못 맞춤 */ }
+    if (typeof window.qfGo === "function") window.qfGo(sym + ">chart:MACD 가 신호선을 넘은 날 뒤"); else openChart(sym);
   }
   function setPick(v, w) { const n = mccSpan(v), k = w === "zero" ? "zero" : "sig"; if (n === S.span && k === S.by) return; S.span = n; S.by = k; try { localStorage.setItem(MCC_NKEY, n + (k === "zero" ? "|zero" : "")); } catch (e) { /* 기억만 못 함 */ } }
   function head(t, cols) {
@@ -134,7 +154,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     document.querySelectorAll("#cmpMcxSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.mccn === S.span)));
     document.querySelectorAll("#cmpMcxBy button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.mccb === S.by)));
     const zr = S.by === "zero", LN = ln(), t = $id("cmpMcxTable"), sum = $id("cmpMcxSum"), wrap = $id("cmpMcxWrap"), foot = $id("cmpMcxFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { give(null); sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { fillGo([]); give(null); sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
     const rows = syms.map(s => mccRow(s, mcxTable(books[s].rows, S.span, S.by), S.span, typeof mcxWeek === "function" ? mcxWeek(books[s].rows) : null)), C = mccCount(rows), sp = spanName(S.span);
     wrap.hidden = false; t.setAttribute("aria-label", "종목별 MACD 가 " + LN + " 위인지 아래인지와 며칠째인지, 주봉으로 센 위아래와 몇 주째인지, 마지막으로 넘은 날 뒤 등락, " + (zr ? "MACD 가 0선에서 떨어진 거리" : "MACD 와 신호선의 차이") + ", 넘은 횟수");
     const cols = [["order", "종목", "센 날"], ["runS", "지금", "며칠째"], ["wkS", "주봉", "몇 주째"], ["after", "넘은 뒤", "종가 등락"], ["gap", zr ? "0선과 거리" : "차이", "종가 대비"], ["nx", "넘은 횟수", sp]];
@@ -175,6 +195,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "지수이동평균은 처음 값을 단순 평균으로 시작하므로 기록이 짧은 종목의 값은 더 긴 기록으로 셈한 값과 조금 다를 수 있습니다. 넘은 날 뒤 며칠 동안의 움직임을 센 표는 차트 탭 \"MACD\" 칸에 있습니다(같은 계산). "
       + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영)이라 받아 둔 지금 가격은 넣지 않았습니다. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). " + LN + " 위·아래는 지난 종가로 셈한 지금 상태일 뿐 앞으로의 방향을 뜻하지 않으며 매수·매도 추천이 아닙니다.";
+    fillGo(mccSort(rows, S.key, S.dir).filter(x => x.ok).map(x => x.sym));
     give(rows);
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
