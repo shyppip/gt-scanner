@@ -114,4 +114,6 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartGapGo");
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); else if (go) { setSpan(+go.dataset.n); showTab("compare"); cddGoTo("cmpGapBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
+  // 2026-12-28 08:50: cmpgo.js 가 종목 이름을 눌러 차트 칸으로 보내기 직전에 부름 — 이 표의 기간을 짝 칸에도 맞춘다(없으면 맞춤만 빠짐)
+  window.gpcGoPre = () => { if (typeof window.gapSetSpan === "function") window.gapSetSpan(S0.n); };
 })();

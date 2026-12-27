@@ -16,7 +16,8 @@ const CGO_MAP = [
   ["rkco", "수익과 흔들림을 함께 보면"], ["stco", "연속 오른 날 · 내린 날"], ["vsco", "거래량 많았던 날 뒤 움직임"],
   ["vrco", "요즘 흔들림, 예전과 견주면"], ["wyco", "한 주 단위로 보면"], ["wkco", "요일별 하루 등락"], ["ytco", "올해 들어 · 분기별로 보면"]
 ];
-const CGO_PRE = { adco: "adcGoPre", mcco: "mccGoPre" };
+// 2026-12-28 08:50: 갭 · 신고가 · 거래량 표도 — gapcmp.js gpcGoPre → gap.js gapSetSpan, hilocmp.js hlcGoPre → hilo.js hilSetLook, volcmp.js vscGoPre → volspike.js vspSetSpan.
+const CGO_PRE = { adco: "adcGoPre", mcco: "mccGoPre", gpco: "gpcGoPre", hlco: "hlcGoPre", vsco: "vscGoPre" };
 // 누른 단추의 dataset → {sym, card, k} | null (k = 맞은 속성 이름, 2026-12-28 08:33 추가). 앞에서부터 처음 맞는 속성 하나만 본다. 티커 모양(영문 대문자 · 숫자 · . -, 1~10자)이 아니면 null
 function cgoPick(ds, map) {
   if (!ds) return null;

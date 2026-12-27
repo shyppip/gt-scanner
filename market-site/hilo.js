@@ -100,6 +100,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "저장된 확정 일봉(분할 조정, 배당 미반영) " + R[0].d + " ~ " + R[L].d + " 기준. 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartHil = paint;
+  // 2026-12-28 08:50: 비교 탭 신고가 표 종목 이름을 누를 때 표의 기준 기간을 이 칸에도 맞춘다(hilocmp.js hlcGoPre ← cmpgo.js CGO_PRE)
+  window.hilSetLook = v => { const n = +v; if (!HIL_LOOKS.some(x => x[1] === n) || n === look) return; look = n; try { localStorage.setItem("chart-hil-n", String(look)); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   // app.js 의 render() 가 부르는 paintChartMon(volspike.js 까지 감싼 것) 뒤에 이어서 그린다
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();
