@@ -5,6 +5,7 @@
 // 25 · 20 · 14 · 5거래일 전은 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9). 가격은 저장된 확정 일봉. 커넥터 · db 는 부르지 않는다.
 // 지금 상태를 잰 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
 // 2026-12-27 17:50 회차: 표를 그릴 때마다 cmpExpGive("adx", …)로 넘겨 표 아래 "ADX 표 내보내기"(cmpexport.js)가 글 · CSV 로 옮겨 적는다.
+// 2026-12-27 18:10: 차트 탭 ADX 칸 "비교 탭에서 관심종목 전체와 보기" 단추(#chartAdxGo)를 받아 같은 기간으로 이 표를 연다(macdcmp.js #chartMcxGo 와 같은 방식).
 // adxzone.js · compare.js(cmpScope* · cmpColor · cddGoTo) · togcmp.js 다음에 불러온다. adcSpan · adcRow · adcSort · adcCount 는 node 로 테스트할 수 있다.
 const ADC_KEYS = ["order", "adx", "di", "ch", "wk", "strong"], ADC_NKEY = "cmp-adx-span", ADC_SPANS = [[252, "1년"], [0, "전체"]], ADC_FLAT = 0.05;
 const ADC_ZN = { up: "강한 오름", dn: "강한 내림", weak: "추세 약함", mid: "그 사이" };
@@ -151,6 +152,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
-  document.addEventListener("click", e => { if (!e.target.closest) return; if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); }, true);
+  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartAdxGo");
+    if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
+    else if (go) { setSpan(go.dataset.n); if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpAdxBox"); } }, true);   // 차트 탭 ADX 칸의 단추(adxzone.js #chartAdxGo): 같은 기간으로 이 표를 연다. 누른 단추가 다시 그려지며 사라지므로 먼저(capture) 듣는다(2026-12-27 18:10)
   document.addEventListener("books-ready", () => setTimeout(later, 0));
 })();

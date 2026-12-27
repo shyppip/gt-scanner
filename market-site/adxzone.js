@@ -5,6 +5,7 @@
 // "ADX 가 높으면 추세가 이어진다 · 낮으면 횡보한다"는 흔한 말이 이 종목의 지난 기록에서는 어땠는지를 그대로 세어 보이는 칸이다.
 // 그날의 ADX · DI 는 그날까지의 고가 · 저가 · 종가만으로 셈한다(뒤의 날을 쓰지 않음). 25 · 20 은 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
 // 지난 기록을 센 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다. 커넥터 · db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-27 18:10: 관심종목 표 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartAdxGo, data-n = 고른 기간) — 누르면 adxcmp.js 가 비교 탭 "ADX 추세 세기" 표를 같은 기간으로 연다(macdx.js #chartMcxGo 와 같은 방식).
 // 2026-12-27 16:50: 관심종목 표에 "주봉 ADX" 칸(adzWkCell — 종목마다 adzWeek 값 · 구간 · 몇 주째, 덜 끝난 주는 *).
 // 2026-12-27 16:31: 주봉 ADX 한 줄(adzWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 ADX 14 · +DI · −DI 를 주 단위로 센 값, rsizone.js rszWeek 와 같은 방식).
 // avgfrom.js 다음에 불러온다(#chartAvf 바로 뒤에 칸을 둔다). adzRows · adzWilder · adzSeries · adzZone · adzDays · adzRuns · adzFwd · adzApart · adzWilson · adzSum · adzTable 은 node 로 테스트할 수 있다.
@@ -103,7 +104,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const BAR = 60;   // 막대 끝 = ADX 60(넘으면 끝에 붙임)
   function make() {
     const st = document.createElement("style"), B = "#chartAdx";
-    st.textContent = B + "{align-items:stretch}" + B + " .adzbig{font-size:15px;color:var(--ink);font-weight:500}" + B + " .adzsegs{display:flex;flex-wrap:wrap;gap:8px}" + B + " .seg{align-self:flex-start;background:var(--bg);flex-wrap:wrap}" + B + " .seg button{min-height:40px;padding:6px 12px}"
+    st.textContent = B + "{align-items:stretch}" + B + " .wbtn{align-self:flex-start}" + B + " .adzbig{font-size:15px;color:var(--ink);font-weight:500}" + B + " .adzsegs{display:flex;flex-wrap:wrap;gap:8px}" + B + " .seg{align-self:flex-start;background:var(--bg);flex-wrap:wrap}" + B + " .seg button{min-height:40px;padding:6px 12px}"
       + B + " .adzbar{position:relative;height:14px;border-radius:7px;margin:14px 0 20px;background:linear-gradient(to right,var(--bg) 0 " + (ADZ_LO / BAR * 100).toFixed(2) + "%,rgba(127,178,255,.12) " + (ADZ_LO / BAR * 100).toFixed(2) + "% " + (ADZ_HI / BAR * 100).toFixed(2) + "%,rgba(127,178,255,.32) " + (ADZ_HI / BAR * 100).toFixed(2) + "% 100%);border:1px solid var(--line)}"
       + B + " .adzbar i{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--ink)}" + B + " .adzbar span{position:absolute;top:17px;font-size:11px;color:var(--muted);transform:translateX(-50%)}"
       + B + " .adzh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere;word-break:keep-all}"
@@ -179,6 +180,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
         ["up", "dn", "weak"].forEach(k => add(tr, "td", Q[k].idx.length + "/" + Q[k].runs.length, "num")); });
       add(box, "p", "관심종목 목록 순서 그대로이며 순위가 아닙니다." + (diff ? " 거래일 수가 다른 종목은 기록이 짧아 지나온 시기가 다릅니다." : "")
         + " 주봉 ADX 칸 = 위 \"주봉으로 보면\"과 같은 셈(구간 · 그 구간에 이어 머문 주 수), * = 마지막 주가 아직 덜 끝나 주가 끝나면 바뀔 수 있음.");
+      if (typeof adcSpan === "function") { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartAdxGo"; go.dataset.n = String(span); }   // 누르면 adxcmp.js 가 비교 탭 "ADX 추세 세기" 표를 같은 기간(1년 · 전체)으로 연다(2026-12-27 18:10)
     }
     add(box, "small", "ADX " + ADZ_N + " = 추세의 세기만 재는 0~100 값(방향은 재지 않음). +DI · −DI = 오름 쪽 · 내림 쪽 움직임의 세기로, 둘 중 큰 쪽이 그 추세의 방향입니다. Wilder 방식으로 셈하며 렌즈 탭 ④ 강도층의 ADX 와 같은 셈입니다. 그날의 값은 그날까지의 고가 · 저가 · 종가만으로 셈합니다. "
       + ADZ_HI + " 이상 = 추세가 강함, " + ADZ_LO + " 이하 = 추세가 약함은 널리 쓰는 관습값으로 고정했으며 이 종목에 맞춰 고른 값이 아닙니다. "
