@@ -67,10 +67,14 @@ function zncCount(rows) {
 // 2026-12-27 19:51: 차트 탭 RSI 칸(#chartRszGo) · 밴드 칸(#chartBdzGo) 단추 → 이 표를 열 때의 기간 · 정렬. n = 단추의 data-n(252 | 0 만, 아니면 null = 지금 기간 그대로),
 // kind "rsi" → 지금 RSI 칸 높은 순, "bdz" → 밴드 안 위치 칸 높은 순(값 순 정렬일 뿐 순위가 아님), 그 밖 → null(정렬 그대로)
 function zncFromChart(n, kind) { const v = n == null || n === "" ? NaN : +n; return { n: ZNC_SPANS.some(x => x[1] === v) ? v : null, key: kind === "rsi" ? "rsi" : kind === "bdz" ? "pb" : null }; }
-if (typeof module !== "undefined") module.exports = { ZNC_KEYS, ZNC_SPANS, zncFromChart, zncPickSym, zncGoSide, zncTail, zncWeek, zncBand, zncRow, zncSort, zncCount };
+// 2026-12-27 20:11: 차트 탭 단추("비교 탭에서 관심종목 전체와 보기")로 왔을 때 표에서 표시할 "보던 종목" — from 이 줄 목록(syms)에 있으면 그 티커, 없거나 비면 ""
+function zncFromMark(from, syms) { return typeof from === "string" && from !== "" && Array.isArray(syms) && syms.indexOf(from) >= 0 ? from : ""; }
+// 요약 끝에 덧붙일 글: 표에 있으면 그 줄을 표시했다는 말, 지금 범위(관심종목 · 고른 종목) 밖이면 표에 없다는 말, 온 종목이 없으면 ""
+function zncFromSay(from, mark) { if (typeof from !== "string" || !from) return ""; return mark ? " 차트에서 보던 " + from + " 줄을 옅은 바탕 · 왼쪽 세로줄로 표시했습니다." : " 차트에서 보던 " + from + " 은(는) 지금 범위의 표에 없습니다(범위를 '관심종목 전체'로 바꾸거나 관심종목에 넣으면 보입니다)."; }
+if (typeof module !== "undefined") module.exports = { zncFromMark, zncFromSay, ZNC_KEYS, ZNC_SPANS, zncFromChart, zncPickSym, zncGoSide, zncTail, zncWeek, zncBand, zncRow, zncSort, zncCount };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
-  const S = { key: "order", dir: -1, n: 252, pick: "", rows: [] };
+  const S = { from: "", fromT: 0, key: "order", dir: -1, n: 252, pick: "", rows: [] };
   try { const v = localStorage.getItem(ZNC_NKEY); if (v != null && ZNC_SPANS.some(x => String(x[1]) === v)) S.n = +v; } catch (e) { /* 기본 1년 */ }
   const make = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const $id = id => document.getElementById(id), ymd = d => d.slice(2).replace(/-/g, "/");
@@ -82,7 +86,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       if (!$id("cmpFoot")) return null;
       b = make("section"); b.id = "cmpZonBox"; b.setAttribute("aria-label", "RSI 와 볼린저 밴드 견주기");
       const st = make("style"), T = "#cmpZonTable";
-      st.textContent = "#cmpZonBox{display:flex;flex-direction:column;gap:10px}#cmpZonBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpZonSpan{align-self:flex-start}#cmpZonSpan button{min-height:36px}"
+      st.textContent = T + " tbody tr[data-on]>*{background:rgba(128,128,128,.14)}" + T + " tbody tr[data-on]>th{box-shadow:inset 3px 0 0 var(--ma5)}" + "#cmpZonBox{display:flex;flex-direction:column;gap:10px}#cmpZonBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpZonSpan{align-self:flex-start}#cmpZonSpan button{min-height:36px}"
         + T + " th," + T + " td{white-space:nowrap}" + T + " thead th{padding:0;vertical-align:bottom}" + T + " thead th:first-child{width:17%}" + T + " thead th:nth-child(2)," + T + " thead th:nth-child(4){width:19%}" + T + " thead th:nth-child(3)," + T + " thead th:nth-child(5){width:12.5%}" + T + " td small.zncpart{color:var(--ma5)}"
         + T + " thead th button{width:100%;min-height:44px;padding:9px 8px 9px 0;font-size:11.5px;line-height:1.3;text-align:right;color:var(--soft);white-space:normal;word-break:keep-all}" + T + " thead th:first-child button{text-align:left;padding-left:12px}"
         + T + " thead th button span," + T + " thead th button small{display:block}" + T + " thead th button small{font-size:10.5px;font-weight:400;color:var(--muted)}" + T + " thead th[aria-sort] button span{color:var(--ink);font-weight:600}"
@@ -154,8 +158,10 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       bt.setAttribute("aria-label", h[0] === "order" ? "내 순서로 되돌리기" : h[1] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S.dir > 0 ? "ascending" : "descending");
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
+    const mark = zncFromMark(S.from, rows.map(r => r.sym));   // 차트 탭에서 보던 종목 줄(2026-12-27 20:11)
     zncSort(rows, S.key, S.dir).forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.znco = x.sym;
+      if (x.sym === mark) { tr.dataset.on = "1"; go.title = "차트에서 보던 종목"; go.setAttribute("aria-label", x.sym + " — 차트에서 보던 종목, 차트 열기"); }
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (x.rsi == null && x.bzone == null) { const td = make("td", "저장 일봉이 " + x.have + "일뿐이라 RSI(" + (RSZ_N + 2) + "일)·밴드(" + (BDZ_N + 1) + "일)를 아직 셀 수 없음", "soft"); td.colSpan = 5; tr.appendChild(td); return; }
       if (x.rsi == null) tr.appendChild(make("td", (RSZ_N + 2) + "일 이상 쌓이면 표시", "num zncno"));
@@ -208,12 +214,13 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)라 받아 둔 지금 가격은 넣지 않았습니다. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지금 위치를 잰 것일 뿐 앞으로의 방향이나 확률이 아니며 매수·매도 추천이 아닙니다.";
     give(rows);
+    try { sum.textContent += zncFromSay(S.from, mark); } catch (e) { /* 덧붙임만 못 함 */ }
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
-  const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
+  const prev = onShow.compare; onShow.compare = function () { if (Date.now() - S.fromT > 4000) S.from = ""; if (prev) prev(); later(); };   // 단추로 온 때(4초 안, 한 번 누름에 탭 열기가 두 번 불릴 수 있음)만 "보던 종목"을 남기고, 탭을 그냥 열면 지움(2026-12-27 20:11)
   document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartRszGo,#chartBdzGo");
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
-    else if (go) { const f = zncFromChart(go.dataset.n, go.id === "chartRszGo" ? "rsi" : "bdz");
+    else if (go) { S.from = (typeof state !== "undefined" && state && typeof state.sym === "string") ? state.sym : ""; S.fromT = Date.now(); if (S.from) S.pick = S.from; const f = zncFromChart(go.dataset.n, go.id === "chartRszGo" ? "rsi" : "bdz");
       if (f.n != null) { S.n = f.n; try { localStorage.setItem(ZNC_NKEY, String(S.n)); } catch (x) { /* 기억만 못 함 */ } }
       if (f.key) { S.key = f.key; S.dir = -1; }
       if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpZonBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다. 차트 탭 RSI · 밴드 칸 단추(rsizone.js #chartRszGo · bandzone.js #chartBdzGo)는 같은 기간 · 그 값 높은 순으로 이 표를 연다(2026-12-27 19:51)

@@ -69,10 +69,14 @@ function mccCount(rows) {
     odd: L.filter(x => x.to !== k).map(x => x.sym), few: rows.filter(x => !x.ok).map(x => x.sym),
     wkUp: pick(x => x.wk === "up"), wkDn: pick(x => x.wk === "dn"), wkFlat: pick(x => x.wk === "flat"), wkDiff: pick(x => x.wkDiff), wkFlip: pick(x => x.wkFlip), wkFew: pick(x => x.wk == null) };
 }
-if (typeof module !== "undefined") module.exports = { MCC_KEYS, MCC_SPANS, MCC_BYS, mccPickSym, mccSpan, mccPick, mccWeek, mccRow, mccSort, mccCount };
+// 2026-12-27 20:11: 차트 탭 단추("비교 탭에서 관심종목 전체와 보기")로 왔을 때 표에서 표시할 "보던 종목" — from 이 줄 목록(syms)에 있으면 그 티커, 없거나 비면 ""
+function mccFromMark(from, syms) { return typeof from === "string" && from !== "" && Array.isArray(syms) && syms.indexOf(from) >= 0 ? from : ""; }
+// 요약 끝에 덧붙일 글: 표에 있으면 그 줄을 표시했다는 말, 지금 범위(관심종목 · 고른 종목) 밖이면 표에 없다는 말, 온 종목이 없으면 ""
+function mccFromSay(from, mark) { if (typeof from !== "string" || !from) return ""; return mark ? " 차트에서 보던 " + from + " 줄을 옅은 바탕 · 왼쪽 세로줄로 표시했습니다." : " 차트에서 보던 " + from + " 은(는) 지금 범위의 표에 없습니다(범위를 '관심종목 전체'로 바꾸거나 관심종목에 넣으면 보입니다)."; }
+if (typeof module !== "undefined") module.exports = { mccFromMark, mccFromSay, MCC_KEYS, MCC_SPANS, MCC_BYS, mccPickSym, mccSpan, mccPick, mccWeek, mccRow, mccSort, mccCount };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
-  const S = { key: "order", dir: -1, span: 252, by: "sig", pick: "" };
+  const S = { from: "", fromT: 0, key: "order", dir: -1, span: 252, by: "sig", pick: "" };
   try { Object.assign(S, mccPick(localStorage.getItem(MCC_NKEY))); } catch (e) { /* 기본 1년 */ }
   const make = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const $id = id => document.getElementById(id), ymd = d => d.slice(2).replace(/-/g, "/"), md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10);
@@ -87,7 +91,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       if (!$id("cmpFoot")) return null;
       b = make("section"); b.id = "cmpMcxBox"; b.setAttribute("aria-label", "MACD 견주기");
       const st = make("style"), T = "#cmpMcxTable";
-      st.textContent = "#cmpMcxBox{display:flex;flex-direction:column;gap:10px}#cmpMcxBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpMcxSegs{display:flex;flex-wrap:wrap;gap:8px}#cmpMcxSpan,#cmpMcxBy{align-self:flex-start;flex-wrap:wrap}#cmpMcxSpan button,#cmpMcxBy button{min-height:40px}"
+      st.textContent = T + " tbody tr[data-on]>*{background:rgba(128,128,128,.14)}" + T + " tbody tr[data-on]>th{box-shadow:inset 3px 0 0 var(--ma5)}" + "#cmpMcxBox{display:flex;flex-direction:column;gap:10px}#cmpMcxBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpMcxSegs{display:flex;flex-wrap:wrap;gap:8px}#cmpMcxSpan,#cmpMcxBy{align-self:flex-start;flex-wrap:wrap}#cmpMcxSpan button,#cmpMcxBy button{min-height:40px}"
         + T + " th," + T + " td{white-space:nowrap}" + T + " thead th{padding:0;vertical-align:bottom}" + T + " thead th:first-child{width:20%}" + T + " thead th:nth-child(2){width:19%}" + T + " thead th:nth-child(3){width:12%}" + T + " thead th:nth-child(6){width:15%}"
         + T + " thead th button{width:100%;min-height:44px;padding:9px 6px 9px 0;font-size:11.5px;line-height:1.3;text-align:right;color:var(--soft);white-space:normal;word-break:keep-all}" + T + " thead th:first-child button{text-align:left;padding-left:12px}"
         + T + " thead th button span," + T + " thead th button small{display:block}" + T + " thead th button small{font-size:10.5px;font-weight:400;color:var(--muted)}" + T + " thead th[aria-sort] button span{color:var(--ink);font-weight:600}"
@@ -159,8 +163,10 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     wrap.hidden = false; t.setAttribute("aria-label", "종목별 MACD 가 " + LN + " 위인지 아래인지와 며칠째인지, 주봉으로 센 위아래와 몇 주째인지, 마지막으로 넘은 날 뒤 등락, " + (zr ? "MACD 가 0선에서 떨어진 거리" : "MACD 와 신호선의 차이") + ", 넘은 횟수");
     const cols = [["order", "종목", "센 날"], ["runS", "지금", "며칠째"], ["wkS", "주봉", "몇 주째"], ["after", "넘은 뒤", "종가 등락"], ["gap", zr ? "0선과 거리" : "차이", "종가 대비"], ["nx", "넘은 횟수", sp]];
     const tb = head(t, cols);
+    const mark = mccFromMark(S.from, rows.map(r => r.sym));   // 차트 탭에서 보던 종목 줄(2026-12-27 20:11)
     mccSort(rows, S.key, S.dir).forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.mcco = x.sym;
+      if (x.sym === mark) { tr.dataset.on = "1"; go.title = "차트에서 보던 종목"; go.setAttribute("aria-label", x.sym + " — 차트에서 보던 종목, 차트 열기"); }
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       th.appendChild(make("small", x.n + "일", x.ok && !x.full ? "mccpart" : ""));
       if (!x.ok) { const td = make("td", "저장된 일봉이 " + x.n + "거래일뿐이라 세지 않음(" + (MCX_FIRST + 2) + "거래일 이상일 때 셉니다)", "soft"); td.colSpan = cols.length - 1; tr.appendChild(td); return; }
@@ -197,10 +203,11 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). " + LN + " 위·아래는 지난 종가로 셈한 지금 상태일 뿐 앞으로의 방향을 뜻하지 않으며 매수·매도 추천이 아닙니다.";
     fillGo(mccSort(rows, S.key, S.dir).filter(x => x.ok).map(x => x.sym));
     give(rows);
+    try { sum.textContent += mccFromSay(S.from, mark); } catch (e) { /* 덧붙임만 못 함 */ }
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
-  const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
+  const prev = onShow.compare; onShow.compare = function () { if (Date.now() - S.fromT > 4000) S.from = ""; if (prev) prev(); later(); };   // 단추로 온 때(4초 안, 한 번 누름에 탭 열기가 두 번 불릴 수 있음)만 "보던 종목"을 남기고, 탭을 그냥 열면 지움(2026-12-27 20:11)
   document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartMcxGo");
-    if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); else if (go) { setPick(go.dataset.n, go.dataset.b); showTab("compare"); cddGoTo("cmpMcxBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
+    if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); else if (go) { S.from = (typeof state !== "undefined" && state && typeof state.sym === "string") ? state.sym : ""; S.fromT = Date.now(); if (S.from) S.pick = S.from; setPick(go.dataset.n, go.dataset.b); showTab("compare"); cddGoTo("cmpMcxBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
 })();

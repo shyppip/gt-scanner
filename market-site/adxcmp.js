@@ -47,10 +47,14 @@ function adcCount(rows) {
     fresh: pick(x => x.run === 1), chUp: pick(x => x.chK === "up"), chDn: pick(x => x.chK === "dn"), wkDiff: pick(x => x.wkDiff),
     odd: L.filter(x => x.to !== k).map(x => x.sym), few: rows.filter(x => !x.ok).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { adcPickSym, ADC_KEYS, ADC_SPANS, ADC_ZN, adcSpan, adcRow, adcSort, adcCount };
+// 2026-12-27 20:11: 차트 탭 단추("비교 탭에서 관심종목 전체와 보기")로 왔을 때 표에서 표시할 "보던 종목" — from 이 줄 목록(syms)에 있으면 그 티커, 없거나 비면 ""
+function adcFromMark(from, syms) { return typeof from === "string" && from !== "" && Array.isArray(syms) && syms.indexOf(from) >= 0 ? from : ""; }
+// 요약 끝에 덧붙일 글: 표에 있으면 그 줄을 표시했다는 말, 지금 범위(관심종목 · 고른 종목) 밖이면 표에 없다는 말, 온 종목이 없으면 ""
+function adcFromSay(from, mark) { if (typeof from !== "string" || !from) return ""; return mark ? " 차트에서 보던 " + from + " 줄을 옅은 바탕 · 왼쪽 세로줄로 표시했습니다." : " 차트에서 보던 " + from + " 은(는) 지금 범위의 표에 없습니다(범위를 '관심종목 전체'로 바꾸거나 관심종목에 넣으면 보입니다)."; }
+if (typeof module !== "undefined") module.exports = { adcFromMark, adcFromSay, adcPickSym, ADC_KEYS, ADC_SPANS, ADC_ZN, adcSpan, adcRow, adcSort, adcCount };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
-  const S = { key: "order", dir: -1, span: 252 };
+  const S = { from: "", fromT: 0, key: "order", dir: -1, span: 252 };
   try { S.span = adcSpan(localStorage.getItem(ADC_NKEY)); } catch (e) { /* 기본 1년 */ }
   const make = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const $id = id => document.getElementById(id), ymd = d => d.slice(2).replace(/-/g, "/");
@@ -63,7 +67,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       if (!$id("cmpFoot")) return null;
       b = make("section"); b.id = "cmpAdxBox"; b.setAttribute("aria-label", "ADX 추세 세기 견주기");
       const st = make("style"), T = "#cmpAdxTable";
-      st.textContent = "#cmpAdxBox{display:flex;flex-direction:column;gap:10px}#cmpAdxBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpAdxSpan{align-self:flex-start;flex-wrap:wrap}#cmpAdxSpan button{min-height:40px}"
+      st.textContent = T + " tbody tr[data-on]>*{background:rgba(128,128,128,.14)}" + T + " tbody tr[data-on]>th{box-shadow:inset 3px 0 0 var(--ma5)}" + "#cmpAdxBox{display:flex;flex-direction:column;gap:10px}#cmpAdxBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpAdxSpan{align-self:flex-start;flex-wrap:wrap}#cmpAdxSpan button{min-height:40px}"
         + T + " th," + T + " td{white-space:nowrap}" + T + " thead th{padding:0;vertical-align:bottom}" + T + " thead th:first-child{width:19%}" + T + " thead th:nth-child(2){width:17%}"
         + T + " thead th button{width:100%;min-height:44px;padding:9px 6px 9px 0;font-size:11.5px;line-height:1.3;text-align:right;color:var(--soft);white-space:normal;word-break:keep-all}" + T + " thead th:first-child button{text-align:left;padding-left:12px}"
         + T + " thead th button span," + T + " thead th button small{display:block}" + T + " thead th button small{font-size:10.5px;font-weight:400;color:var(--muted)}" + T + " thead th[aria-sort] button span{color:var(--ink);font-weight:600}"
@@ -138,8 +142,10 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     wrap.hidden = false; t.setAttribute("aria-label", "종목별 지금 ADX 와 구간 · 며칠째, +DI 와 −DI 의 차이, 5거래일 전보다 세졌는지, 주봉 ADX, 고른 기간에 강한 추세였던 날의 몫");
     const cols = [["order", "종목", "센 날"], ["adx", "지금 ADX", "구간 · 며칠째"], ["di", "DI 차이", "+DI − −DI"], ["ch", "5일 전보다", "ADX 변화"], ["wk", "주봉 ADX", "구간 · 몇 주째"], ["strong", "강한 추세", sp + " 중 날 몫"]];
     const tb = head(t, cols);
+    const mark = adcFromMark(S.from, rows.map(r => r.sym));   // 차트 탭에서 보던 종목 줄(2026-12-27 20:11)
     adcSort(rows, S.key, S.dir).forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.adco = x.sym;
+      if (x.sym === mark) { tr.dataset.on = "1"; go.title = "차트에서 보던 종목"; go.setAttribute("aria-label", x.sym + " — 차트에서 보던 종목, 차트 열기"); }
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       th.appendChild(make("small", x.n + "일", x.ok && !x.full ? "adcpart" : ""));
       if (!x.ok) { const td = make("td", "저장된 일봉이 " + x.n + "거래일뿐이라 세지 않음(" + x.need + "거래일 이상일 때 셉니다)", "soft"); td.colSpan = cols.length - 1; tr.appendChild(td); return; }
@@ -170,11 +176,12 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "종목 아래 날 수가 노랗게 적힌 종목은 기록이 고른 기간보다 짧아 지나온 시기가 다릅니다. ADX 는 처음 값을 평균으로 시작하므로 기록이 짧은 종목은 더 긴 기록으로 센 다른 차트의 값과 조금 다를 수 있습니다. "
       + "그 구간이었던 날 뒤 5 · 10 · 20거래일 움직임을 센 표는 차트 탭 \"ADX\" 칸에 있습니다(같은 계산). 가격: 저장된 확정 일봉(분할 조정, 배당 미반영)이라 받아 둔 지금 가격은 넣지 않았습니다. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). ADX 는 지난 가격으로 센 지금 상태일 뿐 앞으로의 방향을 뜻하지 않으며 매수 · 매도 추천이 아닙니다.";
+    try { sum.textContent += adcFromSay(S.from, mark); } catch (e) { /* 덧붙임만 못 함 */ }
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
-  const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
+  const prev = onShow.compare; onShow.compare = function () { if (Date.now() - S.fromT > 4000) S.from = ""; if (prev) prev(); later(); };   // 단추로 온 때(4초 안, 한 번 누름에 탭 열기가 두 번 불릴 수 있음)만 "보던 종목"을 남기고, 탭을 그냥 열면 지움(2026-12-27 20:11)
   document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartAdxGo");
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
-    else if (go) { setSpan(go.dataset.n); if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpAdxBox"); } }, true);   // 차트 탭 ADX 칸의 단추(adxzone.js #chartAdxGo): 같은 기간으로 이 표를 연다. 누른 단추가 다시 그려지며 사라지므로 먼저(capture) 듣는다(2026-12-27 18:10)
+    else if (go) { S.from = (typeof state !== "undefined" && state && typeof state.sym === "string") ? state.sym : ""; S.fromT = Date.now(); if (S.from) S.pick = S.from; setSpan(go.dataset.n); if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpAdxBox"); } }, true);   // 차트 탭 ADX 칸의 단추(adxzone.js #chartAdxGo): 같은 기간으로 이 표를 연다. 누른 단추가 다시 그려지며 사라지므로 먼저(capture) 듣는다(2026-12-27 18:10)
   document.addEventListener("books-ready", () => setTimeout(later, 0));
 })();
