@@ -3,6 +3,8 @@
 // 그 사이 종가 최고 · 최저, 같은 날짜 구간의 QQQ 등락률을 보인다. 브리핑이 며칠 전 것인지도 한 줄로 알린다.
 // report.js 는 고치지 않는다: #reportBody 가 다시 그려질 때(MutationObserver) 브리핑 배너 바로 아래에 칸 하나를 끼운다.
 // 2026-12-27 14:51 개발 작업: 종목 줄 머리(티커 · 회사 이름 · 등락률 · "차트 ›")를 눌러 그 종목 차트를 엶(저장 일봉이 있을 때만).
+// 2026-12-27 15:10 개발 작업(로드맵 W): 넓은 화면(820px 이상, 본문 폭 1280px)에서는 종목 줄을 두 칸으로 나란히 놓음 — 한 줄이 1,218px 로 늘어나
+//   티커(왼쪽 끝)와 등락률(오른쪽 끝)이 1,100px 넘게 떨어져 읽기 어려웠다. 순서는 왼쪽→오른쪽, 위→아래(브리핑 순서 그대로). 휴대폰(820px 미만)은 그대로 한 줄씩.
 // 과거 기록을 셈한 것일 뿐 새 점수 · 순위 · 앞으로의 움직임이 아니다. 줄 순서는 브리핑에 적힌 순서 그대로.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -56,7 +58,8 @@
     + ".rpmgo-i{font-style:normal;font-size:13px;color:var(--ma20);flex:0 0 auto}"
     + ".rpmchg{margin-left:auto;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.rpmchg.up{color:var(--up)}.rpmchg.dn{color:var(--down)}"
     + ".rpmsub{font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rpmwarn{font-size:12.5px;color:var(--warn,#e0a83a)}"
-    + ".rpmnote{margin:0;font-size:12px;color:var(--muted)}";
+    + ".rpmnote{margin:0;font-size:12px;color:var(--muted)}"
+    + "@media (min-width:820px){.rpmlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}}";
   document.head.appendChild(css);
 
   const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10);
