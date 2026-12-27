@@ -5,6 +5,7 @@
 // "ADX 가 높으면 추세가 이어진다 · 낮으면 횡보한다"는 흔한 말이 이 종목의 지난 기록에서는 어땠는지를 그대로 세어 보이는 칸이다.
 // 그날의 ADX · DI 는 그날까지의 고가 · 저가 · 종가만으로 셈한다(뒤의 날을 쓰지 않음). 25 · 20 은 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
 // 지난 기록을 센 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다. 커넥터 · db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-27 18:51: window.adzSetSpan(n) — 비교 탭 ADX 표에서 이 칸으로 올 때 기간(252 | 0)을 맞춘다(adxcmp.js #cmpAdxChart).
 // 2026-12-27 18:10: 관심종목 표 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartAdxGo, data-n = 고른 기간) — 누르면 adxcmp.js 가 비교 탭 "ADX 추세 세기" 표를 같은 기간으로 연다(macdx.js #chartMcxGo 와 같은 방식).
 // 2026-12-27 16:50: 관심종목 표에 "주봉 ADX" 칸(adzWkCell — 종목마다 adzWeek 값 · 구간 · 몇 주째, 덜 끝난 주는 *).
 // 2026-12-27 16:31: 주봉 ADX 한 줄(adzWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 ADX 14 · +DI · −DI 를 주 단위로 센 값, rsizone.js rszWeek 와 같은 방식).
@@ -190,5 +191,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며, 매수 · 매도 추천이 아닙니다.");
   }
   window.paintChartAdx = paint;
+  // 2026-12-27 18:51: 비교 탭 ADX 표의 "차트 탭 ADX 칸에서 보기"(adxcmp.js #cmpAdxChart)가 같은 기간으로 이 칸을 열도록 기간만 바꾼다(1년 · 전체가 아니면 그대로)
+  window.adzSetSpan = v => { const n = +v; if (!ADZ_SPANS.some(x => x[1] === n) || n === span) return; span = n; try { localStorage.setItem(KEY, span + "|" + side); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

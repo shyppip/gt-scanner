@@ -6,9 +6,12 @@
 // 지금 상태를 잰 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
 // 2026-12-27 17:50 회차: 표를 그릴 때마다 cmpExpGive("adx", …)로 넘겨 표 아래 "ADX 표 내보내기"(cmpexport.js)가 글 · CSV 로 옮겨 적는다.
 // 2026-12-27 18:10: 차트 탭 ADX 칸 "비교 탭에서 관심종목 전체와 보기" 단추(#chartAdxGo)를 받아 같은 기간으로 이 표를 연다(macdcmp.js #chartMcxGo 와 같은 방식).
+// 2026-12-27 18:51: 표 아래 "차트 탭 ADX 칸에서 보기" — 종목을 고르고 누르면 그 종목 차트의 ADX 칸이 같은 기간으로 열린다(adcPickSym · #cmpAdxGoSel · #cmpAdxChart, quickfind.js qfGo · adxzone.js adzSetSpan).
 // adxzone.js · compare.js(cmpScope* · cmpColor · cddGoTo) · togcmp.js 다음에 불러온다. adcSpan · adcRow · adcSort · adcCount 는 node 로 테스트할 수 있다.
 const ADC_KEYS = ["order", "adx", "di", "ch", "wk", "strong"], ADC_NKEY = "cmp-adx-span", ADC_SPANS = [[252, "1년"], [0, "전체"]], ADC_FLAT = 0.05;
 const ADC_ZN = { up: "강한 오름", dn: "강한 내림", weak: "추세 약함", mid: "그 사이" };
+// 2026-12-27 18:51: "차트 탭 ADX 칸에서 보기" 고르기 칸의 처음 값 — 전에 고른 종목이 표에 있으면 그것, 아니면 표 맨 위(지금 정렬) 종목, 없으면 ""
+function adcPickSym(list, prev) { const a = Array.isArray(list) ? list.filter(x => typeof x === "string" && x) : []; return a.indexOf(prev) >= 0 ? prev : a[0] || ""; }
 // 저장된 글자 · 버튼 값 → 고를 수 있는 기간(252 · 0). 모르는 값은 1년
 function adcSpan(v) { const n = Number(v); return v !== null && v !== "" && v !== undefined && ADC_SPANS.some(x => x[0] === n) ? n : 252; }
 // T = adzTable(rows, span) 결과, K = adzWeek(rows) 결과(없어도 됨 — 없으면 주봉 칸은 "못 셈"), span = 고른 기간 → 표 한 줄. 기록이 모자라면(T.ok 아님) 값은 모두 null
@@ -44,7 +47,7 @@ function adcCount(rows) {
     fresh: pick(x => x.run === 1), chUp: pick(x => x.chK === "up"), chDn: pick(x => x.chK === "dn"), wkDiff: pick(x => x.wkDiff),
     odd: L.filter(x => x.to !== k).map(x => x.sym), few: rows.filter(x => !x.ok).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { ADC_KEYS, ADC_SPANS, ADC_ZN, adcSpan, adcRow, adcSort, adcCount };
+if (typeof module !== "undefined") module.exports = { adcPickSym, ADC_KEYS, ADC_SPANS, ADC_ZN, adcSpan, adcRow, adcSort, adcCount };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, span: 252 };
@@ -68,6 +71,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + T + " td{padding:9px 6px 9px 0;font-size:12.5px;vertical-align:top}"
         + T + " td small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.4;white-space:normal;word-break:keep-all}" + T + " td small.adcnew{color:var(--ma5)}"
         + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:12px;white-space:normal}"
+        + "#cmpAdxGo{display:flex;flex-wrap:wrap;align-items:center;gap:8px}#cmpAdxGo[hidden]{display:none}#cmpAdxGo label{font-size:12.5px;color:var(--soft)}#cmpAdxGo select{min-height:44px;min-width:96px;font:inherit;font-size:14px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px}#cmpAdxGo .wbtn{min-height:44px}"
         + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " tbody th small{padding-left:22px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:4px;font-size:11.5px}" + T + " td small{font-size:10px}" + T + " thead th button{padding-right:4px}}";
       b.appendChild(st);
       b.appendChild(make("h2", "ADX 추세 세기 (지난 기록)", "dsh"));
@@ -77,12 +81,17 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       const put = (tag, id, cls) => { const x = make(tag, null, cls); x.id = id; b.appendChild(x); return x; };
       put("p", "cmpAdxSum", "foot").setAttribute("role", "status");
       const t = make("table"); t.id = "cmpAdxTable"; put("div", "cmpAdxWrap", "tbl").appendChild(t);
+      // 2026-12-27 18:51: 한 종목을 골라 차트 탭 ADX 칸(같은 셈 · 구간 뒤 5 · 10 · 20거래일 움직임 표)으로 가는 줄
+      const gz = put("div", "cmpAdxGo", "adcgo"), lb = make("label", "차트 탭 ADX 칸에서 자세히:"), sl = make("select"), bz = make("button", "보기 ›", "wbtn");
+      sl.id = "cmpAdxGoSel"; lb.htmlFor = "cmpAdxGoSel"; bz.type = "button"; bz.id = "cmpAdxChart"; gz.appendChild(lb); gz.appendChild(sl); gz.appendChild(bz); gz.hidden = true;
+      sl.addEventListener("change", () => { S.pick = sl.value; });
       put("p", "cmpAdxFoot", "foot");
       b.addEventListener("click", e => {
         const v = e.target.closest("button[data-adcn]"), s = e.target.closest("button[data-adcs]"), o = e.target.closest("button[data-adco]");
         if (v) { setSpan(v.dataset.adcn); paint(); const f = b.querySelector('[data-adcn="' + S.span + '"]'); if (f) f.focus({ preventScroll: true }); }
         else if (s) { const k = s.dataset.adcs; if (k !== "order" && S.key === k) S.dir *= -1; else { S.key = k; S.dir = -1; } paint(); const f = b.querySelector('[data-adcs="' + k + '"]'); if (f) f.focus({ preventScroll: true }); }
         else if (o) openChart(o.dataset.adco);
+        else if (e.target.closest("#cmpAdxChart")) toChart();
       });
     }
     const a = ["cmpTgdBox", "cmpAvxBox", "cmpTrlBox", "cmpFlpBox", "cmpMpcBox", "cmpDgrBox", "cmpFoot"].map($id).find(Boolean);   // 비교 탭 맨 아래
@@ -99,6 +108,17 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         rows: adcSort(P.rows, S.key, S.dir).map(x => Object.assign({}, x, { date: x.to })), adx: { span: S.span, spanName: P.sp, C: P.C, hi: ADZ_HI, lo: ADZ_LO } });
     } catch (e) { /* 내보내기 칸만 못 채움 */ }
   }
+  // 고른 종목 차트의 ADX 칸을 이 표와 같은 기간으로 연다. 기능 찾기(quickfind.js qfGo)가 없으면 그 종목 차트 맨 위만 연다
+  function fillGo(list) {
+    const g = $id("cmpAdxGo"), sel = $id("cmpAdxGoSel"); if (!g || !sel) return;
+    S.pick = adcPickSym(list, S.pick); sel.textContent = ""; g.hidden = !S.pick;
+    list.forEach(sym => { const o = make("option", sym); o.value = sym; if (sym === S.pick) o.selected = true; sel.appendChild(o); });
+  }
+  function toChart() {
+    const sel = $id("cmpAdxGoSel"), sym = sel && sel.value; if (!sym) return; S.pick = sym;
+    try { if (typeof window.adzSetSpan === "function") window.adzSetSpan(S.span); } catch (e) { /* 기간만 못 맞춤 */ }
+    if (typeof window.qfGo === "function") window.qfGo(sym + ">chart:추세가 강했던 날 · 약했던 날 뒤 (ADX)"); else openChart(sym);
+  }
   function setSpan(v) { const n = adcSpan(v); if (n === S.span) return; S.span = n; try { localStorage.setItem(ADC_NKEY, String(n)); } catch (e) { /* 기억만 못 함 */ } }
   function head(t, cols) {
     const hr = make("tr");
@@ -113,7 +133,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpAdxSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.adcn === S.span)));
     const t = $id("cmpAdxTable"), sum = $id("cmpAdxSum"), wrap = $id("cmpAdxWrap"), foot = $id("cmpAdxFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { give(null); sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { fillGo([]); give(null); sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
     const rows = syms.map(s => adcRow(s, adzTable(books[s].rows, S.span), S.span, typeof adzWeek === "function" ? adzWeek(books[s].rows) : null)), C = adcCount(rows), sp = spanName(S.span);
     wrap.hidden = false; t.setAttribute("aria-label", "종목별 지금 ADX 와 구간 · 며칠째, +DI 와 −DI 의 차이, 5거래일 전보다 세졌는지, 주봉 ADX, 고른 기간에 강한 추세였던 날의 몫");
     const cols = [["order", "종목", "센 날"], ["adx", "지금 ADX", "구간 · 며칠째"], ["di", "DI 차이", "+DI − −DI"], ["ch", "5일 전보다", "ADX 변화"], ["wk", "주봉 ADX", "구간 · 몇 주째"], ["strong", "강한 추세", sp + " 중 날 몫"]];
@@ -133,6 +153,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       const s = make("td", per(x.strong), "num"); s.appendChild(make("small", "오름 " + x.nUp + " · 내림 " + x.nDn)); s.appendChild(make("small", "약함 " + x.nWeak + " · 사이 " + x.nMid));
       s.title = x.total + "거래일 가운데 ADX " + ADZ_HI + " 이상 " + (x.nUp + x.nDn) + "일 · " + ADZ_LO + " 이하 " + x.nWeak + "일(" + per(x.weakP) + ")"; tr.appendChild(s);
     });
+    fillGo(adcSort(rows, S.key, S.dir).filter(x => x.ok).map(x => x.sym));
     give({ rows, C, sp, cols });
     if (!C.n) sum.textContent = "저장된 일봉이 ADX 를 셀 만큼(" + (ADZ_N * 2 + 2) + "거래일) 쌓인 종목이 없습니다.";
     else sum.textContent = "마지막 거래일(" + ymd(C.k) + ") 기준 강한 오름 추세 " + C.up.length + "개" + names(C.up) + " · 강한 내림 추세 " + C.dn.length + "개" + names(C.dn) + " · 추세 약함 " + C.weak.length + "개" + names(C.weak) + " · 그 사이 " + C.mid.length + "개" + names(C.mid) + " / " + C.day + "개. "
