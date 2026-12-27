@@ -82,6 +82,17 @@ function l2AnnualEps(payload) {
   u.forEach(x => { if (!x || !x.start || !x.end || !x.filed || !isFinite(+x.val)) return; const days = (Date.parse(x.end) - Date.parse(x.start)) / 86400000; if (days < 340 || days > 380) return; if (!by[x.end] || x.filed < by[x.end].filed) by[x.end] = { end: x.end, val: +x.val, filed: x.filed }; });
   return Object.values(by).sort((a, b) => (a.end < b.end ? -1 : 1));
 }
+// 저장된 SEC 재무 파일(data/company/<티커>_fin.json)의 연간 희석 EPS → l2AnnualEps 와 같은 모양 [{end, val, filed, est}]
+// 저장본의 filed 는 그 값을 다시 실은 최근 공시일이라(처음 공시일 아님) 그대로 쓰면 과거 주에 EPS 가 없음.
+// 그래서 "쓸 수 있게 된 날" = min(filed, 회계연도 끝 + 90일)로 잡는다(10-K 마감 기한이 회계연도 끝 뒤 60~90일 — 늦게 낸 해는 미리 씀이 될 수 있어 화면에 적음).
+// 주식 수 기준이 다른 eps_old 는 빼고, 가장 최근 회계연도에 EPS 가 없으면 옛 해로 대신하지 않고 [] (lens.js lsFundSaved 와 같은 규칙)
+function l2AnnualEpsSaved(fin) {
+  if (!fin || !Array.isArray(fin.annual)) return []; const D = 86400000, iso = ms => new Date(ms).toISOString().slice(0, 10);
+  const all = fin.annual.filter(x => x && typeof x.end === "string" && isFinite(Date.parse(x.end))).sort((a, b) => (a.end < b.end ? -1 : 1)); if (!all.length) return [];
+  const ok = x => x.eps != null && x.eps !== "" && isFinite(+x.eps) && !x.eps_old && typeof x.start === "string" && (Date.parse(x.end) - Date.parse(x.start)) / D >= 340 && (Date.parse(x.end) - Date.parse(x.start)) / D <= 380;
+  if (!ok(all[all.length - 1])) return [];
+  return all.filter(ok).map(x => { const lim = iso(Date.parse(x.end) + 90 * D), f = typeof x.filed === "string" && x.filed && x.filed < lim ? x.filed : lim; return { end: x.end, val: +x.eps, filed: f, est: f === lim }; });
+}
 function l2PerHistory(annual, weekly, px) {
   if (!annual || annual.length < 2 || !weekly || weekly.length < 52) return null; const ser = [];
   weekly.forEach(w => { const d = w.t.slice(0, 10); let e = null; for (let i = annual.length - 1; i >= 0; i--) if (annual[i].filed <= d) { e = annual[i]; break; } if (e && e.val > 0) ser.push(w.c / e.val); });
@@ -289,7 +300,7 @@ function l2FxParse(payload) {
   if (o && typeof o === "object" && (o.status === "error" || o.code >= 400)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(o.message || "") } };
   return { err: { ok: false, why: !t.trim() ? "shape" : o ? "shape" : "json", raw } };
 }
-if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
+if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
 
 // ───────────────────────── 화면 ─────────────────────────
 (function () {
@@ -422,12 +433,13 @@ if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2Ta
     else row(c, "실적 발표일", M.earnState === "ok" ? "자료 없음" : "불러오는 중…", M.earnState === "ok" ? "SEC 에 8-K 실적 공시가 없는 종목입니다(ETF 등)." : "");
     // ⑪ 배수와 유형
     c = card("⑪ 배수와 유형 — 지금 값이 자기 이력의 어디인가", "문서 제2장: 절대값이 아니라 위치로 본다. 자기 이력 백분위 · 동종업계 백분위 · PEG · 유형별 지표 3개.");
-    const ann = L.rawEps ? l2AnnualEps(L.rawEps) : [], ph = ann.length ? l2PerHistory(ann, w, px) : null, fm = C.fm, base = L.fund;
-    if (ph && ph.cur) { row(c, "PER", ph.cur.toFixed(1) + "배", "종가 ÷ 직전 회계연도 희석 EPS " + f2(ph.eps) + " (" + ph.epsEnd + " 끝)");
+    const svA = !L.rawEps && L.fundState === "saved" && L.finSaved, ann = L.rawEps ? l2AnnualEps(L.rawEps) : svA ? l2AnnualEpsSaved(L.finSaved) : [], ph = ann.length ? l2PerHistory(ann, w, px) : null, fm = C.fm, base = L.fund;
+    if (ph && ph.cur) { row(c, "PER", ph.cur.toFixed(1) + "배", "종가 ÷ 직전 회계연도 희석 EPS " + f2(ph.eps) + " (" + ph.epsEnd + " 끝)" + (svA ? " — 저장된 SEC 값 · 저장된 일봉 종가(지금 시세 아님)" : ""));
       if (fm && fm.perTtm) row(c, "PER(최근 4개 분기 합)", fm.perTtm.toFixed(1) + "배", "TTM EPS " + f2(fm.ttm.val) + " (" + fm.ttm.end + " 까지) — 회계연도 값과 섞지 않도록 따로 표시");
-      if (ph.pct != null) row(c, "자기 이력 백분위", ph.pct.toFixed(0) + "%", "최근 " + ph.years.toFixed(1) + "년 주봉 " + ph.n + "개 중 지금보다 낮았던 비율 · 범위 " + ph.lo.toFixed(1) + " ~ " + ph.hi.toFixed(1) + " · 중앙값 " + ph.med.toFixed(1) + " (적자였던 해는 빠짐)");
+      if (ph.pct != null) row(c, "자기 이력 백분위", ph.pct.toFixed(0) + "%", "최근 " + ph.years.toFixed(1) + "년 주봉 " + ph.n + "개 중 지금보다 낮았던 비율 · 범위 " + ph.lo.toFixed(1) + " ~ " + ph.hi.toFixed(1) + " · 중앙값 " + ph.med.toFixed(1) + " (적자였던 해는 빠짐)" + (svA ? " · 저장 모드: 각 해 EPS 는 '회계연도 끝 + 90일'(10-K 마감 기한) 또는 그보다 이른 저장 공시일부터 씀 — 실제 첫 공시일이 아니라 추정" : ""));
+      else if (svA) row(c, "자기 이력 백분위", "표본 부족", "저장된 일봉 주봉 " + w.length + "개 중 그때 쓸 수 있던 양수 EPS 로 만든 PER 이 " + ph.n + "주뿐입니다(52주 이상 필요)");
       const g = base && base.epsY && base.epsY.pct > 0 ? base.epsY.pct : null; row(c, "PEG(과거 성장률 기준)", g ? (ph.cur / g).toFixed(2) : "계산 불가", g ? "PER ÷ 연 EPS 증가율 " + g.toFixed(0) + "% — 문서의 PEG 는 '예상' 성장률을 쓰지만 예상치 자료는 유료라 지난 1년 실적을 썼습니다. 성장률이 유지된다는 보장은 없습니다" : "연 EPS 증가율이 없거나 0 이하"); }
-    else row(c, "PER", L.fundState === "ok" ? "계산 불가" : L.fundState === "nocik" ? "대상 아님" : "불러오는 중…", L.fundState === "ok" ? "직전 회계연도 EPS 가 0 이하이거나 자료가 없습니다" : "");
+    else row(c, "PER", L.fundState === "ok" || L.fundState === "saved" ? "계산 불가" : L.fundState === "nocik" || L.fundState === "savednone" ? "대상 아님" : "불러오는 중…", L.fundState === "ok" ? "직전 회계연도 EPS 가 0 이하이거나 자료가 없습니다" : L.fundState === "saved" ? "저장된 SEC 값에서 직전 회계연도 희석 EPS 가 0 이하이거나 없거나(견줄 수 없는 옛 기준 EPS 는 뺌), 연간 값이 2개 미만이거나 저장된 주봉이 52개 미만입니다" : L.fundState === "savednone" ? "커넥터가 없고 이 종목의 저장된 SEC 재무 파일도 없습니다" : "");
     if (M.peers && M.peers.rows && M.peers.rows.length && ph && ph.cur) { const pp = l2PeerPer(M.peers.rows, sym, ph.cur); if (pp.med != null) row(c, "동종업계 PER 중앙값", pp.med.toFixed(1) + "배", M.peers.industry + " " + pp.n + "곳(S&P 500 안) · 이 종목은 그중 " + (pp.pct == null ? "–" : pp.pct.toFixed(0) + "% 위치") + " · 회사별 직전 회계연도 EPS 기준(분할 미조정 값이 섞일 수 있음)"); else row(c, "동종업계 PER", "비교 불가", "같은 산업에서 EPS 가 양수인 회사가 3곳 미만"); }
     else if (M.peersState === "ok") row(c, "동종업계 PER", "비교 불가", "시장 탐색 목록(S&P 500)에 없는 종목이거나 같은 산업 회사가 4곳 미만");
     { const cyc = M.peers && /^(Energy|Materials|Industrials)$/i.test(String(M.peers.sector || "")) || (M.peers && /Semiconductor|Steel|Oil|Mining|Chemical|Airline|Automobile|Homebuilding/i.test(String(M.peers.industry || "")));

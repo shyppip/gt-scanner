@@ -342,7 +342,7 @@ if (typeof document !== "undefined") (function () {
     const sv = fin && fin.sym === sym ? lsFundSaved(fin) : null;
     if (!sv) { try { if (!L.cik) { const r = await fetch("data/company/index.json"); if (r.ok) L.cik = (await r.json()).items || {}; } inIndex = !!(L.cik && L.cik[sym] && L.cik[sym].cik); } catch (e) {} }
     if (state.sym !== sym || !L.saved) { if (state.sym === sym && L.fundState === "loading") L.fundState = ""; return; }   // 그 사이 커넥터로 받았으면 extra() 가 재무를 받게 비워 둔다
-    if (sv) { L.fund = lsFund(sv.F); L.fundSaved = sv; L.fundState = "saved"; } else { L.fund = null; L.fundSaved = null; L.fundState = inIndex ? "savednone" : "nocik"; }
+    if (sv) { L.fund = lsFund(sv.F); L.fundSaved = sv; L.finSaved = fin; L.fundState = "saved"; } else { L.fund = null; L.fundSaved = null; L.finSaved = null; L.fundState = inIndex ? "savednone" : "nocik"; }
     render();
   }
   const payOf = r => (r && typeof r.payload === "string" && r.payload ? r.payload : r && Array.isArray(r.content) ? (r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n") || r.payload) : r && r.payload !== undefined ? r.payload : r);
