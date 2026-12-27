@@ -8,6 +8,9 @@
 // 2026-12-23: "주봉 밴드" 칸(zncBand — bandzone.js 의 bdzWeek 결과를 그대로 받아 20주 밴드 안 위치·구간·몇 주째·일봉 밴드와 같은 구간인지를 보임. 주봉 밴드 계산은 이 파일에 따로 만들지 않는다)
 // 2026-12-27 19:31: 표 아래 "차트 탭에서 자세히: [종목] RSI 칸 › · 밴드 칸 ›" — 고른 종목 차트의 RSI 칸 · 밴드 칸이 같은 기간(1년 · 전체)으로, 그 종목이 지금 70 이상 · 30 이하(상단 위 · 하단 아래)면 그 쪽 날을 고른 채 열린다(zncPickSym · zncGoSide, rsizone.js rszSetPick · bandzone.js bdzSetPick · quickfind.js qfGo). macdcmp.js #cmpMcxChart 와 같은 방식.
 // 2026-12-27 19:51: 차트 탭 RSI 칸 · 밴드 칸 "비교 탭에서 관심종목 전체와 보기" 단추를 받아 같은 기간 · 그 칸 값 높은 순으로 이 표를 연다(zncFromChart, adxcmp.js #chartAdxGo 와 같은 방식).
+// 2026-12-28 08:10: 표 왼쪽 종목 이름을 누르면 차트 탭 맨 위(openChart)가 아니라 그 종목의 짝 칸으로 간다 — 지금 정렬한 머리글이 밴드 쪽(밴드 안 위치 · 주봉 밴드 · 밴드 폭)이면 "밴드" 칸,
+//   그 밖(내 순서 · RSI · 주봉 RSI)이면 "RSI" 칸(zncGoCard). 아래 "차트 탭에서 자세히" 단추와 같은 toChart 로 가서 기간(1년 · 전체) · 70 이상/30 이하(상단 위/하단 아래) 쪽도 맞춘다.
+//   시세가 아직 없거나 qfGo 가 없으면 예전처럼 openChart. cmpgo.js 의 CGO_MAP 에는 넣지 않는다(짝이 둘이라 이 파일 안에서 고름).
 // rsizone.js·bandzone.js·compare.js(cmpScope*·cmpColor·cddGoTo)·fincmp.js 다음에 불러온다. zncTail·zncWeek·zncBand·zncRow·zncSort·zncCount 는 node 로 테스트할 수 있다.
 const ZNC_KEYS = ["order", "rsi", "wk", "pb", "bw", "w"], ZNC_NKEY = "cmp-zon-n", ZNC_SPANS = [["1년", 252], ["전체", 0]];
 // 묶음 목록(runs: [{a, b, n}])의 마지막 묶음이 마지막 날(L)까지 이어져 있으면 {n(이어진 거래일 수), cut(센 기간 첫날 from 부터라 그 앞은 모름)}, 아니면 null
@@ -52,6 +55,8 @@ function zncRow(sym, Q, T, K, B) {
 function zncPickSym(list, prev) { const a = Array.isArray(list) ? list.filter(x => typeof x === "string" && x) : []; return a.indexOf(prev) >= 0 ? prev : a[0] || ""; }
 // 차트 탭 칸을 열 때 고를 쪽: RSI 칸은 지금 구간이 70 이상(hi) · 30 이하(lo)일 때만, 밴드 칸은 상단 위(up) · 하단 아래(dn)일 때만. 그 사이 · 밴드 안 · 값 없음이면 null(칸에서 고른 쪽 그대로)
 function zncGoSide(row, which) { if (!row) return null; if (which === "rsi") return row.zone === "hi" || row.zone === "lo" ? row.zone : null; if (which === "bdz") return row.bzone === "up" || row.bzone === "dn" ? row.bzone : null; return null; }
+// 정렬 머리글 key → 종목 이름을 눌렀을 때 갈 짝 칸("rsi" | "bdz"). 밴드 쪽 머리글(pb · bw · w)만 "bdz", 나머지(order · rsi · wk · 모르는 값)는 "rsi" (2026-12-28 08:10)
+function zncGoCard(key) { return key === "pb" || key === "bw" || key === "w" ? "bdz" : "rsi"; }
 function zncSort(rows, key, dir) {
   if (key === "order") return rows.slice();
   return rows.map((x, i) => ({ x, i, v: x[key] })).sort((a, b) => (a.v == null) - (b.v == null) || (a.v == null ? 0 : (a.v - b.v) * dir) || a.i - b.i).map(o => o.x);
@@ -71,7 +76,7 @@ function zncFromChart(n, kind) { const v = n == null || n === "" ? NaN : +n; ret
 function zncFromMark(from, syms) { return typeof from === "string" && from !== "" && Array.isArray(syms) && syms.indexOf(from) >= 0 ? from : ""; }
 // 요약 끝에 덧붙일 글: 표에 있으면 그 줄을 표시했다는 말, 지금 범위(관심종목 · 고른 종목) 밖이면 표에 없다는 말, 온 종목이 없으면 ""
 function zncFromSay(from, mark) { if (typeof from !== "string" || !from) return ""; return mark ? " 차트에서 보던 " + from + " 줄을 옅은 바탕 · 왼쪽 세로줄로 표시했습니다." : " 차트에서 보던 " + from + " 은(는) 지금 범위의 표에 없습니다(범위를 '관심종목 전체'로 바꾸거나 관심종목에 넣으면 보입니다)."; }
-if (typeof module !== "undefined") module.exports = { zncFromMark, zncFromSay, ZNC_KEYS, ZNC_SPANS, zncFromChart, zncPickSym, zncGoSide, zncTail, zncWeek, zncBand, zncRow, zncSort, zncCount };
+if (typeof module !== "undefined") module.exports = { zncGoCard, zncFromMark, zncFromSay, ZNC_KEYS, ZNC_SPANS, zncFromChart, zncPickSym, zncGoSide, zncTail, zncWeek, zncBand, zncRow, zncSort, zncCount };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { from: "", fromT: 0, key: "order", dir: -1, n: 252, pick: "", rows: [] };
@@ -114,7 +119,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         const n = e.target.closest("button[data-zncn]"), s = e.target.closest("button[data-zncs]"), o = e.target.closest("button[data-znco]");
         if (n) { S.n = +n.dataset.zncn; try { localStorage.setItem(ZNC_NKEY, String(S.n)); } catch (x) { /* 기억만 못 함 */ } paint(); }
         else if (s) { const k = s.dataset.zncs; if (k !== "order" && S.key === k) S.dir *= -1; else { S.key = k; S.dir = -1; } paint(); const f = b.querySelector('[data-zncs="' + k + '"]'); if (f) f.focus({ preventScroll: true }); }
-        else if (o) openChart(o.dataset.znco);
+        else if (o) goRow(o.dataset.znco);
         else if (e.target.closest("#cmpZonRsz")) toChart("rsi");
         else if (e.target.closest("#cmpZonBdz")) toChart("bdz");
       });
@@ -130,12 +135,19 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     S.pick = zncPickSym(list, S.pick); sel.textContent = ""; g.hidden = !S.pick;
     list.forEach(sym => { const o = make("option", sym); o.value = sym; if (sym === S.pick) o.selected = true; sel.appendChild(o); });
   }
-  function toChart(which) {
-    const sel = $id("cmpZonGoSel"), sym = sel && sel.value; if (!sym) return; S.pick = sym;
+  function toChart(which, pick) {
+    const sel = $id("cmpZonGoSel"), sym = pick || (sel && sel.value); if (!sym) return; S.pick = sym;
+    if (pick && sel && [].some.call(sel.options, o => o.value === sym)) sel.value = sym;
     const side = zncGoSide(S.rows.find(x => x.sym === sym), which), fn = which === "rsi" ? window.rszSetPick : window.bdzSetPick;
     try { if (typeof fn === "function") fn(S.n, side); } catch (e) { /* 기간 · 쪽만 못 맞춤 */ }
     const name = which === "rsi" ? "RSI 가 높았던 날 · 낮았던 날 뒤" : "볼린저 밴드 밖에서 끝난 날 뒤";
     if (typeof window.qfGo === "function") window.qfGo(sym + ">chart:" + name); else openChart(sym);
+  }
+  // 표 왼쪽 종목 이름 → 정렬한 머리글 쪽 짝 칸(2026-12-28 08:10). 시세가 없거나 기능 찾기가 없으면 예전처럼 그 종목 차트 맨 위
+  function goRow(sym) {
+    if (!sym) return;
+    if (typeof window.qfGo !== "function" || (typeof books !== "undefined" && !books[sym])) { openChart(sym); return; }
+    try { toChart(zncGoCard(S.key), sym); } catch (e) { openChart(sym); }
   }
   // 그린 줄을 cmpexport.js 의 "RSI · 밴드 표 내보내기"(kind "zon")로 넘긴다. 표를 못 그렸으면 give(null) 로 단추를 숨긴다(2026-12-25)
   const GN = { rsi: "RSI", wk: "주봉 RSI", pb: "밴드 안 위치", bw: "주봉 밴드 위치", w: "밴드 폭" };
@@ -161,7 +173,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     const mark = zncFromMark(S.from, rows.map(r => r.sym));   // 차트 탭에서 보던 종목 줄(2026-12-27 20:11)
     zncSort(rows, S.key, S.dir).forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.znco = x.sym;
-      if (x.sym === mark) { tr.dataset.on = "1"; go.title = "차트에서 보던 종목"; go.setAttribute("aria-label", x.sym + " — 차트에서 보던 종목, 차트 열기"); }
+      const where = zncGoCard(S.key) === "bdz" ? "밴드 칸" : "RSI 칸"; go.title = x.sym + " 차트 탭 " + where + "에서 보기"; go.setAttribute("aria-label", x.sym + " 차트 탭 " + where + " 열기");
+      if (x.sym === mark) { tr.dataset.on = "1"; go.title = "차트에서 보던 종목 · " + where + "에서 보기"; go.setAttribute("aria-label", x.sym + " — 차트에서 보던 종목, 차트 탭 " + where + " 열기"); }
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (x.rsi == null && x.bzone == null) { const td = make("td", "저장 일봉이 " + x.have + "일뿐이라 RSI(" + (RSZ_N + 2) + "일)·밴드(" + (BDZ_N + 1) + "일)를 아직 셀 수 없음", "soft"); td.colSpan = 5; tr.appendChild(td); return; }
       if (x.rsi == null) tr.appendChild(make("td", (RSZ_N + 2) + "일 이상 쌓이면 표시", "num zncno"));
@@ -212,6 +225,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "작은 글씨 둘째 줄 = " + lab + " 동안 RSI 가 " + RSZ_HI + " 이상·" + RSZ_LO + " 이하였던 날 수, 종가가 상단 위·하단 아래에서 끝난 날 수. \"일째\" = 마지막 거래일까지 끊기지 않고 이어진 거래일 수(\"일+\"는 센 기간 첫날부터 이어짐). "
       + RSZ_HI + "·" + RSZ_LO + ", 20일·2배는 널리 쓰는 관습값으로 고정했으며 종목에 맞춰 고른 값이 아닙니다. 그 뒤 며칠 동안의 움직임은 차트 탭 \"RSI\"·\"밴드\" 칸에 종목별로 있습니다(차트 탭 칸과 같은 계산). 밴드 칸을 길게 누르거나 마우스를 올리면 하단·평균·상단 가격. "
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)라 받아 둔 지금 가격은 넣지 않았습니다. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. "
+      + "왼쪽 종목 이름을 누르면 그 종목 차트 탭의 짝 칸으로 갑니다 — 밴드 안 위치 · 주봉 밴드 · 밴드 폭 순으로 세워 두었으면 \"밴드\" 칸, 그 밖이면 \"RSI\" 칸(위에서 고른 기간 그대로). "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지금 위치를 잰 것일 뿐 앞으로의 방향이나 확률이 아니며 매수·매도 추천이 아닙니다.";
     give(rows);
     try { sum.textContent += zncFromSay(S.from, mark); } catch (e) { /* 덧붙임만 못 함 */ }
