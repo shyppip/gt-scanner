@@ -8,6 +8,7 @@
 // 2026-12-27 23:10: "등락 흐름으로 종목 거르기"(x:flow — 제목 p#xFlowHead 글 끝) · "저장한 조건"(x:saved — 머리 줄 .xsvh 의 "지우기" 단추 바로 왼쪽)에도 단다.
 // 2026-12-27 23:33: "찾은 종목 목록 내보내기"(x:export) · "섹터 · 테마 비교 표 내보내기"(x:secexport)에도 단다 — 펼친 칸의 "복사" 단추 바로 오른쪽(GH_AFTER). 접혀 있으면 안 보인다.
 // 2026-12-27 23:50: 비교 탭 표 내보내기 칸 17곳(x:cmpexport · x:ddexport … — cmpexport.js 의 #cxp…Panel)에도 단다 — 펼친 칸 "복사" 바로 오른쪽(GH_AFTER, 시장 탐색 내보내기와 같은 자리).
+// 2026-12-28 00:10: 관심종목 탭 내보내기 칸 5곳(x:hcalexport · x:boughtexport · x:benchexport · x:soldexport · x:sumexport)과 일정 탭 "일정 내보내기"(x:calexport)에도 단다 — 펼친 칸 "복사" 바로 오른쪽(GH_WXP → GH_X · GH_AFTER). "목록 내보내기"(s:#wxBox)는 찾는 법 종류(s:)가 달라 달지 않는다.
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
   "chart:거래량은 어느 쪽에 실렸나": ["거래량 · 거래대금", "종가", "등락률"],
@@ -75,7 +76,16 @@ const GH_MORE = {
   "compare:그날부터 평균 표 내보내기": ["종가", "거래량 · 거래대금", "앵커드 VWAP", "시가 · 고가 · 저가", "표본 부족", "거래일", "ETF"],
   "compare:함께 내림 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "표본 부족", "거래일", "ETF"],
   "compare:따라 팔기 표 내보내기": ["종가", "가운데 값 (중앙값)", "표본 부족", "거래일", "ETF"],
-  "compare:시장 몫 · 종목 몫 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "베타", "시장 몫 · 종목 몫", "표본 부족", "거래일", "ETF"]
+  "compare:시장 몫 · 종목 몫 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "베타", "시장 몫 · 종목 몫", "표본 부족", "거래일", "ETF"],
+  // 2026-12-28 00:10: 관심종목 · 일정 탭 내보내기 6칸 — 각 파일(hcalexport · buyexport · bvsexport · sellexport · sumexport · calexport)의 글을 만드는 줄(주석 아닌 줄)에 그 말이 있는 것만.
+  // (hcalexport "확정 종가(분할 조정 …)" · 환율 · "배당락" · 시장 몫 · 종목 몫 · "60거래일로 잰 베타" · "반도체 ETF" · "지난 기록" / buyexport "평균 단가" · 환율 · 종가 / bvsexport "%p" · "레버리지 ETF" · "저장 일봉(분할 조정)" · 평균 단가 · "지난 기록"
+  //  / sellexport "확정 손익" · "양도" · "레버리지 ETF" · 환율 / sumexport "지급일" · "배당락" · 평균 단가 · 환율 · "지난 기록" / calexport "지급일" · "휴장" + 글에 그대로 들어가는 data/events.json 일정 이름의 FOMC · CPI · PCE · 고용)
+  "watch:손익 달력 내보내기": ["종가", "거래일", "분할 조정", "환율 · 환차익", "배당락일 · 지급일", "시장 몫 · 종목 몫", "베타", "ETF", "지난 기록"],
+  "watch:산 기록 내보내기": ["종가", "환율 · 환차익", "평균 단가 (평단)"],
+  "watch:같은 돈 비교 내보내기": ["종가", "거래일", "분할 조정", "환율 · 환차익", "평균 단가 (평단)", "%p (퍼센트포인트)", "ETF", "레버리지 ETF", "지난 기록"],
+  "watch:판 기록 내보내기": ["종가", "거래일", "환율 · 환차익", "평가 손익 · 확정 손익", "양도소득세", "ETF", "레버리지 ETF"],
+  "watch:모두 합친 손익 내보내기": ["환율 · 환차익", "평균 단가 (평단)", "배당락일 · 지급일", "지난 기록"],
+  "calendar:일정 내보내기": ["배당락일 · 지급일", "휴장 · 조기 폐장", "FOMC", "CPI · PCE (물가)", "고용 보고서"]
 };
 // 비교 탭 내보내기 칸 이름(QF_LIST 의 x: 뒤) → cmpexport.js 가 만드는 칸 id 앞글자. 글 끝 공통 줄의 말(GH_CXP_FOOT)은 fin 을 뺀 칸에 보탠다
 const GH_CXP = { cmpexport: "cxpRet", dayexport: "cxpDay", ddexport: "cxpDd", monexport: "cxpMon", relexport: "cxpRel", correxport: "cxpCorr", rkrexport: "cxpRkr", finexport: "cxpFin",
@@ -98,6 +108,9 @@ const GH_TAIL = ["#xFlowHead"];
 const GH_AFTER = ["#xexPanel > .xexa", "#sexPanel > .sexa"];
 // 비교 탭 내보내기 칸: 단추 줄(.cxpa = 복사 · 알림 글) — 시장 탐색 내보내기와 같이 "복사" 바로 오른쪽
 Object.keys(GH_CXP).forEach(k => { const sel = "#" + GH_CXP[k] + "Panel > .cxpa"; GH_X[k] = sel; GH_AFTER.push(sel); });
+// 관심종목 · 일정 탭 내보내기 칸: 칸 이름(QF_LIST 의 x: 뒤) → 단추 줄 선택자. 여섯 파일 모두 [복사 · 알림 글] 줄을 한 번만 만들고 다시 그리지 않는다
+const GH_WXP = { hcalexport: "#hcxPanel > .hcxa", boughtexport: "#bxpPanel > .bxpa", benchexport: "#bxvPanel > .bxva", soldexport: "#slxPanel > .slxa", sumexport: "#sxpPanel > .sxpa", calexport: "#calexPanel > .calexa" };
+Object.keys(GH_WXP).forEach(k => { if (!Object.prototype.hasOwnProperty.call(GH_X, k)) { GH_X[k] = GH_WXP[k]; GH_AFTER.push(GH_WXP[k]); } });
 // 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드) · "x:이름"(GH_X 에 있는 시장 탐색 칸만). 다른 종류는 제목 모양이 달라 달지 않는다
 function ghWhere(go) {
   const kind = String(go || "").slice(0, 2), parts = String(go || "").slice(2).split("|"), arg = parts[0] || "", sel = parts[1] || "";
@@ -126,7 +139,7 @@ function ghCheck(terms, feats, more) {
   return bad;
 }
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -145,7 +158,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 등락 흐름 제목 글 끝 · 저장한 조건 머리 줄("지우기" 왼쪽, 제목은 왼쪽 끝 그대로)
     + "#xFlowHead>.ghq{margin:-10px -8px -10px 0}.xsvh>.ghq{margin:-4px -6px -4px auto}"
     // 내보내기 칸 "복사" 단추 오른쪽(줄 사이 간격 12px 를 줄여 알림 글이 밀리지 않게)
-    + ".xexa>.ghq,.sexa>.ghq,.cxpa>.ghq{margin:-4px -8px}";
+    + ".xexa>.ghq,.sexa>.ghq,.cxpa>.ghq,.hcxa>.ghq,.bxpa>.ghq,.bxva>.ghq,.slxa>.ghq,.sxpa>.ghq,.calexa>.ghq{margin:-4px -8px}";
   document.head.appendChild(st);
 
   function headOf(m) {
