@@ -13,6 +13,15 @@
 // 2026-12-28 04:50 회차: "일봉 · 주봉" 고르기 — 주봉이면 끝난 주(월~금)만으로 같은 표(나온 주 · 1 · 4주 뒤 · 모든 주 · 마지막 끝난 주). cdcWkTable 이 cdlTable 과 같은 모양을 돌려줘서 cdcRow · cdcSort · cdcCount 를 그대로 씀.
 //   셈은 candle.js cdlWkFwd(차트 탭 "주봉 모양이 나온 주 뒤 1 · 4주" 표)와 같음(전체 기간이면 값이 똑같음). 1년 = 최근 52주.
 // 2026-12-28 01:50 회차: 그린 표를 cmpexport.js "캔들 표 내보내기"(cmpExpGive("cdl", …))에 넘긴다 — 화면 정렬 · 범위 · 모양 · 기간 그대로, 새 계산 없음(give).
+// 2026-12-28 06:31 회차: 표의 종목 이름을 누르면 차트 탭 맨 위가 아니라 그 종목의 "캔들 모양이 이랬던 날 뒤" 칸으로 간다(quickfind.js qfGo, adxcmp · macdcmp 와 같은 길).
+//   일봉이면 그 칸의 "센 기간 · 며칠 뒤"를 이 표와 같게 그 칸의 단추를 대신 눌러 맞추고, 주봉이면 "주봉 모양이 나온 주 뒤" 표(#chartCdlWf)를 펼친다(cdcChartPick). candle.js 는 고치지 않음.
+//   비교 탭으로 돌아오기는 tabback.js "← 비교 탭" 그대로. qfGo 가 없으면 예전처럼 openChart.
+// 이 표의 설정 S → 차트 탭 캔들 칸에서 맞출 값. spans = CDL_SPANS 의 값들, hs = CDL_HS. 차트 칸에 없는 값이면 null(그 칸 설정 그대로)
+function cdcChartPick(S, spans, hs) {
+  if (!S) return { span: null, h: null, wk: false };
+  if (S.tf === "w") return { span: null, h: null, wk: true };
+  return { span: spans.indexOf(S.n) >= 0 ? S.n : null, h: hs.indexOf(S.h) >= 0 ? S.h : null, wk: false };
+}
 const CDC_KEY = "cmp-cdl-v1", CDC_SORTS = ["order", "n", "med", "base", "ago"];
 // sym, T = cdlTable(rows, span, h) 결과, kind = CDL_KINDS 의 key 하나, lastK = 마지막 봉의 모양 목록
 function cdcRow(sym, T, kind, lastK) {
@@ -61,7 +70,7 @@ function cdcWkTable(rows, span, h, wf) {
       return { key, name, n: idx.length, idx, sp, apart: as, ci: as.n >= CDL_NMIN ? cdlWilson(as.up, as.n) : null, wait: idx.filter(i => i + H >= W.length).length };
     }) };
 }
-if (typeof module !== "undefined") module.exports = { CDC_SORTS, cdcRow, cdcSort, cdcCount, cdcWkCell, cdcWkGive, cdcWkTable, CDC_WK_HS, CDC_WK_SPAN };
+if (typeof module !== "undefined") module.exports = { cdcChartPick, CDC_SORTS, cdcRow, cdcSort, cdcCount, cdcWkCell, cdcWkGive, cdcWkTable, CDC_WK_HS, CDC_WK_SPAN };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof cdlTable === "function") (function () {
   const S = { key: "order", dir: -1, kind: "doji", n: 252, h: 5, tf: "d", wh: 1 };   // tf = "d" 일봉 · "w" 주봉(끝난 주), wh = 주봉일 때 몇 주 뒤
@@ -112,12 +121,36 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
         else if (n && okN(+n.dataset.cdcn)) { S.n = +n.dataset.cdcn; save(); paint(); }
         else if (hb && okH(+hb.dataset.cdch)) { S.h = +hb.dataset.cdch; save(); paint(); }
         else if (s) { const key = s.dataset.cdcs; if (key !== "order" && S.key === key) S.dir *= -1; else { S.key = key; S.dir = -1; } paint(); const f = b.querySelector('[data-cdcs="' + key + '"]'); if (f) f.focus({ preventScroll: true }); }
-        else if (o) openChart(o.dataset.cdco);
+        else if (o) toChart(o.dataset.cdco);
       });
     }
     const a = ["cmpAdxBox", "cmpTgdBox", "cmpAvxBox", "cmpTrlBox", "cmpFlpBox", "cmpMpcBox", "cmpDgrBox", "cmpFoot"].map($id).find(Boolean);   // 비교 탭 맨 아래(ADX 표 다음)
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
+  }
+  // 종목 이름 → 그 종목 차트 탭의 캔들 칸(2026-12-28 06:31). 그 칸이 이 종목으로 다시 그려지면(제목 끝 " · 종목") 기간 · 며칠 뒤를 그 칸 단추로 맞추고(이미 같으면 안 누름),
+  // 주봉이면 주봉 표를 펼친다. 칸이 늦게 한 번 더 그려져도 맞도록 1.5초 동안 지켜보고, 사람이 화면을 만지거나 3초가 지나면 그만
+  let goRun = 0;
+  function toChart(sym) {
+    if (typeof window.qfGo !== "function") { openChart(sym); return; }
+    const want = cdcChartPick(S, CDL_SPANS.map(x => x[1]), CDL_HS), t0 = Date.now(), me = ++goRun, ev = ["wheel", "touchstart", "keydown", "pointerdown"];
+    let okAt = 0; const quit = () => { if (goRun === me) goRun++; }, off = () => ev.forEach(n => removeEventListener(n, quit));
+    window.qfGo(sym + ">chart:캔들 모양이 이랬던 날 뒤");
+    setTimeout(() => ev.forEach(n => addEventListener(n, quit, { passive: true })), 0);   // 지금 누른 손길은 세지 않는다
+    const step = () => {
+      if (goRun !== me || Date.now() - t0 > 3000 || okAt && Date.now() - okAt > 1500 || currentTab !== "chart") return off();
+      const cb = typeof state !== "undefined" && state.sym === sym ? $id("chartCdl") : null, ttl = cb && cb.firstElementChild;
+      if (cb && ttl && (ttl.textContent || "").endsWith(" · " + sym) && cb.querySelector("button[data-cdn]")) {
+        try {
+          const press = (k, v) => { if (v == null) return; const x = cb.querySelector("button[data-" + k + '="' + v + '"]'); if (x && x.getAttribute("aria-pressed") !== "true") x.click(); };
+          press("cdn", want.span); press("cdh", want.h);
+          if (want.wk) { const d = $id("chartCdlWf"); if (d && !d.open) d.open = true; }
+        } catch (e) { /* 맞추기만 못 함 — 칸은 열려 있음 */ }
+        if (!okAt) okAt = Date.now();
+      }
+      setTimeout(step, 120);
+    };
+    setTimeout(step, 0);
   }
   function paint() {
     if (typeof cmp === "undefined" || !cmp.ready || !box()) return;
@@ -144,7 +177,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
     cdcSort(rows, S.key, S.dir).forEach(x => {
-      const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.cdco = x.sym;
+      const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.cdco = x.sym; go.setAttribute("aria-label", x.sym + " 차트 탭 캔들 칸에서 보기");
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (x.have < 3) { const td = make("td", wk ? (x.T.nofn ? "주봉을 만드는 계산을 불러오지 못함" : "끝난 주봉이 " + x.have + "주뿐이라 셀 수 없음") : "시가 · 고가 · 저가 · 종가가 모두 있는 저장 일봉이 " + x.have + "일뿐이라 셀 수 없음", "soft"); td.colSpan = 4; tr.appendChild(td); return; }
       const cell = (text, small, cls, title) => { const td = make("td", text, "num " + (cls || "")); if (small) td.appendChild(make("small", small)); if (title) td.title = title; tr.appendChild(td); return td; };
@@ -182,6 +215,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
       + h + "일 뒤 = 그날 종가에서 " + h + "거래일 뒤 종가까지 등락의 가운데 값, 모든 날 = 같은 기간 모든 날의 같은 값(견줄 기준). 작은 글씨 오른 % = 그 뒤 오른 비율, 표본 부족 = 서로 " + h + "거래일 이상 떨어진 날이 " + CDL_NMIN + "번이 안 됨, 대기 = 아직 " + h + "거래일이 안 지난 날. "
       + "마지막 봉 = 맨 끝 확정 봉의 모양 기호(+ 도지 · ▲ 긴 아래꼬리 · ▼ 긴 위꼬리 · ⇑ 상승 장악형 · ⇓ 하락 장악형, 고른 모양이면 굵게), 아래 작은 글씨 = 고른 모양이 가장 최근 나온 날, 맨 아래 \"주봉\" = 일봉을 월~금 한 주로 묶은 저장된 마지막 주 봉의 모양 기호(같은 다섯 기준, – = 다섯 모양 아님, * = 아직 덜 끝난 주라 주말까지 바뀔 수 있음, 고른 모양이면 굵게 — 차트 탭 캔들 칸의 주봉 줄과 같은 셈). 칸을 길게 누르거나 마우스를 올리면 평균 · 95% 구간. "
       + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영)" + (last ? " " + ymd(last) + "까지" : "") + ", 1년 = 최근 252거래일. 시가 · 고가 · 저가는 공급자 기준이라 다른 곳의 캔들과 조금 다를 수 있고, 종목끼리 같이 움직여 서로 독립인 셈이 아닙니다. "
+      + "종목 이름을 누르면 그 종목 차트 탭의 \"캔들 모양이 이랬던 날 뒤\" 칸으로 가고, " + (wk ? "\"주봉 모양이 나온 주 뒤\" 표가 펼쳐집니다" : "그 칸의 센 기간 · 며칠 뒤가 이 표와 같게 맞춰집니다") + "(왼쪽 아래 \"← 비교 탭\"으로 돌아옴). "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며 매수·매도 추천이 아닙니다.";
   }
   // 2026-12-28 01:50 회차: cmpexport.js "캔들 표 내보내기"에 넘긴다. 이름이 겹치지 않게(base · kind 는 내보내기 쪽이 다른 뜻으로 씀) 값만 옮겨 담는다. 내보내기 칸이 실패해도 표는 그대로
