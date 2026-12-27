@@ -82,6 +82,8 @@ const GH_MORE = {
   "compare:그날부터 평균 표 내보내기": ["종가", "거래량 · 거래대금", "앵커드 VWAP", "시가 · 고가 · 저가", "표본 부족", "거래일", "ETF"],
   "compare:함께 내림 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "표본 부족", "거래일", "ETF"],
   "compare:따라 팔기 표 내보내기": ["종가", "가운데 값 (중앙값)", "표본 부족", "거래일", "ETF"],
+  // 2026-12-28 01:50: 캔들 표 내보내기(cmpexport.js cxpCdlCsv · cxpCdlLines 주석 아닌 줄에 그 말이 있는 것만 — 캔들 모양 정의 · "모든 날" · 가운데 값 · 윌슨 95% · 겹치지 않는 날 · 표본 부족 · "%p" · 거래일 · 시가 · 고가 · 저가 · 종가 · ETF)
+  "compare:캔들 표 내보내기": ["캔들 모양 (도지 · 망치 · 장악형)", "일봉 · 주봉 (캔들)", "시가 · 고가 · 저가", "종가", "기준선 · 모든 날", "가운데 값 (중앙값)", "겹치지 않는 표본", "95% 구간", "표본 부족", "%p (퍼센트포인트)", "거래일", "ETF"],
   "compare:시장 몫 · 종목 몫 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "베타", "시장 몫 · 종목 몫", "표본 부족", "거래일", "ETF"],
   // 2026-12-28 00:10: 관심종목 · 일정 탭 내보내기 6칸 — 각 파일(hcalexport · buyexport · bvsexport · sellexport · sumexport · calexport)의 글을 만드는 줄(주석 아닌 줄)에 그 말이 있는 것만.
   // (hcalexport "확정 종가(분할 조정 …)" · 환율 · "배당락" · 시장 몫 · 종목 몫 · "60거래일로 잰 베타" · "반도체 ETF" · "지난 기록" / buyexport "평균 단가" · 환율 · 종가 / bvsexport "%p" · "레버리지 ETF" · "저장 일봉(분할 조정)" · 평균 단가 · "지난 기록"
@@ -97,7 +99,7 @@ const GH_MORE = {
 };
 // 비교 탭 내보내기 칸 이름(QF_LIST 의 x: 뒤) → cmpexport.js 가 만드는 칸 id 앞글자. 글 끝 공통 줄의 말(GH_CXP_FOOT)은 fin 을 뺀 칸에 보탠다
 const GH_CXP = { cmpexport: "cxpRet", dayexport: "cxpDay", ddexport: "cxpDd", monexport: "cxpMon", relexport: "cxpRel", correxport: "cxpCorr", rkrexport: "cxpRkr", finexport: "cxpFin",
-  mavexport: "cxpMav", mcxexport: "cxpMcx", zonexport: "cxpZon", flpexport: "cxpFlp", emvexport: "cxpEmv", avxexport: "cxpAvx", tgdexport: "cxpTgd", trlexport: "cxpTrl", mvpexport: "cxpMvp" };
+  mavexport: "cxpMav", mcxexport: "cxpMcx", zonexport: "cxpZon", flpexport: "cxpFlp", emvexport: "cxpEmv", avxexport: "cxpAvx", tgdexport: "cxpTgd", trlexport: "cxpTrl", mvpexport: "cxpMvp", cdlexport: "cxpCdl" };
 const GH_CXP_FOOT = ["분할 조정", "배당 미반영", "지난 기록"];
 Object.keys(GH_MORE).forEach(id => { if (id.startsWith("compare:") && id.endsWith(" 내보내기") && id !== "compare:실적 · 주가 배수 표 내보내기") GH_CXP_FOOT.forEach(n => { if (!GH_MORE[id].includes(n)) GH_MORE[id].push(n); }); });
 // "x:" 칸 중 제목 줄이 늘 같은 모양인 것만 — 칸 이름(QF_LIST 의 x: 뒤) → 제목 줄 선택자

@@ -7,6 +7,7 @@
 // candle.js · compare.js(cmpScope* · cmpColor · cddGoTo) · adxcmp.js 다음에, cmpseen.js 앞에 불러온다.
 // 차트 탭 칸의 "비교 탭에서 관심종목 전체와 보기" 단추(candle.js #chartCdlGo, data-n = 기간 · data-h = 며칠 뒤 · data-k = 마지막 봉 첫 모양)를 누르면 같은 기간 · 며칠 뒤 · 모양으로 연다.
 // cdcRow · cdcSort · cdcCount 는 node 로 테스트할 수 있다.
+// 2026-12-28 01:50 회차: 그린 표를 cmpexport.js "캔들 표 내보내기"(cmpExpGive("cdl", …))에 넘긴다 — 화면 정렬 · 범위 · 모양 · 기간 그대로, 새 계산 없음(give).
 const CDC_KEY = "cmp-cdl-v1", CDC_SORTS = ["order", "n", "med", "base", "ago"];
 // sym, T = cdlTable(rows, span, h) 결과, kind = CDL_KINDS 의 key 하나, lastK = 마지막 봉의 모양 목록
 function cdcRow(sym, T, kind, lastK) {
@@ -87,7 +88,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
     document.querySelectorAll("#cmpCdlSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.cdcn === S.n)));
     document.querySelectorAll("#cmpCdlH button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.cdch === S.h)));
     const t = $id("cmpCdlTable"), sum = $id("cmpCdlSum"), wrap = $id("cmpCdlWrap"), foot = $id("cmpCdlFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow().filter(s => books[s] && books[s].rows); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow().filter(s => books[s] && books[s].rows); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give(null); return; }
     const h = S.h, kn = nameOf(S.kind);
     const rows = syms.map(s => { const T = cdlTable(books[s].rows, S.n, h), R = T.R, lk = R.length >= 2 ? cdlDays(R.slice(-2)).pop().k : []; return cdcRow(s, T, S.kind, lk); });
     wrap.hidden = false;
@@ -124,6 +125,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
       + (C.enough.length ? "서로 겹치지 않는 날이 " + CDL_NMIN + "번 이상인 종목은 " + C.enough.length + "개뿐이라" : "어느 종목도 서로 겹치지 않는 날이 " + CDL_NMIN + "번이 안 돼") + " 차이는 우연일 수 있습니다.";
     if (C.now.length) msg += " 마지막 봉이 " + kn + "인 종목: " + C.now.join(" · ") + ".";
     sum.textContent = msg;
+    give(rows, C, last, tot);
     const odd = rows.filter(x => x.date && last && x.date !== last);
     foot.textContent = (odd.length ? "마지막 거래일이 다른 종목: " + odd.map(x => x.sym + " " + ymd(x.date)).join(", ") + ". " : "")
       + "모양 정의는 차트 탭 \"캔들 모양이 이랬던 날 뒤\" 칸과 같음(그날 봉만, 장악형은 전날 봉까지): 도지 = 몸통 ≤ 하루 폭의 10%, 긴 아래꼬리 = 아래꼬리 ≥ 몸통의 2배 · 위꼬리 ≤ 몸통, 긴 위꼬리 = 그 반대, 상승 · 하락 장악형 = 전날과 반대 색 봉의 몸통이 전날 몸통을 감쌈. 앞뒤 흐름은 따지지 않음. "
@@ -131,6 +133,20 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
       + "마지막 봉 = 맨 끝 확정 봉의 모양 기호(+ 도지 · ▲ 긴 아래꼬리 · ▼ 긴 위꼬리 · ⇑ 상승 장악형 · ⇓ 하락 장악형, 고른 모양이면 굵게), 아래 작은 글씨 = 고른 모양이 가장 최근 나온 날. 칸을 길게 누르거나 마우스를 올리면 평균 · 95% 구간. "
       + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영)" + (last ? " " + ymd(last) + "까지" : "") + ", 1년 = 최근 252거래일. 시가 · 고가 · 저가는 공급자 기준이라 다른 곳의 캔들과 조금 다를 수 있고, 종목끼리 같이 움직여 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며 매수·매도 추천이 아닙니다.";
+  }
+  // 2026-12-28 01:50 회차: cmpexport.js "캔들 표 내보내기"에 넘긴다. 이름이 겹치지 않게(base · kind 는 내보내기 쪽이 다른 뜻으로 씀) 값만 옮겨 담는다. 내보내기 칸이 실패해도 표는 그대로
+  function give(rows, C, last, tot) {
+    try {
+      if (typeof cmpExpGive !== "function") return;
+      if (!rows) { cmpExpGive("cdl", { rows: [] }); return; }
+      const hd = { n: "나온 날", med: S.h + "일 뒤 그 모양 뒤", base: S.h + "일 뒤 모든 날", ago: "최근 나온 날" }[S.key];
+      cmpExpGive("cdl", { scope: cmpScopeName(), sort: S.key === "order" || !hd ? "내 순서" : hd + (S.dir < 0 ? " 높은 순" : " 낮은 순"),
+        rows: cdcSort(rows, S.key, S.dir).map(x => { const K = x.K, ok = x.have >= 3 && !!K;
+          return { sym: x.sym, date: x.date, have: x.have, ok, n: x.n, wait: ok ? K.wait : null, med: x.med, mean: ok && K.sp.n ? K.sp.mean : null, upR: ok && K.sp.n ? K.sp.ratio : null, spN: ok ? K.sp.n : 0,
+            allMed: x.T.base.n ? x.T.base.med : null, allUp: x.T.base.n ? x.T.base.ratio : null, allN: x.T.base.n, gap: x.gap, apN: ok ? K.apart.n : 0, apUp: ok && K.apart.n ? K.apart.ratio : null, ci: ok && K.ci ? K.ci.slice() : null,
+            lastN: x.lastK.map(nameOf), lastDay: x.lastDay, ago: x.ago }; }),
+        cdl: { kind: S.kind, kindName: nameOf(S.kind), span: S.n, spanName: S.n ? "최근 1년" : "저장 전체", h: S.h, nmin: CDL_NMIN, last: last || null, tot, hi: C.hi, lo: C.lo, same: C.same, cn: C.n, enough: C.enough, now: C.now } });
+    } catch (e) { /* 내보내기 칸만 못 채움 */ }
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
