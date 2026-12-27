@@ -4,6 +4,7 @@
 // 무료 한도: 1분에 8번, 하루 800번(UTC 자정 = 한국시간 09:00 에 초기화). 장중에는 1분마다 2번(봉 + 시세), 장이 닫혀 있으면 5분마다 1번(시세)만 부른다.
 // 커넥터에서 온 글자는 textContent 로만 넣는다. 예측·매수·매도 신호는 만들지 않는다. live.js 다음에 불러온다.
 // 계산만 하는 rtParseSeries·rtParseQuote·rtEtMs·rtSession·rtView·rtSma·rtVwap·rtDayStats 는 node 로 require 해서 테스트할 수 있다.
+// 2026-12-27 13:50: 저장 일봉 안내가 같은 카드 위 "야간" 줄과 같은 실패 글이면 "위와 같은 까닭" 한 줄로 줄인다(rtDupWhy · dupSay, 까닭 보기는 그대로).
 // 2026-12-26 13:50: 봉을 받지 못하면(커넥터 없음 · 한도 · 연결 끊김) 빈 칸 대신 저장 일봉을 그린다(rtSaved · savedNow · paintSaved, #rtSaved 안내 줄). R.rows 에는 넣지 않으므로 봉이 오면 저절로 바뀐다.
 // 2026-12-18 15:40: 차트 위 평균선 20(봉 20개 종가 평균)·VWAP 선(켜고 끄기, localStorage "rt-lines")과 마지막 거래일 요약 칸(#rtStats)을 더했다. 커넥터 호출 수는 그대로다.
 const RT_SIZES = { "1min": 390, "5min": 156, "15min": 130 }, RT_DAYS = { "1min": 1, "5min": 2, "15min": 5 }, RT_DAY_CAP = 760;
@@ -150,7 +151,14 @@ function rtPlace(boxes, x, y, w, h, B) {
 function rtTagY(a, b, h, top, bottom) {
   if (b == null || Math.abs(a - b) >= h) return a; const s = a > b ? 1 : -1, y = b + s * h; return y - h / 2 < top || y + h / 2 > bottom ? b - s * h : y;
 }
-if (typeof module !== "undefined") module.exports = { rtSaved, rtPlace, rtTagY, rtParseSeries, rtParseQuote, rtEtMs, rtSession, rtView, rtSma, rtVwap, rtDayStats, rtEtStr, rtParseAlpaca, rtNextToken, rtJoinBars, rtSpan, rtSplitNote, rtSesOf, rtSesStats };
+// 같은 카드 위 "야간" 줄과 저장 일봉 안내가 같은 실패 글이면 true(2026-12-27 13:50). onSay = #onLine 의 짧은 글("야간 · …"), mine = 저장 일봉 안내의 짧은 글.
+//  앞의 "야간 · " · 끝 마침표와 띄어쓰기만 무시하고 똑같을 때만. 다른 까닭(한도 vs 끊김 등)이면 false 라 두 줄 모두 그대로 보인다
+const RT_DUP_SAY = "실시간 봉도 위와 같은 까닭으로 받지 못했습니다";   // 할 일은 바로 아래 "새로 고침" 단추 · 줄이지 않은 글(까닭 보기)에 있음
+function rtDupWhy(onSay, mine) {
+  const n = s => String(s == null ? "" : s).replace(/\s+/g, " ").trim().replace(/^야간 · /, "").replace(/[.\s]+$/, "");
+  const a = n(onSay), b = n(mine); return !!a && !!b && a === b && !/받는 중|불러오는 중|아직 받지 않았/.test(b);
+}
+if (typeof module !== "undefined") module.exports = { rtDupWhy, RT_DUP_SAY, rtSaved, rtPlace, rtTagY, rtParseSeries, rtParseQuote, rtEtMs, rtSession, rtView, rtSma, rtVwap, rtDayStats, rtEtStr, rtParseAlpaca, rtNextToken, rtJoinBars, rtSpan, rtSplitNote, rtSesOf, rtSesStats };
 
 if (typeof document !== "undefined") (function () {
   const $id = id => document.getElementById(id), box = $id("rtBox"), cv = $id("rtCv"); if (!box || !cv) return;
@@ -221,7 +229,17 @@ if (typeof document !== "undefined") (function () {
     const a = "실시간 아님 · 저장된 일봉 " + sv.name + " (" + sv.to.slice(2).replace(/-/g, "/") + " 종가까지)", b = R.busy ? "실시간 봉을 다시 받는 중입니다…" : (R.why || "실시간 봉을 받지 못했습니다.") + (/새로 고침|열면/.test(R.why) ? "" : " 새로 고침을 누르면 다시 받습니다.");
     if (el.firstChild.textContent !== a) el.firstChild.textContent = a; if (R.busy && el.lastChild.tpbF && el.lastChild.tpbF.open) return;   // 까닭을 펼쳐 읽는 중이면 다시 받는 동안에도 접지 않는다
     if (typeof tpbFold === "function") tpbFold(el.lastChild, R.busy ? b : R.why || b, R.busy ? "" : "새로 고침을 누르면 다시 받습니다"); else if (el.lastChild.textContent !== b) el.lastChild.textContent = b;   // 짧은 안내 + "까닭 보기"(topbar.js)
+    dupSay();
   }
+  // 같은 카드 맨 위 "야간" 줄(overnight.js #onLine)이 같은 실패 글을 보이면 저장 일봉 안내는 "위와 같은 까닭" 한 줄로(2026-12-27 13:50). 줄이지 않은 글은 "까닭 보기"에 그대로.
+  //  tpbFold 는 글이 바뀔 때만 짧은 글을 쓰므로 원래 짧은 글을 f.rtOrig 에 두고 여기서 바꿔 끼운다. 야간 줄이 바뀌면 아래 지켜보기가 다시 부른다
+  function dupSay() {
+    const el = $id("rtSaved"), f = el && el.lastChild && el.lastChild.tpbF; if (!f || f.say.parentNode !== el.lastChild) return;
+    if (f.rtKey !== f.key) { f.rtKey = f.key; f.rtOrig = f.say.textContent; }
+    const on = $id("onLine"), os = on && !on.hidden && on.tpbF && on.tpbF.say.parentNode === on && !on.tpbF.say.closest("[hidden]") ? on.tpbF.say.textContent : "";
+    const want = !el.hidden && rtDupWhy(os, f.rtOrig) ? RT_DUP_SAY : f.rtOrig; if (f.say.textContent !== want) f.say.textContent = want;
+  }
+  { const on = $id("onLine"); if (on && typeof MutationObserver === "function") new MutationObserver(() => { const el = $id("rtSaved"); if (el && !el.hidden) dupSay(); }).observe(on, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] }); }
   function draw() {
     const dpr = window.devicePixelRatio || 1, w = Math.max(240, cv.clientWidth || 340), tz = window.tszK || 1, h = 300, g = cv.getContext("2d"), css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue(k).trim() || "#888";
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
