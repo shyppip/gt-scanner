@@ -13,6 +13,7 @@
 // 커넥터 · db 는 부르지 않는다. 글자는 textContent 로만 넣는다. adxzone.js 다음에 불러온다(#chartAdx 바로 뒤에 칸을 둔다).
 // 2026-12-28 01:10: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartCdlGo) — 누르면 cmpcdl.js 가 비교 탭 "캔들 모양 견주기" 표를 연다.
 // 2026-12-28 02:31: 주봉 캔들 모양 한 줄(cdlWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 다섯 모양 기준을 주봉에 씀. 덜 끝난 주는 따로 적고, 최근 52주(끝난 주) 모양별 번 수). 기준은 일봉과 같음(새 값 없음).
+// 2026-12-28 03:50: 칸 아래 "관심종목 마지막 봉 · 주봉 모양" 작은 표(cdlWlRow · cdlWlCell — 종목마다 마지막 일봉 모양 · 저장된 마지막 주 주봉 모양 · 끝난 주 모양, 덜 끝난 주는 *). 기준은 위와 같음(새 값 없음).
 // cdlRows · cdlShape · cdlKinds · cdlDays · cdlFwd · cdlApart · cdlWilson · cdlSum · cdlTable 은 node 로 테스트할 수 있다.
 const CDL_HS = [1, 5, 20], CDL_SPANS = [["1년", 252], ["전체", 0]], CDL_NMIN = 10, CDL_LIST = 8, CDL_BARS = 30;
 const CDL_DOJI = 0.1, CDL_TAIL = 2;   // 표시용 관습값(고정)
@@ -77,7 +78,18 @@ function cdlWeek(rows, wf) {
   CDL_KINDS.forEach(([k]) => { cnt[k] = 0; }); for (let i = from; i < end; i++) D[i].k.forEach(k => { cnt[k]++; });
   return { ok: true, n, partial, now: snap(n - 1), done: end >= 1 ? snap(end - 1) : null, cnt, weeks: Math.max(0, end - from) };
 }
-if (typeof module !== "undefined") module.exports = { cdlWeek, CDL_WK_SPAN, cdlRows, cdlShape, cdlKinds, cdlDays, cdlFwd, cdlApart, cdlWilson, cdlSum, cdlTable, CDL_KINDS, CDL_HS };
+// 관심종목 한 줄: 일봉 rows → {ok, n, d(마지막 거래일), k(마지막 일봉 모양), wk(cdlWeek 결과)} — 위 cdlKinds · cdlWeek 를 그대로 씀
+function cdlWlRow(rows, wf) {
+  const R = cdlRows(rows); if (R.length < 2) return { ok: false, n: R.length };
+  const L = R.length - 1; return { ok: true, n: R.length, d: R[L].d, k: cdlKinds(R[L], R[L - 1]), wk: cdlWeek(rows, wf) };
+}
+// 표 칸 글: v = 모양 기호(없으면 "–") + 덜 끝난 주면 "*", sub = 작은 글 줄(모양 이름(있을 때만) · 기간), tip = 누르고 있으면 보이는 글
+const CDL_MARK = { doji: "+", hammer: "▲", star: "▼", bull: "⇑", bear: "⇓" };
+function cdlWlCell(k, star, when) {
+  const nm = k.map(z => (CDL_KINDS.find(x => x[0] === z) || [z, z])[1]);
+  return { v: (k.length ? k.map(z => CDL_MARK[z] || "?").join("") : "–") + (star ? "*" : ""), sub: (k.length ? [nm.join(" · ")] : []).concat(when ? [when] : []), tip: (k.length ? nm.join(" · ") : "정해 둔 다섯 모양 아님") + (when ? " · " + when : "") };
+}
+if (typeof module !== "undefined") module.exports = { cdlWlRow, cdlWlCell, CDL_MARK, cdlWeek, CDL_WK_SPAN, cdlRows, cdlShape, cdlKinds, cdlDays, cdlFwd, cdlApart, cdlWilson, cdlSum, cdlTable, CDL_KINDS, CDL_HS };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "chart-cdl-v1"; let span = 252, hz = 5;
@@ -94,7 +106,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere;word-break:keep-all}"
       + B + " thead th{font-size:11.5px;color:var(--soft)}" + B + " th:first-child{text-align:left;width:27%}" + B + " td small," + B + " th small{display:block;font-family:var(--body);font-size:11px;font-weight:400;color:var(--muted);line-height:1.35}" + B + " td.cdlm{font-weight:600}"
       + B + " tr[data-on] th{color:var(--ink);font-weight:700}" + B + " .cdlk{display:inline-block;min-width:1.2em;text-align:center;color:var(--vwap)}" + B + " details summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var(--soft)}"
-      + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}" + B + " table.cdll th:first-child{width:22%}";
+      + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}" + B + " table.cdll th:first-child{width:22%}" + B + " .cdlh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table.cdlw th:first-child{width:22%}" + B + " table.cdlw td{color:var(--vwap)}" + B + " table.cdlw td small{color:var(--muted)}";
     document.head.appendChild(st);
     const box = document.createElement("section"); box.id = "chartCdl"; box.className = "cdd"; box.setAttribute("aria-label", "캔들 모양이 이랬던 날 뒤 움직임");
     box.addEventListener("click", e => {
@@ -169,6 +181,25 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       hit.slice(-CDL_LIST).reverse().forEach(x => { const tr = add(tb2, "tr"); add(tr, "th", ymd(x.d), "num").scope = "row"; add(tr, "td", x.k.map(nameOf).join(" · ")); add(tr, "td", pct(x.r), "num " + tone(x.r));
         const f = x.i + 5 < R.length ? (R[x.i + 5].c / R[x.i].c - 1) * 100 : null; add(tr, "td", f == null ? "아직" : pct(f), "num " + (f == null ? "" : tone(f))); });
     } else add(dt, "p", "센 기간에 정해 둔 모양이 나온 날이 없습니다.");
+    { const list = typeof stripOrder === "function" ? stripOrder().filter(s => books[s] && books[s].rows) : [];   // 관심종목 마지막 봉 · 주봉 모양(2026-12-28 03:50)
+      if (list.length > 1) {
+        const md = d => d.slice(5).replace("-", "/"), wr = (w, tag) => (tag ? tag + " " : "") + md(w.d0) + "~" + md(w.d) + (w.days < 5 ? " · " + w.days + "일" : "");
+        add(box, "p", "관심종목 마지막 봉 · 주봉 모양", "cdlh"); const t3 = add(box, "table", null, "cdlw"); t3.id = "chartCdlWl"; t3.setAttribute("aria-label", "관심종목마다 마지막 일봉 · 마지막 주 · 끝난 주 캔들 모양");
+        const QS = list.map(s => [s, cdlWlRow(books[s].rows)]), most = f => { const c = {}; QS.forEach(([, Q]) => { const v = f(Q); if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a])[0] || ""; };
+        const okW = Q => Q.ok && Q.wk && Q.wk.ok, nowR = most(Q => okW(Q) ? wr(Q.wk.now) : ""), doneR = most(Q => okW(Q) && Q.wk.partial && Q.wk.done ? wr(Q.wk.done) : ""), dayR = most(Q => Q.ok ? md(Q.d) : "");
+        const h3 = add(add(t3, "thead"), "tr"); [["종목", ""], ["마지막 일봉", dayR], ["마지막 주", nowR ? nowR + "*" : "* = 안 끝남"], ["끝난 주", doneR]].forEach(([a, c]) => { const th = add(h3, "th", a); th.scope = "col"; if (c) add(th, "small", c); });
+        const tb3 = add(t3, "tbody"); let late = false; const Ld = R[L].d;
+        QS.forEach(([s, Q]) => { const tr = add(tb3, "tr"), th = add(tr, "th", s); th.scope = "row"; if (s === sym) tr.dataset.on = "1";
+          if (!Q.ok) { add(th, "small", Q.n + "일"); add(tr, "td", "기록 부족").colSpan = 3; return; }
+          if (Q.d !== Ld) late = true;
+          const put = c => { const td = add(tr, "td", c.v, "num"); c.sub.forEach(x => add(td, "small", x)); td.title = c.tip; };
+          put(cdlWlCell(Q.k, false, md(Q.d) === dayR ? "" : md(Q.d)));
+          const K = Q.wk; if (!K || !K.ok) { add(tr, "td", K && K.why === "nofn" ? "셀 수 없음" : "주가 모자람").colSpan = 2; return; }
+          const nr = wr(K.now); put(cdlWlCell(K.now.k, K.partial, nr === nowR ? "" : nr));
+          if (K.partial && K.done) { const dr = wr(K.done); put(cdlWlCell(K.done.k, false, dr === doneR ? "" : dr)); } else { const td = add(tr, "td", "=", "num"); add(td, "small", "마지막 주와 같음"); } });
+        add(box, "p", "관심종목 목록 순서 그대로이며 순위가 아닙니다. 모양 기호와 기준은 위 표와 같고(– = 정해 둔 다섯 모양 아님), 칸 제목 아래 작은 글씨 = 그 칸의 날 · 주(일 = 그 주의 거래일 수), 마지막 주 = 저장된 마지막 주(* = 아직 덜 끝나 주말까지 바뀔 수 있음), 끝난 주 = 그 전의 다 끝난 주(마지막 주가 이미 끝났으면 \"=\")."
+          + (late ? " 날짜가 칸 제목과 다른 종목은 그 줄에 따로 적었으며, 저장된 일봉이 그날까지라 같은 날의 봉이 아닙니다." : ""), "cddn");
+      } }
     const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartCdlGo"; go.dataset.n = String(span); go.dataset.h = String(hz); go.dataset.k = lastD.k[0] || "";   // 누르면 cmpcdl.js 가 같은 기간 · 며칠 뒤 · 모양으로 연다(2026-12-28 01:10)
     add(box, "small", "모양 정의(그날 봉만, 장악형은 전날 봉까지): 도지 = 몸통 ≤ 하루 폭의 10%. 긴 아래꼬리 = 아래꼬리 ≥ 몸통의 2배 · 위꼬리 ≤ 몸통. 긴 위꼬리 = 그 반대. 상승 · 하락 장악형 = 전날과 반대 색 봉의 몸통이 전날 몸통을 감쌈. "
       + "앞뒤 흐름(내린 뒤의 망치 등)은 따지지 않으며, 기준은 흔히 쓰는 값으로 정해 두고 결과를 보고 바꾸지 않았습니다. 한 날이 두 모양에 함께 들 수 있습니다. "
