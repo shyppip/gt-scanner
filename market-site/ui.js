@@ -17,11 +17,15 @@ const CONN_KIND = {
   not_in_manifest: "denied", approval_required: "denied", consent_required: "denied", not_granted: "denied", cancelled: "denied", consent_denied: "denied", user_denied: "denied",
   blocked_by_policy: "blocked", held_export: "blocked", capability_disabled: "blocked", capability_removed: "blocked",
   rate_limited: "busy", server_unavailable: "busy",
-  tool_error: "tool", response_too_large: "big"
+  tool_error: "tool", response_too_large: "big",
+  /* ⑦-4 웹사이트판(standalone.js)이 던지는 코드(2026-12-27 11:10 개발 작업, 후보 12). Claude 앱 안에서는 나오지 않는 코드라 앱 화면은 그대로다.
+     not_on_site = 그 커넥터 자료는 웹사이트판에서 받지 않음, unsupported_symbol = 웹사이트판이 받지 않는 종류(환율 봉 등) → "site"(다시 눌러도 같음 · 자동 다시 받기 멈춤).
+     timeout = 시세 중계 서버가 20초 안에 답하지 않음 → "busy". relay_http_5xx · relay_http_429 · alpaca_429 · alpaca_5xx 는 connKind 가 따로 "busy" 로 본다. */
+  not_on_site: "site", unsupported_symbol: "site", timeout: "busy"
 };
 function connCode(e) { return e == null ? "" : typeof e === "string" ? e : e.code ? String(e.code) : ""; }
-function connKind(code) { const k = CONN_KIND[connCode(code)]; return typeof k === "string" ? k : "other"; }
-function connStop(code) { const k = connKind(code); return k === "off" || k === "pick" || k === "expired" || k === "denied" || k === "blocked"; }
+function connKind(code) { const c = connCode(code), k = Object.prototype.hasOwnProperty.call(CONN_KIND, c) ? CONN_KIND[c] : null; return typeof k === "string" ? k : /^(?:relay_http|alpaca)_(?:429|5\d\d)$/.test(c) ? "busy" : "other"; }
+function connStop(code) { const k = connKind(code); return k === "off" || k === "pick" || k === "expired" || k === "denied" || k === "blocked" || k === "site"; }
 function connWhy(server, e, opt) {
   const o = opt || {}, c = connCode(e), k = connKind(c), name = String(server || "커넥터").slice(0, 40);
   const again = o.again ? String(o.again) : "다시 누르면";
@@ -32,8 +36,9 @@ function connWhy(server, e, opt) {
   else if (k === "expired") { state = "연결 만료"; fix = "Claude 설정의 커넥터에서 다시 연결해 주세요."; }
   else if (k === "denied") { state = "허용 안 함"; fix = again + " 다시 묻습니다. 묻는 창이 뜨지 않으면 이 화면의 권한 메뉴에서 켜 주세요."; }
   else if (k === "blocked") { state = "이 화면에서 쓸 수 없음"; fix = "이 계정이나 지금 보기에서는 이 커넥터 도구가 제공되지 않습니다."; }
-  else if (k === "busy") { state = c === "rate_limited" ? "너무 자주 불러 잠시 쉼" : "잠시 응답 없음"; fix = "1분쯤 뒤 다시 받습니다."; }
+  else if (k === "busy") { state = c === "rate_limited" || /_429$/.test(c) ? "너무 자주 불러 잠시 쉼" : "잠시 응답 없음"; fix = "1분쯤 뒤 다시 받습니다."; }
   else if (k === "tool") { state = "커넥터가 오류를 돌려줌" + (msg ? "(" + msg + ")" : ""); fix = "잠시 뒤 다시 받습니다."; }
+  else if (k === "site") { state = "웹사이트판에서는 받지 않음"; fix = "Claude 앱(claude.ai 웹·휴대폰 앱)에서 이 화면을 열면 받습니다. 여기서는 다시 눌러도 같습니다" + (msg ? "(" + msg + ")" : "") + "."; }
   else if (k === "big") { state = "응답이 너무 커서 못 받음"; fix = "다시 불러도 같으니 이 칸은 지금 볼 수 없습니다."; }
   else { state = "받지 못함(" + (c || "코드 없음") + (msg ? ": " + msg : "") + ")"; fix = "잠시 뒤 다시 받습니다."; }
   return name + " 커넥터 · " + state + " — " + fix + (o.tail ? " " + String(o.tail) : "");

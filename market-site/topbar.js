@@ -35,6 +35,7 @@ function tpbShort(t) {
   if (m) {
     const who = m[1] || "커넥터", st = m[2].replace(/\(.*$/, "").trim(), code = /^응답 코드 (\d+)/.exec(st);
     if (st === "Claude 앱 밖에서 열림") return "Claude 앱에서 열어야 받을 수 있습니다";
+    if (st === "웹사이트판에서는 받지 않음") return "웹사이트판에서는 받지 않습니다 · Claude 앱에서 열어야 받을 수 있습니다";   // ui.js ⑦-4 (2026-12-27 11:10)
     if (st === "연결 안 됨" || st === "연결 만료") return who + " " + st + " · 설정에서 " + (st === "연결 만료" ? "다시 " : "") + "연결해 주세요";
     if (st === "허용 안 함") return who + " 허용 안 함 · 단추를 누르면 다시 묻습니다";
     if (st === "같은 이름의 커넥터가 여러 개") return who + " 가 여러 개 · 묻는 창에서 하나를 골라 주세요";
