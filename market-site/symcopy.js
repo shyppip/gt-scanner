@@ -4,6 +4,7 @@
 // 확정된 일봉만 쓴다(live 행 제외). 지금 가격은 watchnow.js 가 이미 받아 둔 값을 trailview.js trlLiveOf 의 규칙(6시간 안 · 마지막 종가 뒤 · 분할 의심 없음)으로 거른 것만 한 줄 넣고, 지표는 지금 가격으로 다시 셈하지 않는다.
 // ETF 는 이름 줄 아래에 종류 한 줄(glance.js glEtfKind, 2026-12-26 22:11) — "운용사 공식 분류 아님" 글과 함께.
 // 그 아래 총보수 한 줄(2026-12-27 05:10, sycFee): 값은 explore.js xFeeOf(= etfkind.js EKF, 확인된 출처만). 파일은 ETF 요약을 펼칠 때 한 번만 읽고(sycFeeEnsure), 다 읽으면 글을 다시 채운다.
+// 캔들 모양 묶음(2026-12-28 02:10 개발 작업, sycCdl): candle.js 의 cdlTable · cdlShape 를 그대로 불러 마지막 봉 모양 · 그 모양 뒤 5거래일(최근 1년) · 최근 30거래일에 나온 모양 수를 적는다. 모양 기준 · 셈은 candle.js 그대로(새 정의 없음).
 // 평균 단가 · 주식 수 · 손익 · 메모 같은 내 보유 값은 넣지 않는다(다른 곳에 붙여 넣는 글이라서). 점수 · 추천 · 예측도 만들지 않는다(고정 규칙 1-6).
 // 옵션 시장 · 뉴스 분위기(2026-12-25 20시대 개발 작업)는 odds.js 의 window.odds.give 가 넘기는, 그 화면이 이미 받아 둔 값이다. 고정 규칙 6-6 에 걸리면(정규장 밖이라 호가가 오래됨 · 가까운 계약 없음) 확률 대신 "판단 불가(이유)"를 적는다.
 // "질문도 붙이기"는 글 맨 앞에 Claude 에게 물을 말을 더할 뿐, 이 화면이 Claude 를 부르지는 않는다. 커넥터 호출 0, 저장하는 값 0.
@@ -78,6 +79,25 @@ function sycFee(f, state) {
   return ["총보수(1년): " + pct + "% · 1만 달러를 1년 들고 있으면 약 " + (cost >= 10 || Number.isInteger(cost) ? String(Math.round(cost)) : cost.toFixed(1)) + "달러 (출처 Bigdata.com ETF 요약(원자료 FMP) · 운용사 공식 공시와 대조 전 · 기준일 출처에 없음 · 아래 등락률에 이미 들어 있음(따로 빼지 않음))"];
 }
 // o = {sym, name, etf, kind(glEtfKind 결과 | null), rows, q(QQQ 일봉 | null), today(미국 동부 날짜), live(trlLiveOf 결과 | null), kst(ms → 글자), odds(odds.js give 결과 | null), fin{state "ok|none|failed|loading|etf", F glFinFacts}, fee(xFeeOf 결과 | null), feeState(EKF.state | 없으면 줄 없음), next(glNext 결과 | null), brief(report.js 의 한 종목 | null), briefDay, base(이어 붙인 종목의 저장본 마지막 날 | null), source, ask}
+// 캔들 모양 묶음 — candle.js(cdlTable · cdlShape · CDL_KINDS)가 있을 때만. 차트 탭 칸과 같은 기준, 기간은 1년(252거래일) · 5거래일 뒤로 고정
+const SYC_CDL_SPAN = 252, SYC_CDL_H = 5, SYC_CDL_RECENT = 30;
+function sycCdl(R, P) {
+  if (typeof cdlTable !== "function" || typeof cdlShape !== "function" || typeof CDL_KINDS === "undefined") return ["캔들 모양 계산을 불러오지 못함"];
+  const T = cdlTable(R, SYC_CDL_SPAN, SYC_CDL_H), C = T.R; if (C.length < 2) return ["시가 · 고가 · 저가가 있는 일봉이 모자람"];
+  const z = C[C.length - 1], s = cdlShape(z), last = T.days.length ? T.days[T.days.length - 1] : null, nm = k => (CDL_KINDS.find(x => x[0] === k) || [k, k])[1], ks = last && last.i === C.length - 1 ? last.k : [], L = [];
+  const pr = r => Math.round(r * 100) + "%";
+  if (!s) L.push("마지막 봉(" + z.d + "): 고가 · 저가가 시가 · 종가와 맞지 않아 모양을 셀 수 없음");
+  else L.push("마지막 봉(" + z.d + "): " + (ks.length ? ks.map(nm).join(" · ") : "정해 둔 다섯 모양 아님") + " · 하루 폭 대비 몸통 " + pr(s.bodyR) + " · 위꼬리 " + pr(s.upR) + " · 아래꼬리 " + pr(s.dnR));
+  ks.forEach(k => { const w = T.rows.find(x => x.key === k); if (!w) return; const a = w.sp, b = T.base;
+    if (!a.n) return L.push(nm(k) + " 뒤 " + SYC_CDL_H + "거래일(최근 1년): 지난 기록 없음" + (w.wait ? " · 아직 " + SYC_CDL_H + "거래일이 안 지난 날 " + w.wait + "번" : ""));
+    L.push(nm(k) + " 뒤 " + SYC_CDL_H + "거래일(최근 1년): 가운데 " + P(a.med) + " · 오른 비율 " + pr(a.ratio) + " (" + a.n + "번" + (w.wait ? ", 대기 " + w.wait : "") + ")" + (b.n ? " · 모든 날 가운데 " + P(b.med) + " (" + b.n + "번)" : "")
+      + (w.ci ? " · 겹침 없는 " + w.apart.n + "번의 오른 비율 95% 구간 " + pr(w.ci[0]) + "~" + pr(w.ci[1]) : " · 겹침 없는 날 " + w.apart.n + "번이라 표본 부족")); });
+  const from = Math.max(1, C.length - SYC_CDL_RECENT), cnt = {}; for (let i = from; i < C.length; i++) cdlKinds(C[i], C[i - 1]).forEach(k => { cnt[k] = (cnt[k] || 0) + 1; });
+  const got = CDL_KINDS.filter(x => cnt[x[0]]).map(x => x[1] + " " + cnt[x[0]] + "번");
+  L.push("최근 " + (C.length - from) + "거래일에 나온 모양: " + (got.length ? got.join(" · ") : "다섯 모양 없음"));
+  L.push("기준은 차트 탭 “캔들 모양이 이랬던 날 뒤” 칸과 같음(도지 = 몸통이 하루 폭의 10% 이하 등, 앞뒤 흐름은 안 따짐) · 지난 기록을 센 것일 뿐 신호 · 예측 아님");
+  return L;
+}
 function sycText(o) {
   const R = sycRows(o.rows); if (R.length < 2) return "";
   const n = R.length, z = R[n - 1], C = R.map(r => r.c), S = flpState(C), P = (v, k = 1) => cxpPct(v, k), L = [], head = t => L.push("", "[" + t + "]"), gap = p => P((z.c / p - 1) * 100);
@@ -105,6 +125,8 @@ function sycText(o) {
   if (v) L.push("최근 20거래일 변동성(연환산): " + v.v.toFixed(0) + "%");
   if (va > 0 && z.v > 0) L.push("거래량: " + z.v.toLocaleString("en-US") + "주 · 앞 20거래일 평균의 " + (z.v / va).toFixed(2) + "배");
 
+  head("캔들 모양(시가 · 고가 · 저가 · 종가)"); L.push(...sycCdl(R, P));
+
   head("실적"); const f = o.fin || {}, F = f.F;
   if (o.etf) L.push("ETF 라 회사 실적이 없음");
   else if (f.state === "ok" && F && (F.rev || F.ni || F.eps)) {
@@ -129,7 +151,7 @@ function sycText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
