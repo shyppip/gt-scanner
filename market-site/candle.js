@@ -15,6 +15,7 @@
 // 2026-12-28 02:31: 주봉 캔들 모양 한 줄(cdlWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 다섯 모양 기준을 주봉에 씀. 덜 끝난 주는 따로 적고, 최근 52주(끝난 주) 모양별 번 수). 기준은 일봉과 같음(새 값 없음).
 // 2026-12-28 03:50: 칸 아래 "관심종목 마지막 봉 · 주봉 모양" 작은 표(cdlWlRow · cdlWlCell — 종목마다 마지막 일봉 모양 · 저장된 마지막 주 주봉 모양 · 끝난 주 모양, 덜 끝난 주는 *). 기준은 위와 같음(새 값 없음).
 // 2026-12-28 04:10: 그 표의 종목 이름을 누르면 그 종목 차트로 바뀌고 표가 화면의 같은 높이에 남는다(cdlWlStay — 다시 그려진 표 윗변을 누르기 전 높이로 맞춤, 사람이 만지면 멈춤). 보던 종목 줄은 누르는 단추가 아님. 새 계산 없음.
+// 2026-12-28 04:31: 주봉 모양이 나온 주 뒤 1 · 4주 등락 표(cdlWkFwd — 끝난 주만 씀: 모양도, 뒤 등락의 끝 주도 다 끝난 주. 덜 끝난 이번 주는 넣지 않음). 모든 끝난 주와 견주고, 서로 h주 이상 떨어진 주만 남긴 비율에 윌슨 95% 구간(10번 이상일 때만, 아니면 표본 부족). 기준은 위와 같음(새 값 없음).
 // cdlRows · cdlShape · cdlKinds · cdlDays · cdlFwd · cdlApart · cdlWilson · cdlSum · cdlTable 은 node 로 테스트할 수 있다.
 const CDL_HS = [1, 5, 20], CDL_SPANS = [["1년", 252], ["전체", 0]], CDL_NMIN = 10, CDL_LIST = 8, CDL_BARS = 30;
 const CDL_DOJI = 0.1, CDL_TAIL = 2;   // 표시용 관습값(고정)
@@ -79,6 +80,25 @@ function cdlWeek(rows, wf) {
   CDL_KINDS.forEach(([k]) => { cnt[k] = 0; }); for (let i = from; i < end; i++) D[i].k.forEach(k => { cnt[k]++; });
   return { ok: true, n, partial, now: snap(n - 1), done: end >= 1 ? snap(end - 1) : null, cnt, weeks: Math.max(0, end - from) };
 }
+// 일봉 rows → 주봉 모양이 나온 주 뒤 등락. 끝난 주(cdlWeek 와 같은 partial 판정)만 씀. hs = 몇 주 뒤(기본 1 · 4).
+// → {ok, weeks(센 끝난 주 수), from, to(첫 · 마지막 끝난 주 끝날), hs, base: {h: sum}, rows: [{key, name, n, wait: {h}, sp: {h}, apart: {h}, ci: {h}}]}
+const CDL_WK_HS = [1, 4];
+function cdlWkFwd(rows, wf, hs) {
+  const R = cdlRows(rows), f = typeof wf === "function" ? wf : typeof weeklyOf === "function" ? weeklyOf : null, H = Array.isArray(hs) && hs.length ? hs : CDL_WK_HS;
+  if (!f) return { ok: false, why: "nofn", weeks: 0 };
+  const W0 = f(R), n = W0.length; if (n < 3) return { ok: false, why: "short", weeks: n };
+  const last = W0[n - 1], partial = last.days < 5 && new Date(last.d + "T00:00:00Z").getUTCDay() < 5, W = partial ? W0.slice(0, n - 1) : W0;
+  if (W.length < 3) return { ok: false, why: "short", weeks: W.length };
+  const D = cdlDays(W).filter(x => x.i >= 1), all = D.map(x => x.i), base = {};
+  H.forEach(h => { base[h] = cdlSum(cdlFwd(W, all, h)); });
+  return { ok: true, weeks: W.length, partial, from: W[0].d0, to: W[W.length - 1].d, hs: H, base,
+    rows: CDL_KINDS.map(([key, name]) => {
+      const idx = D.filter(x => x.k.includes(key)).map(x => x.i), o = { key, name, n: idx.length, wait: {}, sp: {}, apart: {}, ci: {} };
+      H.forEach(h => { const ok = idx.filter(i => i + h < W.length), ap = cdlApart(ok, h), as = cdlSum(cdlFwd(W, ap, h));
+        o.sp[h] = cdlSum(cdlFwd(W, idx, h)); o.wait[h] = idx.length - ok.length; o.apart[h] = as; o.ci[h] = as.n >= CDL_NMIN ? cdlWilson(as.up, as.n) : null; });
+      return o;
+    }) };
+}
 // 관심종목 한 줄: 일봉 rows → {ok, n, d(마지막 거래일), k(마지막 일봉 모양), wk(cdlWeek 결과)} — 위 cdlKinds · cdlWeek 를 그대로 씀
 function cdlWlRow(rows, wf) {
   const R = cdlRows(rows); if (R.length < 2) return { ok: false, n: R.length };
@@ -92,7 +112,7 @@ function cdlWlCell(k, star, when) {
 }
 // 종목을 바꾼 뒤 표를 제자리에: before = 누르기 전 표 윗변(화면 기준), now = 다시 그려진 뒤 윗변 → 화면을 내릴 양(px, 1px 안쪽 차이는 0)
 function cdlWlStay(before, now) { if (!isFinite(before) || !isFinite(now)) return 0; const d = Math.round(now - before); return Math.abs(d) <= 1 ? 0 : d; }
-if (typeof module !== "undefined") module.exports = { cdlWlStay, cdlWlRow, cdlWlCell, CDL_MARK, cdlWeek, CDL_WK_SPAN, cdlRows, cdlShape, cdlKinds, cdlDays, cdlFwd, cdlApart, cdlWilson, cdlSum, cdlTable, CDL_KINDS, CDL_HS };
+if (typeof module !== "undefined") module.exports = { cdlWkFwd, CDL_WK_HS, cdlWlStay, cdlWlRow, cdlWlCell, CDL_MARK, cdlWeek, CDL_WK_SPAN, cdlRows, cdlShape, cdlKinds, cdlDays, cdlFwd, cdlApart, cdlWilson, cdlSum, cdlTable, CDL_KINDS, CDL_HS };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "chart-cdl-v1"; let span = 252, hz = 5;
@@ -109,7 +129,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere;word-break:keep-all}"
       + B + " thead th{font-size:11.5px;color:var(--soft)}" + B + " th:first-child{text-align:left;width:27%}" + B + " td small," + B + " th small{display:block;font-family:var(--body);font-size:11px;font-weight:400;color:var(--muted);line-height:1.35}" + B + " td.cdlm{font-weight:600}"
       + B + " tr[data-on] th{color:var(--ink);font-weight:700}" + B + " .cdlk{display:inline-block;min-width:1.2em;text-align:center;color:var(--vwap)}" + B + " details summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var(--soft)}"
-      + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}" + B + " table.cdll th:first-child{width:22%}" + B + " .cdlh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table.cdlw th:first-child{width:22%}" + B + " table.cdlw td{color:var(--vwap)}" + B + " table.cdlw td small{color:var(--muted)}" + B + " table.cdlw th .go{padding:8px 2px 8px 0;gap:3px;min-height:40px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}" + B + " table.cdlw th .go::after{content:\"\\203A\";color:var(--muted);text-decoration:none}";
+      + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}" + B + " table.cdll th:first-child{width:22%}" + B + " .cdlh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table.cdlw th:first-child{width:22%}" + B + " table.cdlf th:first-child{width:30%}" + B + " #chartCdlWf p{margin:4px 0}" + B + " table.cdlw td{color:var(--vwap)}" + B + " table.cdlw td small{color:var(--muted)}" + B + " table.cdlw th .go{padding:8px 2px 8px 0;gap:3px;min-height:40px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}" + B + " table.cdlw th .go::after{content:\"\\203A\";color:var(--muted);text-decoration:none}";
     document.head.appendChild(st);
     const box = document.createElement("section"); box.id = "chartCdl"; box.className = "cdd"; box.setAttribute("aria-label", "캔들 모양이 이랬던 날 뒤 움직임");
     box.addEventListener("click", e => {
@@ -174,6 +194,26 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
         const parts = [one(K.now, K.partial ? "이번 주(아직 안 끝남)" : "마지막 주")]; if (K.partial && K.done) parts.push(one(K.done, "끝난 주"));
         const c = CDL_KINDS.map(([k, nm]) => nm + " " + K.cnt[k]).join(" · ");
         wk.textContent = "주봉(월~금 한 주로 묶음): " + parts.join(" / ") + ". 끝난 주 최근 " + K.weeks + "주 중 " + c + "번.";
+      } }
+    { const F = cdlWkFwd(b.rows), K = cdlWeek(b.rows);   // 주봉 모양이 나온 주 뒤 1 · 4주(2026-12-28 04:31)
+      if (F.ok) {
+        const dt = add(box, "details"); dt.id = "chartCdlWf"; add(dt, "summary", "주봉 모양이 나온 주 뒤 1 · 4주 (끝난 주 " + F.weeks + "주)");
+        const t = add(dt, "table", null, "cdlf"); t.setAttribute("aria-label", "주봉 모양별 1주 · 4주 뒤 등락과 모든 끝난 주");
+        const hr = add(add(t, "thead"), "tr"); [["모양", "나온 주"]].concat(F.hs.map(h => [h + "주 뒤", "가운데 · 오른"])).forEach(([a, c]) => { const th = add(hr, "th", a); th.scope = "col"; add(th, "small", c); });
+        const tb = add(t, "tbody"), lastK = K.ok && K.done ? K.done.k : [];
+        const cell = (tr, sp, ap, ci, wait) => {
+          if (!sp.n) { const a = add(tr, "td", "–", "num"); add(a, "small", wait ? "아직 안 지남" : "없음"); return; }
+          const a = add(tr, "td", pct(sp.med), "num cdlm " + tone(sp.med)); add(a, "small", "오른 " + per(sp.ratio) + " · " + sp.n + "번");
+          if (ap) add(a, "small", ap.n < CDL_NMIN ? "표본 부족(" + ap.n + ")" : "겹침 없이 " + per(ap.ratio) + " (" + per(ci[0]) + "~" + per(ci[1]) + ")");
+        };
+        F.rows.forEach(x => { const tr = add(tb, "tr"), th = add(tr, "th"); th.scope = "row"; add(th, "span", MARK[x.key], "cdlk"); th.appendChild(document.createTextNode(" " + x.name)); add(th, "small", x.n + "주");
+          if (lastK.includes(x.key)) tr.dataset.on = "1";
+          F.hs.forEach(h => cell(tr, x.sp[h], x.apart[h], x.ci[h], x.wait[h])); });
+        const tr = add(tb, "tr"), th = add(tr, "th", "모든 주"); th.scope = "row"; add(th, "small", "견줄 기준");
+        F.hs.forEach(h => cell(tr, F.base[h], null, null, 0));
+        add(dt, "p", "끝난 주(" + F.from + " ~ " + F.to + ")만 셌습니다 — 모양도, 뒤 등락의 끝 주도 다 끝난 주이고 덜 끝난 이번 주는 넣지 않습니다. N주 뒤 = 그 주 마지막 종가에서 N주 뒤 주 마지막 종가까지의 등락. "
+          + "굵은 줄 = 마지막 끝난 주의 모양. 작은 글씨 \"겹침 없이\" = 서로 N주 이상 떨어진 주만 남긴 오른 비율과 95% 윌슨 구간(" + CDL_NMIN + "번 이상일 때만, 아니면 표본 부족). "
+          + "저장된 주가 많지 않아 대부분 표본 부족이며, 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아닙니다.", "cddn");
       } }
     bars(box, R, cdlDays(R));
     add(box, "small", "아래 기호: + 도지 · ▲ 긴 아래꼬리 · ▼ 긴 위꼬리 · ⇑ 상승 장악형 · ⇓ 하락 장악형 (최근 " + Math.min(CDL_BARS, R.length) + "거래일)");
