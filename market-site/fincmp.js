@@ -3,6 +3,8 @@
 // 가격은 저장된 마지막 확정 종가. 새 자료·커넥터는 부르지 않는다. 지난 실적을 나눗셈한 것일 뿐 — 싸다·비싸다 판정, 점수, 예상 실적, 매수·매도 판단은 만들지 않는다. 글자는 textContent 로만 넣는다.
 // company.js(finTtm·finMargin·finShareRange)·glance.js(glTtmYoy) 의 계산을 그대로 써서 기업 정보 화면·한눈에 보기와 값이 같다. compare.js·company.js·glance.js·earnmove.js 다음에 불러온다.
 // 2026-12-23 21:31 회차: 셋째 보기 ③ 분기별 흐름 — 최근 4개 분기마다 매출이 1년 전 같은 분기보다 몇 % 늘었는지(finYoy)와 그 분기 순이익률(finMargin). 4분기 합으로는 안 보이는 "빨라지는지 · 느려지는지"를 본다.
+// 2026-12-28 07:33 개발 작업: 표의 종목 이름을 누르면 차트 탭 맨 위가 아니라 그 회사 기업 정보 화면의 "재무" 칸(이 표와 같은 SEC 값)으로 바로 간다 — fncGoFin · fncFinHead, IIFE 안 toFin.
+//   openCompany(company.js)가 없으면 예전처럼 openChart. 돌아오기는 기업 정보 "← 비교로" 또는 tabback.js "← 비교 탭".
 // fncShares·fncQs·fncFlow·fncRow·fncSort·fncCount 는 node 로 테스트할 수 있다(fns 로 위 함수를 넘긴다).
 const FNC_VKEY = "cmp-fin-view", FNC_SHARP = 1.05, FNC_DAY = 86400000;
 const FNC_VIEWS = [["벌이", "earn"], ["주가와 견주기", "price"], ["분기별 흐름", "qtr"]];
@@ -78,7 +80,21 @@ function fncCount(list) {
   return { n: L.length, revN: g.length, revUp: s(g.filter(x => x.revYoy > 0)), loss: s(L.filter(x => x.ni != null && x.ni <= 0)), bothN: b.length,
     pxMore: s(b.filter(x => x.px1y > x.niYoy)), niMore: s(b.filter(x => x.px1y < x.niYoy)), newer: L.filter(x => x.newer) };
 }
-if (typeof module !== "undefined") module.exports = { fncShares, fncQs, fncFlow, fncRow, fncSort, fncCount, FNC_COLS };
+// 종목 이름을 눌렀을 때 갈 곳(2026-12-28). sym 을 다듬어 티커 모양이 아니면 null, 기업 정보를 열 수 있으면 "co", 아니면 "chart"
+function fncGoFin(sym, canCo) {
+  const s = String(sym == null ? "" : sym).trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)) return null;
+  return { sym: s, how: canCo ? "co" : "chart" };
+}
+// 기업 정보 화면(root)에서 그 종목의 "재무" 칸 제목(h2.dsh, 글자가 "재무"로 시작)을 찾는다. 아직 불러오는 중이면 null(다 그려질 때까지 기다림)
+function fncFinHead(root, coSym, sym) {
+  if (!root || coSym !== sym) return null;
+  const h = Array.from(root.querySelectorAll("h2.dsh")).find(x => /^재무/.test(String(x.textContent || "").trim()));
+  if (!h) return null;
+  const nx = h.nextElementSibling;
+  return nx && /불러오는 중/.test(String(nx.textContent || "")) ? null : h;
+}
+if (typeof module !== "undefined") module.exports = { fncShares, fncQs, fncFlow, fncRow, fncSort, fncCount, FNC_COLS, fncGoFin, fncFinHead };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, view: "earn" }, D = { state: "idle", fin: {}, list: [], uni: null, earn: null };
@@ -120,7 +136,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       if (!$id("cmpFoot")) return null;
       b = make("section"); b.id = "cmpFinBox"; b.setAttribute("aria-label", "실적과 주가 배수 견주기");
       const st = make("style"), T = "#cmpFinTable";
-      st.textContent = "#cmpFinBox{display:flex;flex-direction:column;gap:10px}#cmpFinBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpFinView{align-self:flex-start}#cmpFinView button{min-height:36px}#cmpFinBox>.wbtn{align-self:flex-start}"
+      st.textContent = "#cmpFinBox{display:flex;flex-direction:column;gap:10px}#cmpFinBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpFinView{align-self:flex-start}#cmpFinView button{min-height:36px}#cmpFinBox>.wbtn{align-self:flex-start}.fnchit{outline:2px solid var(--ma20)!important;outline-offset:4px;border-radius:4px}"
         + T + " th," + T + " td{white-space:nowrap}" + T + " thead th{padding:0;vertical-align:bottom}" + T + " thead th:first-child{width:21%}"
         + T + " thead th button{width:100%;min-height:44px;padding:9px 6px 9px 0;font-size:11.5px;line-height:1.3;text-align:right;color:var(--soft);white-space:normal;word-break:keep-all}" + T + " thead th:first-child button{text-align:left;padding-left:12px}"
         + T + " thead th button span," + T + " thead th button small{display:block}" + T + " thead th button small{font-size:10.5px;font-weight:400;color:var(--muted)}" + T + " thead th[aria-sort] button span{color:var(--ink);font-weight:600}"
@@ -142,12 +158,35 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         if (v) { S.view = v.dataset.fncv; if (!FNC_COLS[S.view].some(c => c[0] === S.key)) S.key = "order"; try { localStorage.setItem(FNC_VKEY, S.view); } catch (x) { /* 기억만 못 함 */ } paint(); }
         else if (s) { const k = s.dataset.fncs; if (k !== "order" && S.key === k) S.dir *= -1; else { S.key = k; S.dir = -1; } paint(); const f = b.querySelector('[data-fncs="' + k + '"]'); if (f) f.focus({ preventScroll: true }); }
         else if (e.target.closest("#cmpFinRe")) { Object.keys(D.fin).forEach(k => { if (D.fin[k] === "failed") delete D.fin[k]; }); load(); paint(); }
-        else if (o) openChart(o.dataset.fnco);
+        else if (o) toFin(o.dataset.fnco);
       });
     }
     const a = ["cmpMixBox", "cmpHoldBox", "cmpHilBox", "cmpVspBox", "cmpMavBox", "cmpGapBox", "cmpWkdBox", "cmpStkBox", "cmpDcaBox", "cmpKrwBox", "cmpEmBox", "cmpUdBox", "cmpMonBox", "cmpDdBox", "cmpRelBox", "cmp24Box", "cmpFoot"].map($id).find(Boolean);   // 비교 탭 맨 아래
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
+  }
+  // 종목 이름 → 기업 정보 "재무" 칸(2026-12-28). openCompany 뒤 80ms 마다 칸 제목을 찾아 화면 위 8px 에 오게 맞추고(0.4초 머물면 끝) 2초 테두리.
+  // 3초가 지나거나 사람이 화면을 만지면(wheel · touchstart · keydown · pointerdown) 멈춘다. openCompany 가 없으면 예전처럼 차트 탭
+  function toFin(sym) {
+    const g = fncGoFin(sym, typeof openCompany === "function"); if (!g) return;
+    if (g.how === "chart") { openChart(g.sym); return; }
+    openCompany(g.sym);
+    const t0 = Date.now(), ev = ["wheel", "touchstart", "keydown", "pointerdown"]; let stop = false, okAt = 0, lit = 0;
+    const quit = () => { stop = true; }, end = () => ev.forEach(n => removeEventListener(n, quit));
+    const head = () => fncFinHead(document.getElementById("xCoView"), typeof CO === "undefined" ? null : CO.sym, g.sym);
+    // 기업 정보 화면은 자료가 올 때마다 통째로 다시 그려지므로 2초 동안 같은 칸을 다시 찾아 테두리를 붙인다
+    const flash = () => { const on = Date.now() - lit < 2000, h = on ? head() : null; document.querySelectorAll(".fnchit").forEach(x => { if (x !== h) x.classList.remove("fnchit"); }); if (h) h.classList.add("fnchit"); if (on) setTimeout(flash, 200); };
+    setTimeout(() => ev.forEach(n => addEventListener(n, quit, { passive: true })), 0);   // 지금 누른 손가락은 세지 않음
+    const step = () => {
+      if (stop || Date.now() - t0 > 3000 || typeof CO === "undefined") return end();
+      const h = head();
+      if (!h) { setTimeout(step, 80); return; }
+      if (!lit) { lit = Date.now(); flash(); }
+      const off = h.getBoundingClientRect().top - 8, maxY = document.documentElement.scrollHeight - innerHeight, to = Math.max(0, Math.min(maxY, Math.round(scrollY + off)));
+      if (Math.abs(to - scrollY) > 1) { scrollTo({ top: to, behavior: "auto" }); okAt = 0; } else if (!okAt) okAt = Date.now(); else if (Date.now() - okAt > 400) return end();
+      setTimeout(step, 80);
+    };
+    setTimeout(step, 80);
   }
   // 표를 못 그렸을 때(읽는 중 · 자료 없음)는 내보내기 칸(cmpexport.js)도 숨긴다
   function paint() {
@@ -178,7 +217,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
     const shown = fncSort(rows, S.key, S.dir);
     shown.forEach(x => {
-      const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.fnco = x.sym;
+      const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.fnco = x.sym; go.title = x.sym + " 기업 정보 “재무” 칸에서 보기";
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go);
       if (x.end) th.appendChild(make("small", "~" + ym(x.end) + (x.newer ? " *" : ""), x.newer ? "late" : "")); tr.appendChild(th); tb.appendChild(tr);
       if (!x.ok && !(S.view === "qtr" && x.qs.some(k => k.yoy != null))) { const td = make("td", "이어진 4개 분기 매출이 모두 있지 않아 셈하지 않음", "soft"); td.colSpan = 4; tr.appendChild(td); return; }
@@ -219,7 +258,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       : "PER = 종가가 최근 4분기 주당순이익(EPS)의 몇 배인지, PSR = 회사 전체 값(종가 × 주식 수)이 최근 4분기 매출의 몇 배인지. '순이익으로' = 분할이나 빠진 공시 때문에 EPS 4개를 더할 수 없어 회사 전체 값 ÷ 순이익으로 셈한 근사값. 주식 수는 순이익 ÷ EPS(없으면 시가총액 ÷ 종가)로 되짚은 값이라 몇 %(시가총액으로 되짚은 종목은 10% 안팎까지) 어긋날 수 있습니다. 주가 = 365일 전 종가 대비(배당 미반영). "
         + "배수는 이익이 잠깐 크게 늘거나 줄면 함께 크게 바뀌고 업종마다 보통 수준이 달라, 이 숫자만으로 싸다·비싸다를 말할 수 없습니다. ")
       + "종목 아래 ~26.11 = 표에 든 마지막 분기가 끝난 달. 회사마다 분기가 끝나는 달이 달라 딱 같은 기간은 아닙니다. " + (etf.length ? "ETF(" + etf.join("·") + ")는 회사가 아니라 뺐습니다. " : "")
-      + "출처: 회사가 SEC 에 낸 공시 값(data.sec.gov, " + (rows.map(x => D.fin[x.sym].collected_at_kst || "").sort().pop() || "").slice(5, 10).replace("-", "/") + " 받음)" + (last && !W ? ", 저장된 확정 종가 " + ymd(last) : "") + ". 칸을 길게 누르거나 마우스를 올리면 셈에 쓴 값이 보이고, 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 실적일 뿐 예상이 아니며 매수·매도 추천이 아닙니다.";
+      + "출처: 회사가 SEC 에 낸 공시 값(data.sec.gov, " + (rows.map(x => D.fin[x.sym].collected_at_kst || "").sort().pop() || "").slice(5, 10).replace("-", "/") + " 받음)" + (last && !W ? ", 저장된 확정 종가 " + ymd(last) : "") + ". 종목 이름을 누르면 그 회사 기업 정보의 “재무” 칸(같은 SEC 값의 분기 · 연간 표)으로 갑니다. 칸을 길게 누르거나 마우스를 올리면 셈에 쓴 값이 보이고, 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 실적일 뿐 예상이 아니며 매수·매도 추천이 아닙니다.";
     try {   // 표 내보내기(cmpexport.js) — 방금 그린 줄을 그대로 넘긴다
       const c = cols.find(k => k[0] === S.key), nm = S.view === "qtr" ? c[1] + " 매출 증가율" : { revYoy: "매출 증가율", niYoy: "순이익 증가율", px1y: "주가 1년 등락" }[S.key] || c[1];
       if (typeof cmpExpGive === "function") cmpExpGive("fin", { view: S.view, scope: cmpScopeName(), sort: S.key === "order" ? "내 순서" : nm + " " + (S.dir < 0 ? "높은" : "낮은") + " 순", left: (etf.length ? " ETF(" + etf.join("·") + ")는 뺌." : "") + left,
