@@ -3,6 +3,7 @@
 // "쓰이는 곳"은 말마다 3곳까지라 빠지는 칸이 있어, 그런 칸만 GH_MORE 에 보탠다(말 이름은 GLS_TERMS 의 것과 글자까지 같아야 한다 — ghCheck 가 본다).
 // 버튼에는 글자를 넣지 않는다("?" 는 CSS 로 그린다) → 제목의 textContent 가 그대로라 제목 글을 읽는 다른 파일(quickfind.js byTitle 등)에 영향이 없다.
 // 2026-12-27 22:10: 시장 탐색 "섹터 비교" 보기의 칸 4개(시장 폭 · 섹터 · 테마별 폭 · 섹터 흐름 · 시장 지도 — QF_LIST 의 "x:" 칸)에도 "?" 를 단다. 찾는 법은 GH_X(칸 → 제목 선택자).
+// 2026-12-27 22:31: 섹터별 · 테마별 · ETF 종류별 보기(x:sector · x:theme · x:etfkind)에도 단다 — 제목 줄이 없어 보기 맨 위 안내 줄(.xsort)의 첫 글(span) 끝에 붙인다.
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
   "chart:거래량은 어느 쪽에 실렸나": ["거래량 · 거래대금", "종가", "등락률"],
@@ -38,10 +39,16 @@ const GH_MORE = {
   "explore:시장 폭": ["이동평균선", "종가"],
   "explore:섹터 · 테마별 폭": ["시장 폭", "섹터 · 산업 · 테마", "이동평균선", "%p (퍼센트포인트)", "종가"],
   "explore:섹터 흐름": ["섹터 · 산업 · 테마", "등락률", "시가총액", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "종가"],
-  "explore:시장 지도": ["가운데 값 (중앙값)", "종가"]
+  "explore:시장 지도": ["가운데 값 (중앙값)", "종가"],
+  // 2026-12-27 22:31: 섹터별 · 테마별 · ETF 종류별 보기 — sectors.js · etfkind.js 화면 글에 있는 말만("'가운데'는 … 가운데 값", "분할 조정, 배당(분배금) 미반영", "%p", "종가 기준")
+  "explore:섹터 비교": ["가운데 값 (중앙값)", "등락률", "종가", "분할 조정", "배당 미반영"],
+  "explore:테마별 비교": ["시가총액", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "등락률", "종가", "분할 조정", "배당 미반영"],
+  "explore:ETF 종류별 비교": ["가운데 값 (중앙값)", "%p (퍼센트포인트)", "등락률", "종가", "분할 조정", "배당수익률 · 분배금"]
 };
-// "x:" 칸 중 제목 줄이 늘 같은 모양인 것만 — 칸 이름(QF_LIST 의 x: 뒤) → 제목 줄 선택자. 테마별 · ETF 종류별 · 섹터별 목록은 제목 줄이 없어 달지 않는다
-const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", secturn: "#sctBox > .sctt", mktmap: "#mktMap > .mkmtop" };
+// "x:" 칸 중 제목 줄이 늘 같은 모양인 것만 — 칸 이름(QF_LIST 의 x: 뒤) → 제목 줄 선택자
+const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", secturn: "#sctBox > .sctt", mktmap: "#mktMap > .mkmtop",
+  // 제목 줄이 없는 세 보기는 맨 위 안내 줄(.xsort) — dress 가 그 안 첫 span 끝에 붙인다
+  sector: "#xSecView > .xsort", theme: "#tSortRow", etfkind: "#ekSortRow" };
 // 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드) · "x:이름"(GH_X 에 있는 시장 탐색 칸만). 다른 종류는 제목 모양이 달라 달지 않는다
 function ghWhere(go) {
   const kind = String(go || "").slice(0, 2), parts = String(go || "").slice(2).split("|"), arg = parts[0] || "", sel = parts[1] || "";
@@ -83,7 +90,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     + ".ghq:focus-visible{outline:none}.ghq:focus-visible::before{outline:2px solid var(--ma20);outline-offset:2px}"
     + ".cfhead>.ghq{margin:-4px -4px -4px auto}.odds h3>.ghq{margin:-10px 0 -8px 2px}"
     // 시장 탐색 칸: 제목(p, 아래 small 은 줄 바꿈)에는 맨 앞에 넣어 오른쪽 위로 띄우고, 시장 지도 제목 줄(flex)에는 "접기" 단추 바로 왼쪽에
-    + ".ghq.ghr{float:right;margin:-8px -8px 0 4px}.mkmtop>.ghq{margin:-4px -6px -4px auto}";
+    + ".ghq.ghr{float:right;margin:-8px -8px 0 4px}.mkmtop>.ghq{margin:-4px -6px -4px auto}"
+    // 섹터별 · 테마별 · ETF 종류별 보기: 안내 줄 첫 글 끝에 글줄 높이를 늘리지 않게
+    + ".xsort>span>.ghq{margin:-10px -8px -10px 0}";
   document.head.appendChild(st);
 
   function headOf(m) {
@@ -92,8 +101,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const card = [...document.querySelectorAll("#odds > .odds")].find(x => x.getAttribute("aria-label") === m.key || (!x.getAttribute("aria-label") && x.textContent.trim().startsWith(m.key)));
     return card ? card.querySelector("h3") : null;
   }
+  // 안내 줄(.xsort)이면 그 안 첫 span 이 붙일 자리(끝에 붙임). 아니면 제목 그대로
+  function hostOf(h) { return h && h.classList.contains("xsort") ? [...h.children].find(x => x.tagName === "SPAN") || null : h; }
   function dress(m) {
-    const h = headOf(m); if (!h) return;
+    const h = hostOf(headOf(m)); if (!h) return;
     // 자리: 보통은 맨 끝. 시장 탐색 p 제목은 맨 앞(오른쪽으로 띄움), 시장 지도 제목 줄은 "접기" 단추(.wbtn) 바로 앞
     const fl = m.kind === "sel" && h.tagName === "P", wb = m.kind === "sel" && !fl ? [...h.children].find(x => x.classList.contains("wbtn")) || null : null;
     const old = [...h.children].filter(x => x.classList.contains("ghq")), spot = fl ? h.firstElementChild : wb ? (wb.previousElementSibling) : h.lastElementChild;
