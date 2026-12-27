@@ -102,6 +102,18 @@ function l2PerHistory(annual, weekly, px) {
 }
 // 동종업계: peers = [{sym, eps, px}] → PER 중앙값과 이 종목의 위치
 function l2PeerPer(peers, sym, myPer) { const v = (peers || []).filter(p => p.sym !== sym && p.eps > 0 && p.px > 0).map(p => ({ sym: p.sym, per: p.px / p.eps })).filter(p => p.per < 500).sort((a, b) => a.per - b.per); if (v.length < 3) return { n: v.length, med: null }; const med = v.length % 2 ? v[(v.length - 1) / 2].per : (v[v.length / 2 - 1].per + v[v.length / 2].per) / 2; return { n: v.length, med, pct: myPer > 0 ? v.filter(p => p.per < myPer).length / v.length * 100 : null, list: v }; }
+// 저장 모드 동종업계(2026-12-27 11:31 개발 작업, 10:50 메모의 다음 후보): 커넥터 없이 data/universe.json(같은 산업) · data/peers_eps.json(회사별 직전 회계연도 희석 EPS)
+//   · data/market_snapshot.json(같은 거래일 확정 종가 c)로 l2PeerPer 가 받는 [{sym, eps, px}] 를 만든다. 커넥터 경로와 같은 규칙: ETF 빼고, 같은 산업 앞 40개, 4곳 미만이면 rows [].
+//   반환 {industry, sector, rows, saved:true, pxAsOf, epsAt} — 화면에 "저장된 종가 · 지금 시세 아님"을 적는 데 쓴다. node 로 시험 가능.
+function l2PeersSaved(uni, peerEps, snap, sym) {
+  const me = (uni || []).find(x => x && x.sym === sym), base = { industry: me ? me.industry || null : null, sector: me ? me.sector || null : null, rows: [], saved: true, pxAsOf: snap && snap.as_of ? String(snap.as_of) : "", epsAt: peerEps && peerEps.collected_at_kst ? String(peerEps.collected_at_kst).slice(0, 10) : "" };
+  if (!me || !me.industry) return base;
+  const list = uni.filter(x => x && x.type !== "etf" && x.industry === me.industry).map(x => x.sym).slice(0, 40);
+  if (list.length < 4) return base;
+  const E = peerEps && peerEps.items ? peerEps.items : {}, P = snap && snap.items ? snap.items : {}, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  base.rows = list.map(t => { const e = has(E, t) && E[t] ? +E[t].eps : NaN, c = has(P, t) && P[t] ? +P[t].c : NaN; return { sym: t, eps: isFinite(e) ? e : null, px: isFinite(c) && c > 0 ? c : null }; });
+  return base;
+}
 // 유형 분류(제2장) — 문서에 숫자 기준이 없어 이 화면이 정한 규칙. 사용자가 고르면 그 값을 쓴다
 function l2Type(m) {
   if (!m) return null; if (m.ni != null && m.ni <= 0) return "턴어라운드"; if (m.revGrowthY != null && m.revGrowthY >= 20) return "고성장 기술주"; if (m.payout != null && m.payout >= 40) return "배당·인컴형";
@@ -300,7 +312,7 @@ function l2FxParse(payload) {
   if (o && typeof o === "object" && (o.status === "error" || o.code >= 400)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(o.message || "") } };
   return { err: { ok: false, why: !t.trim() ? "shape" : o ? "shape" : "json", raw } };
 }
-if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
+if (typeof module !== "undefined") module.exports = { l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
 
 // ───────────────────────── 화면 ─────────────────────────
 (function () {
@@ -333,6 +345,9 @@ if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2Ta
       if (M.sym !== sym) { X.L.earnHist = null; X.L.earnSince = null; Object.assign(M, { sym, iv: null, ivState: "", oi: null, flow: null, flowState: "", earn: null, earnState: "", av: null, peers: null, peersState: "", cstop: {}, cerr: {}, adState: M.cerr.ad ? "" : M.adState }); }   // 커넥터 실패 기록은 종목을 바꾸면 비우고 다시 받는다(시장 폭도 실패했던 경우만 다시)
       if (!M.tax) { try { const r = await fetch("data/tax_kr.json"); if (r.ok) M.tax = await r.json(); } catch (e) {} }
       if (M.trades == null) await loadTrades();
+      // 4′) 저장 모드(lens.js useSaved — 커넥터로 봉을 못 받음)에서는 동종업계 PER 을 저장 파일로(l2PeersSaved). 커넥터 경로의 4) 는 peersState 가 차 있어 건너뜀
+      if (L.saved && !M.peersState) { M.peersState = "loading"; try { if (!M.uni) { const r = await fetch("data/universe.json"); if (r.ok) M.uni = (await r.json()).items || []; } if (!M.peerEps) { const r = await fetch("data/peers_eps.json"); if (r.ok) M.peerEps = await r.json(); } if (!M.snapSaved) { const r = await fetch("data/market_snapshot.json"); if (r.ok) M.snapSaved = await r.json(); }
+          if (M.sym !== sym) return; M.peers = M.peerEps && M.snapSaved ? l2PeersSaved(M.uni, M.peerEps, M.snapSaved, sym) : null; } catch (e) { M.peers = null; } M.peersState = "ok"; soft(); }
       if (!m) { M.step = ""; return; }
       const d = L.daily.map(r => ({ t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v })), px = d[d.length - 1].c;
       // 1) IV 이력
@@ -440,7 +455,7 @@ if (typeof module !== "undefined") module.exports = { l2GainOf, l2TaxAsset, l2Ta
       else if (svA) row(c, "자기 이력 백분위", "표본 부족", "저장된 일봉 주봉 " + w.length + "개 중 그때 쓸 수 있던 양수 EPS 로 만든 PER 이 " + ph.n + "주뿐입니다(52주 이상 필요)");
       const g = base && base.epsY && base.epsY.pct > 0 ? base.epsY.pct : null; row(c, "PEG(과거 성장률 기준)", g ? (ph.cur / g).toFixed(2) : "계산 불가", g ? "PER ÷ 연 EPS 증가율 " + g.toFixed(0) + "% — 문서의 PEG 는 '예상' 성장률을 쓰지만 예상치 자료는 유료라 지난 1년 실적을 썼습니다. 성장률이 유지된다는 보장은 없습니다" : "연 EPS 증가율이 없거나 0 이하"); }
     else row(c, "PER", L.fundState === "ok" || L.fundState === "saved" ? "계산 불가" : L.fundState === "nocik" || L.fundState === "savednone" ? "대상 아님" : "불러오는 중…", L.fundState === "ok" ? "직전 회계연도 EPS 가 0 이하이거나 자료가 없습니다" : L.fundState === "saved" ? "저장된 SEC 값에서 직전 회계연도 희석 EPS 가 0 이하이거나 없거나(견줄 수 없는 옛 기준 EPS 는 뺌), 연간 값이 2개 미만이거나 저장된 주봉이 52개 미만입니다" : L.fundState === "savednone" ? "커넥터가 없고 이 종목의 저장된 SEC 재무 파일도 없습니다" : "");
-    if (M.peers && M.peers.rows && M.peers.rows.length && ph && ph.cur) { const pp = l2PeerPer(M.peers.rows, sym, ph.cur); if (pp.med != null) row(c, "동종업계 PER 중앙값", pp.med.toFixed(1) + "배", M.peers.industry + " " + pp.n + "곳(S&P 500 안) · 이 종목은 그중 " + (pp.pct == null ? "–" : pp.pct.toFixed(0) + "% 위치") + " · 회사별 직전 회계연도 EPS 기준(분할 미조정 값이 섞일 수 있음)"); else row(c, "동종업계 PER", "비교 불가", "같은 산업에서 EPS 가 양수인 회사가 3곳 미만"); }
+    if (M.peers && M.peers.rows && M.peers.rows.length && ph && ph.cur) { const pp = l2PeerPer(M.peers.rows, sym, ph.cur); if (pp.med != null) row(c, "동종업계 PER 중앙값", pp.med.toFixed(1) + "배", M.peers.industry + " " + pp.n + "곳(S&P 500 안) · 이 종목은 그중 " + (pp.pct == null ? "–" : pp.pct.toFixed(0) + "% 위치") + " · 회사별 직전 회계연도 EPS 기준(분할 미조정 값이 섞일 수 있음)" + (M.peers.saved ? " — 저장 모드: 다른 회사는 " + (M.peers.pxAsOf || "?") + " 확정 종가(시장 탐색 저장본) · " + (M.peers.epsAt || "?") + " 받은 SEC EPS, 이 종목은 저장된 일봉 종가(지금 시세 아님)" : "")); else row(c, "동종업계 PER", "비교 불가", "같은 산업에서 EPS 가 양수인 회사가 3곳 미만"); }
     else if (M.peersState === "ok") row(c, "동종업계 PER", "비교 불가", "시장 탐색 목록(S&P 500)에 없는 종목이거나 같은 산업 회사가 4곳 미만");
     { const cyc = M.peers && /^(Energy|Materials|Industrials)$/i.test(String(M.peers.sector || "")) || (M.peers && /Semiconductor|Steel|Oil|Mining|Chemical|Airline|Automobile|Homebuilding/i.test(String(M.peers.industry || "")));
       const auto = l2Type({ ni: base ? base.ni : null, revGrowthY: fm ? fm.revGrowthY : null, roe: base ? base.roe : null, fcfMargin: fm ? fm.fcfMargin : null, payout: L.payout, cyclical: cyc }), saved = read("l2-type", {})[sym] || "", type = saved || auto;
