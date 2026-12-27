@@ -5,6 +5,7 @@
 // 2026-12-27 22:10: 시장 탐색 "섹터 비교" 보기의 칸 4개(시장 폭 · 섹터 · 테마별 폭 · 섹터 흐름 · 시장 지도 — QF_LIST 의 "x:" 칸)에도 "?" 를 단다. 찾는 법은 GH_X(칸 → 제목 선택자).
 // 2026-12-27 22:31: 섹터별 · 테마별 · ETF 종류별 보기(x:sector · x:theme · x:etfkind)에도 단다 — 제목 줄이 없어 보기 맨 위 안내 줄(.xsort)의 첫 글(span) 끝에 붙인다.
 // 2026-12-27 22:50: "종목 목록" 보기(x:list)에도 단다 — 목록 위 안내 줄(#xListView > .xsort)의 "찾은 종목 N개" 글(span#xCount) 끝에 붙인다.
+// 2026-12-27 23:10: "등락 흐름으로 종목 거르기"(x:flow — 제목 p#xFlowHead 글 끝) · "저장한 조건"(x:saved — 머리 줄 .xsvh 의 "지우기" 단추 바로 왼쪽)에도 단다.
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
   "chart:거래량은 어느 쪽에 실렸나": ["거래량 · 거래대금", "종가", "등락률"],
@@ -46,14 +47,21 @@ const GH_MORE = {
   "explore:테마별 비교": ["시가총액", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "등락률", "종가", "분할 조정", "배당 미반영"],
   "explore:ETF 종류별 비교": ["가운데 값 (중앙값)", "%p (퍼센트포인트)", "등락률", "종가", "분할 조정", "배당수익률 · 분배금"],
   // 2026-12-27 22:50: 종목 목록 보기 — explore.js · xstat.js · xfresh.js 화면 글에 있는 말만("5거래일 등락률", "거래대금", "섹터 · 산업", "가운데 값", "%p", "분할 조정 · 배당 미반영", ETF 줄). 시가총액 · 총보수는 "쓰이는 곳"으로 이미 잡힘
-  "explore:종목 찾기": ["섹터 · 산업 · 테마", "ETF", "종가", "등락률", "거래량 · 거래대금", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "분할 조정", "배당 미반영"]
+  "explore:종목 찾기": ["섹터 · 산업 · 테마", "ETF", "종가", "등락률", "거래량 · 거래대금", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "분할 조정", "배당 미반영"],
+  // 2026-12-27 23:10: 등락 흐름 칸(explore.js paintFlowBar · EXPLORE_FLOWS 의 화면 글 "종가 기준" · "5거래일 · 21거래일 등락률") · 저장한 조건 칸(xsaved.js 화면 글 "시가총액 큰 순" · 섹터 · 산업 · 테마 · "거래대금 …" · "거래량 …" · "ETF 만")
+  "explore:등락 흐름으로 종목 거르기": ["등락률", "종가", "거래일"],
+  "explore:저장한 조건으로 종목 거르기": ["섹터 · 산업 · 테마", "시가총액", "거래량 · 거래대금", "ETF"]
 };
 // "x:" 칸 중 제목 줄이 늘 같은 모양인 것만 — 칸 이름(QF_LIST 의 x: 뒤) → 제목 줄 선택자
 const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", secturn: "#sctBox > .sctt", mktmap: "#mktMap > .mkmtop",
   // 제목 줄이 없는 세 보기는 맨 위 안내 줄(.xsort) — dress 가 그 안 첫 span 끝에 붙인다
   sector: "#xSecView > .xsort", theme: "#tSortRow", etfkind: "#ekSortRow",
   // 종목 목록 보기: 목록 위 안내 줄(첫 span = #xCount "찾은 종목 N개"). 정렬 칸은 xfold.js 가 휴대폰에서 옮기지만 #xCount 는 제자리
-  list: "#xListView > .xsort" };
+  list: "#xListView > .xsort",
+  // 등락 흐름: 제목 p(한 줄)라 띄우지 않고 글 끝에 붙인다(GH_TAIL). 저장한 조건: 머리 줄(flex)의 "지우기"(.wbtn) 바로 왼쪽 — 시장 지도와 같은 자리 고르기
+  flow: "#xFlowHead", saved: "#xsvBox > .xsvh" };
+// 제목이 p 여도 오른쪽으로 띄우지 않고 글 끝에 붙일 자리(띄우면 아래 단추 줄이 밀린다)
+const GH_TAIL = ["#xFlowHead"];
 // 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드) · "x:이름"(GH_X 에 있는 시장 탐색 칸만). 다른 종류는 제목 모양이 달라 달지 않는다
 function ghWhere(go) {
   const kind = String(go || "").slice(0, 2), parts = String(go || "").slice(2).split("|"), arg = parts[0] || "", sel = parts[1] || "";
@@ -82,7 +90,7 @@ function ghCheck(terms, feats, more) {
   return bad;
 }
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, GH_TAIL, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -97,7 +105,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 시장 탐색 칸: 제목(p, 아래 small 은 줄 바꿈)에는 맨 앞에 넣어 오른쪽 위로 띄우고, 시장 지도 제목 줄(flex)에는 "접기" 단추 바로 왼쪽에
     + ".ghq.ghr{float:right;margin:-8px -8px 0 4px}.mkmtop>.ghq{margin:-4px -6px -4px auto}"
     // 섹터별 · 테마별 · ETF 종류별 보기: 안내 줄 첫 글 끝에 글줄 높이를 늘리지 않게
-    + ".xsort>span>.ghq{margin:-10px -8px -10px 0}";
+    + ".xsort>span>.ghq{margin:-10px -8px -10px 0}"
+    // 등락 흐름 제목 글 끝 · 저장한 조건 머리 줄("지우기" 왼쪽, 제목은 왼쪽 끝 그대로)
+    + "#xFlowHead>.ghq{margin:-10px -8px -10px 0}.xsvh>.ghq{margin:-4px -6px -4px auto}";
   document.head.appendChild(st);
 
   function headOf(m) {
@@ -111,7 +121,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   function dress(m) {
     const h = hostOf(headOf(m)); if (!h) return;
     // 자리: 보통은 맨 끝. 시장 탐색 p 제목은 맨 앞(오른쪽으로 띄움), 시장 지도 제목 줄은 "접기" 단추(.wbtn) 바로 앞
-    const fl = m.kind === "sel" && h.tagName === "P", wb = m.kind === "sel" && !fl ? [...h.children].find(x => x.classList.contains("wbtn")) || null : null;
+    const fl = m.kind === "sel" && h.tagName === "P" && !GH_TAIL.includes(m.key), wb = m.kind === "sel" && !fl ? [...h.children].find(x => x.classList.contains("wbtn")) || null : null;
     const old = [...h.children].filter(x => x.classList.contains("ghq")), spot = fl ? h.firstElementChild : wb ? (wb.previousElementSibling) : h.lastElementChild;
     if (old.length === 1 && old[0] === spot && old[0].dataset.gh === m.id) return;
     old.forEach(x => x.remove());
