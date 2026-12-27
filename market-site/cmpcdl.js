@@ -6,6 +6,7 @@
 // 지난 기록을 센 것일 뿐 — 모양을 신호로 쓰지 않고, 방향 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다. 머리글 정렬은 값 순서일 뿐 순위가 아니다.
 // candle.js · compare.js(cmpScope* · cmpColor · cddGoTo) · adxcmp.js 다음에, cmpseen.js 앞에 불러온다.
 // 차트 탭 칸의 "비교 탭에서 관심종목 전체와 보기" 단추(candle.js #chartCdlGo, data-n = 기간 · data-h = 며칠 뒤 · data-k = 마지막 봉 첫 모양)를 누르면 같은 기간 · 며칠 뒤 · 모양으로 연다.
+// 차트 탭 캔들 칸 "주봉 모양이 나온 주 뒤" 표 아래 "주봉으로 보기" 단추(candle.js #chartCdlWkGo, data-n = 기간(0 전체) · data-wh = 몇 주 뒤 · data-k = 마지막 끝난 주 첫 모양)를 누르면 주봉으로 연다(2026-12-28 05:10).
 // cdcRow · cdcSort · cdcCount 는 node 로 테스트할 수 있다.
 // 2026-12-28 02:50 회차: "마지막 봉" 칸 맨 아래에 주봉 모양 한 줄(cdcWkCell — candle.js cdlWeek 그대로, 저장된 마지막 주의 모양 기호, 덜 끝난 주는 *, 고른 모양이면 굵게) + 요약 글에 "이번 주 주봉이 고른 모양인 종목".
 // 2026-12-28 03:31 회차: "캔들 표 내보내기"에도 주봉 값을 넘긴다(cdcWkGive — cdlWeek 결과를 글 · CSV 용으로 옮겨 담기만, 새 기준 없음).
@@ -200,8 +201,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof c
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
-  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartCdlGo");
+  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartCdlGo"), wgo = e.target.closest("#chartCdlWkGo");
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
+    else if (wgo) { S.tf = "w"; if (okN(+wgo.dataset.n)) S.n = +wgo.dataset.n; if (CDC_WK_HS.indexOf(+wgo.dataset.wh) >= 0) S.wh = +wgo.dataset.wh; if (okKind(wgo.dataset.k)) S.kind = wgo.dataset.k; save(); showTab("compare"); cddGoTo("cmpCdlBox"); }   // 차트 탭 주봉 표 아래 단추(2026-12-28 05:10)
     else if (go) { S.tf = "d"; if (okN(+go.dataset.n)) S.n = +go.dataset.n; if (okH(+go.dataset.h)) S.h = +go.dataset.h; if (okKind(go.dataset.k)) S.kind = go.dataset.k; save(); showTab("compare"); cddGoTo("cmpCdlBox"); } }, true);   // 누른 단추가 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
 })();

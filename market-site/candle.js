@@ -16,6 +16,7 @@
 // 2026-12-28 03:50: 칸 아래 "관심종목 마지막 봉 · 주봉 모양" 작은 표(cdlWlRow · cdlWlCell — 종목마다 마지막 일봉 모양 · 저장된 마지막 주 주봉 모양 · 끝난 주 모양, 덜 끝난 주는 *). 기준은 위와 같음(새 값 없음).
 // 2026-12-28 04:10: 그 표의 종목 이름을 누르면 그 종목 차트로 바뀌고 표가 화면의 같은 높이에 남는다(cdlWlStay — 다시 그려진 표 윗변을 누르기 전 높이로 맞춤, 사람이 만지면 멈춤). 보던 종목 줄은 누르는 단추가 아님. 새 계산 없음.
 // 2026-12-28 04:31: 주봉 모양이 나온 주 뒤 1 · 4주 등락 표(cdlWkFwd — 끝난 주만 씀: 모양도, 뒤 등락의 끝 주도 다 끝난 주. 덜 끝난 이번 주는 넣지 않음). 모든 끝난 주와 견주고, 서로 h주 이상 떨어진 주만 남긴 비율에 윌슨 95% 구간(10번 이상일 때만, 아니면 표본 부족). 기준은 위와 같음(새 값 없음).
+// 2026-12-28 05:10: 그 표 아래 "비교 탭에서 관심종목 전체와 주봉으로 보기" 단추(#chartCdlWkGo, data-n 0 = 전체 · data-wh = 몇 주 뒤 · data-k = 마지막 끝난 주 첫 모양) — 누르면 cmpcdl.js 가 비교 탭 캔들 표를 주봉으로 연다.
 // cdlRows · cdlShape · cdlKinds · cdlDays · cdlFwd · cdlApart · cdlWilson · cdlSum · cdlTable 은 node 로 테스트할 수 있다.
 const CDL_HS = [1, 5, 20], CDL_SPANS = [["1년", 252], ["전체", 0]], CDL_NMIN = 10, CDL_LIST = 8, CDL_BARS = 30;
 const CDL_DOJI = 0.1, CDL_TAIL = 2;   // 표시용 관습값(고정)
@@ -214,6 +215,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
         add(dt, "p", "끝난 주(" + F.from + " ~ " + F.to + ")만 셌습니다 — 모양도, 뒤 등락의 끝 주도 다 끝난 주이고 덜 끝난 이번 주는 넣지 않습니다. N주 뒤 = 그 주 마지막 종가에서 N주 뒤 주 마지막 종가까지의 등락. "
           + "굵은 줄 = 마지막 끝난 주의 모양. 작은 글씨 \"겹침 없이\" = 서로 N주 이상 떨어진 주만 남긴 오른 비율과 95% 윌슨 구간(" + CDL_NMIN + "번 이상일 때만, 아니면 표본 부족). "
           + "저장된 주가 많지 않아 대부분 표본 부족이며, 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아닙니다.", "cddn");
+        const wg = add(dt, "button", "비교 탭에서 관심종목 전체와 주봉으로 보기", "wbtn"); wg.type = "button"; wg.id = "chartCdlWkGo";   // 누르면 cmpcdl.js 가 주봉 · 전체 기간 · 1주 뒤 · 마지막 끝난 주 첫 모양으로 연다(2026-12-28 05:10)
+        wg.dataset.n = "0"; wg.dataset.wh = String(F.hs[0]); wg.dataset.k = lastK[0] || "";
       } }
     bars(box, R, cdlDays(R));
     add(box, "small", "아래 기호: + 도지 · ▲ 긴 아래꼬리 · ▼ 긴 위꼬리 · ⇑ 상승 장악형 · ⇓ 하락 장악형 (최근 " + Math.min(CDL_BARS, R.length) + "거래일)");
