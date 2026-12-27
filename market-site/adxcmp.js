@@ -123,6 +123,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { if (typeof window.adzSetSpan === "function") window.adzSetSpan(S.span); } catch (e) { /* 기간만 못 맞춤 */ }
     if (typeof window.qfGo === "function") window.qfGo(sym + ">chart:추세가 강했던 날 · 약했던 날 뒤 (ADX)"); else openChart(sym);
   }
+  // 2026-12-28 08:33: 표의 종목 이름을 누를 때(cmpgo.js CGO_PRE) 차트 탭 ADX 칸도 이 표와 같은 기간으로 — toChart 와 같은 맞춤
+  window.adcGoPre = sym => { if (sym) S.pick = String(sym); if (typeof window.adzSetSpan === "function") window.adzSetSpan(S.span); };
   function setSpan(v) { const n = adcSpan(v); if (n === S.span) return; S.span = n; try { localStorage.setItem(ADC_NKEY, String(n)); } catch (e) { /* 기억만 못 함 */ } }
   function head(t, cols) {
     const hr = make("tr");

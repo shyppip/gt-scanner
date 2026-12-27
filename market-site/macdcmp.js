@@ -140,6 +140,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { if (typeof window.mcxSetPick === "function") window.mcxSetPick(S.span, S.by); } catch (e) { /* 기간 · 기준만 못 맞춤 */ }
     if (typeof window.qfGo === "function") window.qfGo(sym + ">chart:MACD 가 신호선을 넘은 날 뒤"); else openChart(sym);
   }
+  // 2026-12-28 08:33: 표의 종목 이름을 누를 때(cmpgo.js CGO_PRE) 차트 탭 MACD 칸도 이 표와 같은 기간 · 기준(신호선 · 0선)으로 — toChart 와 같은 맞춤
+  window.mccGoPre = sym => { if (sym) S.pick = String(sym); if (typeof window.mcxSetPick === "function") window.mcxSetPick(S.span, S.by); };
   function setPick(v, w) { const n = mccSpan(v), k = w === "zero" ? "zero" : "sig"; if (n === S.span && k === S.by) return; S.span = n; S.by = k; try { localStorage.setItem(MCC_NKEY, n + (k === "zero" ? "|zero" : "")); } catch (e) { /* 기억만 못 함 */ } }
   function head(t, cols) {
     const hr = make("tr");
