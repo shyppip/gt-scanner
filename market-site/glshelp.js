@@ -6,6 +6,7 @@
 // 2026-12-27 22:31: 섹터별 · 테마별 · ETF 종류별 보기(x:sector · x:theme · x:etfkind)에도 단다 — 제목 줄이 없어 보기 맨 위 안내 줄(.xsort)의 첫 글(span) 끝에 붙인다.
 // 2026-12-27 22:50: "종목 목록" 보기(x:list)에도 단다 — 목록 위 안내 줄(#xListView > .xsort)의 "찾은 종목 N개" 글(span#xCount) 끝에 붙인다.
 // 2026-12-27 23:10: "등락 흐름으로 종목 거르기"(x:flow — 제목 p#xFlowHead 글 끝) · "저장한 조건"(x:saved — 머리 줄 .xsvh 의 "지우기" 단추 바로 왼쪽)에도 단다.
+// 2026-12-27 23:33: "찾은 종목 목록 내보내기"(x:export) · "섹터 · 테마 비교 표 내보내기"(x:secexport)에도 단다 — 펼친 칸의 "복사" 단추 바로 오른쪽(GH_AFTER). 접혀 있으면 안 보인다.
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
   "chart:거래량은 어느 쪽에 실렸나": ["거래량 · 거래대금", "종가", "등락률"],
@@ -50,7 +51,11 @@ const GH_MORE = {
   "explore:종목 찾기": ["섹터 · 산업 · 테마", "ETF", "종가", "등락률", "거래량 · 거래대금", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "분할 조정", "배당 미반영"],
   // 2026-12-27 23:10: 등락 흐름 칸(explore.js paintFlowBar · EXPLORE_FLOWS 의 화면 글 "종가 기준" · "5거래일 · 21거래일 등락률") · 저장한 조건 칸(xsaved.js 화면 글 "시가총액 큰 순" · 섹터 · 산업 · 테마 · "거래대금 …" · "거래량 …" · "ETF 만")
   "explore:등락 흐름으로 종목 거르기": ["등락률", "종가", "거래일"],
-  "explore:저장한 조건으로 종목 거르기": ["섹터 · 산업 · 테마", "시가총액", "거래량 · 거래대금", "ETF"]
+  "explore:저장한 조건으로 종목 거르기": ["섹터 · 산업 · 테마", "시가총액", "거래량 · 거래대금", "ETF"],
+  // 2026-12-27 23:33: 내보내기 두 칸 — xexport.js(+ 글에 함께 들어가는 xstat.js 줄) · secexport.js 의 화면 글(주석 아닌 줄)에 그 말이 있는 것만
+  // (xexport "종가 기준" · "5일·21일은 거래일 기준" · 거래량 · 거래대금 · 시가총액 · 운용자산 · 총보수 · 섹터(또는 산업) · ETF · xstat 가운데 값 / secexport "50일선 · 200일선" · "ad_line = 등락선" · 시장 폭 · "%p" · "분할 조정 · 배당 미반영")
+  "explore:찾은 종목 목록 내보내기": ["종가", "등락률", "거래일", "거래량 · 거래대금", "시가총액", "총보수 · 운용자산", "섹터 · 산업 · 테마", "ETF", "가운데 값 (중앙값)"],
+  "explore:섹터 · 테마 비교 표 내보내기": ["종가", "거래일", "시가총액", "섹터 · 산업 · 테마", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "이동평균선", "시장 폭", "등락선", "분할 조정", "배당 미반영"]
 };
 // "x:" 칸 중 제목 줄이 늘 같은 모양인 것만 — 칸 이름(QF_LIST 의 x: 뒤) → 제목 줄 선택자
 const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", secturn: "#sctBox > .sctt", mktmap: "#mktMap > .mkmtop",
@@ -59,9 +64,13 @@ const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", sectur
   // 종목 목록 보기: 목록 위 안내 줄(첫 span = #xCount "찾은 종목 N개"). 정렬 칸은 xfold.js 가 휴대폰에서 옮기지만 #xCount 는 제자리
   list: "#xListView > .xsort",
   // 등락 흐름: 제목 p(한 줄)라 띄우지 않고 글 끝에 붙인다(GH_TAIL). 저장한 조건: 머리 줄(flex)의 "지우기"(.wbtn) 바로 왼쪽 — 시장 지도와 같은 자리 고르기
-  flow: "#xFlowHead", saved: "#xsvBox > .xsvh" };
+  flow: "#xFlowHead", saved: "#xsvBox > .xsvh",
+  // 내보내기 두 칸: 펼친 칸의 단추 줄(복사 · 알림 글). 단추(.wbtn = "복사") 바로 오른쪽에 붙인다(GH_AFTER)
+  export: "#xexPanel > .xexa", secexport: "#sexPanel > .sexa" };
 // 제목이 p 여도 오른쪽으로 띄우지 않고 글 끝에 붙일 자리(띄우면 아래 단추 줄이 밀린다)
 const GH_TAIL = ["#xFlowHead"];
+// 단추(.wbtn) 왼쪽이 아니라 바로 오른쪽에 붙일 자리 — 내보내기 칸의 "복사" 단추 줄(왼쪽부터 복사 · "?" · 알림 글)
+const GH_AFTER = ["#xexPanel > .xexa", "#sexPanel > .sexa"];
 // 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드) · "x:이름"(GH_X 에 있는 시장 탐색 칸만). 다른 종류는 제목 모양이 달라 달지 않는다
 function ghWhere(go) {
   const kind = String(go || "").slice(0, 2), parts = String(go || "").slice(2).split("|"), arg = parts[0] || "", sel = parts[1] || "";
@@ -90,7 +99,7 @@ function ghCheck(terms, feats, more) {
   return bad;
 }
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, GH_TAIL, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, GH_TAIL, GH_AFTER, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -107,7 +116,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 섹터별 · 테마별 · ETF 종류별 보기: 안내 줄 첫 글 끝에 글줄 높이를 늘리지 않게
     + ".xsort>span>.ghq{margin:-10px -8px -10px 0}"
     // 등락 흐름 제목 글 끝 · 저장한 조건 머리 줄("지우기" 왼쪽, 제목은 왼쪽 끝 그대로)
-    + "#xFlowHead>.ghq{margin:-10px -8px -10px 0}.xsvh>.ghq{margin:-4px -6px -4px auto}";
+    + "#xFlowHead>.ghq{margin:-10px -8px -10px 0}.xsvh>.ghq{margin:-4px -6px -4px auto}"
+    // 내보내기 칸 "복사" 단추 오른쪽(줄 사이 간격 12px 를 줄여 알림 글이 밀리지 않게)
+    + ".xexa>.ghq,.sexa>.ghq{margin:-4px -8px}";
   document.head.appendChild(st);
 
   function headOf(m) {
@@ -122,11 +133,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const h = hostOf(headOf(m)); if (!h) return;
     // 자리: 보통은 맨 끝. 시장 탐색 p 제목은 맨 앞(오른쪽으로 띄움), 시장 지도 제목 줄은 "접기" 단추(.wbtn) 바로 앞
     const fl = m.kind === "sel" && h.tagName === "P" && !GH_TAIL.includes(m.key), wb = m.kind === "sel" && !fl ? [...h.children].find(x => x.classList.contains("wbtn")) || null : null;
-    const old = [...h.children].filter(x => x.classList.contains("ghq")), spot = fl ? h.firstElementChild : wb ? (wb.previousElementSibling) : h.lastElementChild;
+    const af = !!wb && GH_AFTER.includes(m.key);   // 내보내기 칸: "복사" 바로 오른쪽
+    const old = [...h.children].filter(x => x.classList.contains("ghq")), spot = fl ? h.firstElementChild : af ? wb.nextElementSibling : wb ? (wb.previousElementSibling) : h.lastElementChild;
     if (old.length === 1 && old[0] === spot && old[0].dataset.gh === m.id) return;
     old.forEach(x => x.remove());
     const b = document.createElement("button"); b.type = "button"; b.className = "ghq" + (fl ? " ghr" : ""); b.dataset.gh = m.id; b.setAttribute("aria-label", ghLabel(m.name, m.terms.length)); b.title = "이 칸의 용어 풀이";
-    if (fl) h.insertBefore(b, h.firstChild); else if (wb) h.insertBefore(b, wb); else h.appendChild(b);
+    if (fl) h.insertBefore(b, h.firstChild); else if (af) h.insertBefore(b, wb.nextSibling); else if (wb) h.insertBefore(b, wb); else h.appendChild(b);
   }
   function paint() { MAP.forEach(m => { try { dress(m); } catch (e) { /* 이 칸은 버튼 없이 */ } }); }
   // 제목 줄을 누르면 칸이 접히고 펴지므로(cardfold.js 가 document 에서 듣는다) "?" 를 누른 것은 위로 올려 보내지 않는다
