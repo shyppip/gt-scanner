@@ -2,6 +2,7 @@
 // 내 브리핑(data/report.json)의 종목 후보마다 "브리핑 기준가 → 이 화면에 저장된 마지막 종가" 단순 등락률, 거래일 수,
 // 그 사이 종가 최고 · 최저, 같은 날짜 구간의 QQQ 등락률을 보인다. 브리핑이 며칠 전 것인지도 한 줄로 알린다.
 // report.js 는 고치지 않는다: #reportBody 가 다시 그려질 때(MutationObserver) 브리핑 배너 바로 아래에 칸 하나를 끼운다.
+// 2026-12-27 14:51 개발 작업: 종목 줄 머리(티커 · 회사 이름 · 등락률 · "차트 ›")를 눌러 그 종목 차트를 엶(저장 일봉이 있을 때만).
 // 과거 기록을 셈한 것일 뿐 새 점수 · 순위 · 앞으로의 움직임이 아니다. 줄 순서는 브리핑에 적힌 순서 그대로.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -49,6 +50,10 @@
     + ".rpmlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}"
     + ".rpmrow{border-top:1px solid var(--line);padding:9px 0;display:flex;flex-direction:column;gap:3px}"
     + ".rpmtop{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.rpmtop b{font-size:15px;font-weight:600}"
+    + ".rpmtop small.rpmname{font-size:12.5px;color:var(--soft);flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+    + "button.rpmgo{font:inherit;color:inherit;background:none;border:0;padding:6px 0;margin:-6px 0;width:100%;min-height:44px;text-align:left;cursor:pointer;flex-wrap:nowrap;align-items:center;border-radius:8px}"
+    + "button.rpmgo:active{background:var(--line)}button.rpmgo:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}"
+    + ".rpmgo-i{font-style:normal;font-size:13px;color:var(--ma20);flex:0 0 auto}"
     + ".rpmchg{margin-left:auto;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.rpmchg.up{color:var(--up)}.rpmchg.dn{color:var(--down)}"
     + ".rpmsub{font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rpmwarn{font-size:12.5px;color:var(--warn,#e0a83a)}"
     + ".rpmnote{margin:0;font-size:12px;color:var(--muted)}";
@@ -59,6 +64,17 @@
   const pc = v => (Math.abs(v) < 0.00005 ? "0.0" : (v > 0 ? "+" : "\u2212") + Math.abs(v * 100).toFixed(1)) + "%";
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const todayKst = () => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); } catch (e) { return null; } };
+
+  // 종목 줄 머리: 저장 일봉이 있으면 줄 머리 전체가 "차트 열기" 단추(report.js 의 .rgo 클릭 처리 → openChart), 없으면 글자만.
+  function rpmTop(s, has) {
+    const t = s.ticker || "?";
+    const top = mk(has ? "button" : "div", "rpmtop" + (has ? " rgo rpmgo" : ""));
+    if (has) { top.type = "button"; top.dataset.sym = t; top.setAttribute("aria-label", t + " 차트 열기"); }
+    top.appendChild(mk("b", "", t));
+    if (s.name) top.appendChild(mk("small", "rpmname", s.name));
+    if (has) top.appendChild(mk("i", "rpmgo-i", "차트 \u203a")).setAttribute("aria-hidden", "true");
+    return top;
+  }
 
   function rpmBuild(d) {
     const box = mk("section", "rpm"); box.setAttribute("aria-label", "브리핑 뒤 움직임");
@@ -72,17 +88,16 @@
     const list = mk("ol", "rpmlist"); let anyZero = false, endLo = null, endHi = null;
     const benchRows = books[BENCH] ? books[BENCH].rows : null;
     for (const s of d.stocks || []) {
-      const li = mk("li", "rpmrow"), top = mk("div", "rpmtop");
-      top.appendChild(mk("b", "", s.ticker || "?"));
-      li.appendChild(top);
       const day = rpmBaseDay(s.baseline_time), has = s.ticker && books[s.ticker];
+      const li = mk("li", "rpmrow"), top = rpmTop(s, !!has);
+      li.appendChild(top);
       const M = has ? rpmMove(books[s.ticker].rows, s.baseline_price, day) : { ok: false, why: "rows" };
       if (!M.ok) {
         li.appendChild(mk("div", "rpmsub", M.why === "rows" ? "이 종목의 일봉이 이 화면에 저장되어 있지 않아 셈하지 않았습니다." : M.why === "base" ? "브리핑에 기준가가 없어 셈하지 않았습니다." : M.why === "day" ? "브리핑 기준가의 날짜를 읽지 못해 셈하지 않았습니다." : "저장 일봉이 브리핑 기준일보다 늦게 시작해 셈하지 않았습니다."));
         list.appendChild(li); continue;
       }
       const ch = mk("span", "rpmchg " + (M.chg > 0.00005 ? "up" : M.chg < -0.00005 ? "dn" : ""), pc(M.chg));
-      top.appendChild(ch);
+      top.insertBefore(ch, top.querySelector(".rpmgo-i"));
       li.appendChild(mk("div", "rpmsub", usd(s.baseline_price) + "(" + md(day) + " 브리핑 기준가) → " + usd(M.last) + "(" + md(M.lastDay) + " 저장 종가) · 기준일 뒤 " + M.n + "거래일"));
       if (M.n === 0) anyZero = true;
       if (!endLo || M.lastDay < endLo) endLo = M.lastDay;
@@ -98,7 +113,7 @@
     }
     box.appendChild(list);
     if (anyZero) box.appendChild(mk("p", "rpmnote", "기준일 뒤 저장된 종가가 아직 없는 종목은 0거래일로 나옵니다. 화면 위 \"이어 보기\"로 빠진 거래일을 채우면 그 날짜까지 다시 셉니다."));
-    box.appendChild(mk("p", "rpmnote", "단순 종가 등락률(배당 미포함)입니다. 브리핑 기준가는 브리핑에 적힌 값, 종가는 이 화면에 저장된 일별 시세" + (!endLo ? "" : endLo === endHi ? "(마지막 날 " + md(endLo) + ")" : "(종목마다 마지막 날이 다름: " + md(endLo) + " ~ " + md(endHi) + ")") + "입니다. 지나간 기록일 뿐이며 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않습니다."));
+    box.appendChild(mk("p", "rpmnote", "단순 종가 등락률(배당 미포함)입니다. 종목 줄 머리를 누르면 그 종목 차트가 열립니다. 브리핑 기준가는 브리핑에 적힌 값, 종가는 이 화면에 저장된 일별 시세" + (!endLo ? "" : endLo === endHi ? "(마지막 날 " + md(endLo) + ")" : "(종목마다 마지막 날이 다름: " + md(endLo) + " ~ " + md(endHi) + ")") + "입니다. 지나간 기록일 뿐이며 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않습니다."));
     return box;
   }
 
