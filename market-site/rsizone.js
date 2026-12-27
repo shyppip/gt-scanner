@@ -5,6 +5,7 @@
 // 그날의 RSI 는 그날까지의 종가만으로 셈한다(뒤의 날을 쓰지 않음). 70·30 은 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
 // 지난 기록을 센 것일 뿐 — 신호·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터·db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
 // 2026-12-27 19:31: window.rszSetPick(n, side) — 비교 탭 "RSI · 볼린저 밴드" 표에서 이 칸으로 올 때 기간(252 | 0)과 쪽을 맞춘다(zonecmp.js #cmpZonRsz).
+// 2026-12-27 19:51: 관심종목 표 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartRszGo, data-n = 고른 기간) — 누르면 zonecmp.js 가 비교 탭 "RSI · 볼린저 밴드" 표를 같은 기간으로 연다(macdx.js #chartMcxGo 와 같은 방식).
 // 2026-12-23: 주봉 RSI 한 줄과 관심종목 표 "주봉 RSI" 칸(rszWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 RSI 14 를 주 단위로 센 값).
 // weekret.js 다음에 불러온다. rszRows·rszRsi·rszDays·rszRuns·rszFwd·rszApart·rszWilson·rszSum·rszTable·rszZone·rszWkSnap·rszWeek 은 node 로 테스트할 수 있다.
 const RSZ_N = 14, RSZ_HI = 70, RSZ_LO = 30, RSZ_HS = [5, 10, 20], RSZ_SPANS = [["1년", 252], ["전체", 0]], RSZ_NMIN = 10, RSZ_LIST = 6;   // 표시용 관습값
@@ -78,7 +79,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const SIDES = [[RSZ_HI + " 이상인 날", "hi"], [RSZ_LO + " 이하인 날", "lo"]], zoneName = z => (z === "hi" ? RSZ_HI + " 이상(높은 쪽)" : z === "lo" ? RSZ_LO + " 이하(낮은 쪽)" : RSZ_LO + "~" + RSZ_HI + " 사이");
   function make() {
     const st = document.createElement("style"), B = "#chartRsz";
-    st.textContent = B + "{align-items:stretch}" + B + " .rszbig{font-size:15px;color:var(--ink);font-weight:500}" + B + " .rszsegs{display:flex;flex-wrap:wrap;gap:8px}" + B + " .seg{align-self:flex-start;background:var(--bg);flex-wrap:wrap}" + B + " .seg button{min-height:40px;padding:6px 12px}"
+    st.textContent = B + "{align-items:stretch}" + B + " .wbtn{align-self:flex-start}" + B + " .rszbig{font-size:15px;color:var(--ink);font-weight:500}" + B + " .rszsegs{display:flex;flex-wrap:wrap;gap:8px}" + B + " .seg{align-self:flex-start;background:var(--bg);flex-wrap:wrap}" + B + " .seg button{min-height:40px;padding:6px 12px}"
       + B + " .rszbar{position:relative;height:14px;border-radius:7px;margin:14px 0 18px;background:linear-gradient(to right,rgba(127,178,255,.32) 0 30%,var(--bg) 30% 70%,rgba(127,178,255,.32) 70% 100%);border:1px solid var(--line)}"
       + B + " .rszbar i{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--ink)}" + B + " .rszbar span{position:absolute;top:17px;font-size:10.5px;color:var(--muted);transform:translateX(-50%)}"
       + B + " .rszh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere}"
@@ -151,6 +152,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
         { const K = rszWeek(books[s].rows), w = add(tr, "td", K.ok ? K.now.v.toFixed(1) : "–", K.ok ? "num" : ""); if (K.ok && K.now.zone !== "mid") add(w, "small", K.now.zone === "hi" ? RSZ_HI + " 이상" : RSZ_LO + " 이하"); add(w, "small", !K.ok ? K.need + "주부터" : K.now.run + "주째"); }
         ["hi", "lo"].forEach(k => add(tr, "td", Q[k].idx.length + " · " + Q[k].runs.length, "num")); });
       add(box, "p", "관심종목 목록 순서 그대로이며 순위가 아닙니다." + (diff ? " 거래일 수가 다른 종목은 기록이 짧아 지나온 시기가 다릅니다." : ""));
+      if (typeof zncFromChart === "function") { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartRszGo"; go.dataset.n = String(span); }   // 누르면 zonecmp.js 가 비교 탭 "RSI · 볼린저 밴드" 표를 같은 기간(1년 · 전체) · 지금 RSI 높은 순으로 연다(2026-12-27 19:51)
     }
     add(box, "small", "RSI " + RSZ_N + " = 최근 오른 폭과 내린 폭을 견준 0~100 값(Wilder 방식, 차트의 RSI 와 같은 셈). 그날의 RSI 는 그날까지의 종가만으로 셈합니다. " + RSZ_HI + "·" + RSZ_LO + " 은 널리 쓰는 관습값으로 고정했으며 이 종목에 맞춰 고른 값이 아닙니다. "
       + "N거래일 뒤 = 그날 종가에서 N거래일 뒤 종가까지의 등락, 모든 날 = 센 기간의 모든 날에서 같은 N거래일 뒤 등락(견줄 기준). \"오른 비율\" 아래 작은 글씨 = 서로 N거래일 이상 떨어진 날만 남겨 센 비율과 95% 윌슨 구간(" + RSZ_NMIN + "번 이상일 때만). "

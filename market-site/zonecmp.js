@@ -7,6 +7,7 @@
 // 2026-12-23: "주봉 RSI" 칸(zncWeek — rsizone.js 의 rszWeek 결과를 그대로 받아 값·구간·몇 주째·일봉과 같은 구간인지를 보임. 주봉 RSI 계산은 이 파일에 따로 만들지 않는다).
 // 2026-12-23: "주봉 밴드" 칸(zncBand — bandzone.js 의 bdzWeek 결과를 그대로 받아 20주 밴드 안 위치·구간·몇 주째·일봉 밴드와 같은 구간인지를 보임. 주봉 밴드 계산은 이 파일에 따로 만들지 않는다)
 // 2026-12-27 19:31: 표 아래 "차트 탭에서 자세히: [종목] RSI 칸 › · 밴드 칸 ›" — 고른 종목 차트의 RSI 칸 · 밴드 칸이 같은 기간(1년 · 전체)으로, 그 종목이 지금 70 이상 · 30 이하(상단 위 · 하단 아래)면 그 쪽 날을 고른 채 열린다(zncPickSym · zncGoSide, rsizone.js rszSetPick · bandzone.js bdzSetPick · quickfind.js qfGo). macdcmp.js #cmpMcxChart 와 같은 방식.
+// 2026-12-27 19:51: 차트 탭 RSI 칸 · 밴드 칸 "비교 탭에서 관심종목 전체와 보기" 단추를 받아 같은 기간 · 그 칸 값 높은 순으로 이 표를 연다(zncFromChart, adxcmp.js #chartAdxGo 와 같은 방식).
 // rsizone.js·bandzone.js·compare.js(cmpScope*·cmpColor·cddGoTo)·fincmp.js 다음에 불러온다. zncTail·zncWeek·zncBand·zncRow·zncSort·zncCount 는 node 로 테스트할 수 있다.
 const ZNC_KEYS = ["order", "rsi", "wk", "pb", "bw", "w"], ZNC_NKEY = "cmp-zon-n", ZNC_SPANS = [["1년", 252], ["전체", 0]];
 // 묶음 목록(runs: [{a, b, n}])의 마지막 묶음이 마지막 날(L)까지 이어져 있으면 {n(이어진 거래일 수), cut(센 기간 첫날 from 부터라 그 앞은 모름)}, 아니면 null
@@ -63,7 +64,10 @@ function zncCount(rows) {
     nw: Wk.length, wkHi: pick(Wk, "wkZone", "hi"), wkLo: pick(Wk, "wkZone", "lo"), wkDiff: Wk.filter(x => x.wkDiff).map(x => x.sym), wkFlip: Wk.filter(x => x.wkFlip).map(x => x.sym), wkFew: rows.filter(x => x.wk == null && x.wkN != null).map(x => x.sym),
     nbw: Bw.length, bwUp: pick(Bw, "bwZone", "up"), bwDn: pick(Bw, "bwZone", "dn"), bwDiff: Bw.filter(x => x.bwDiff).map(x => x.sym), bwFlip: Bw.filter(x => x.bwFlip).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { ZNC_KEYS, ZNC_SPANS, zncPickSym, zncGoSide, zncTail, zncWeek, zncBand, zncRow, zncSort, zncCount };
+// 2026-12-27 19:51: 차트 탭 RSI 칸(#chartRszGo) · 밴드 칸(#chartBdzGo) 단추 → 이 표를 열 때의 기간 · 정렬. n = 단추의 data-n(252 | 0 만, 아니면 null = 지금 기간 그대로),
+// kind "rsi" → 지금 RSI 칸 높은 순, "bdz" → 밴드 안 위치 칸 높은 순(값 순 정렬일 뿐 순위가 아님), 그 밖 → null(정렬 그대로)
+function zncFromChart(n, kind) { const v = n == null || n === "" ? NaN : +n; return { n: ZNC_SPANS.some(x => x[1] === v) ? v : null, key: kind === "rsi" ? "rsi" : kind === "bdz" ? "pb" : null }; }
+if (typeof module !== "undefined") module.exports = { ZNC_KEYS, ZNC_SPANS, zncFromChart, zncPickSym, zncGoSide, zncTail, zncWeek, zncBand, zncRow, zncSort, zncCount };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, n: 252, pick: "", rows: [] };
@@ -207,6 +211,11 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
-  document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
+  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartRszGo,#chartBdzGo");
+    if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
+    else if (go) { const f = zncFromChart(go.dataset.n, go.id === "chartRszGo" ? "rsi" : "bdz");
+      if (f.n != null) { S.n = f.n; try { localStorage.setItem(ZNC_NKEY, String(S.n)); } catch (x) { /* 기억만 못 함 */ } }
+      if (f.key) { S.key = f.key; S.dir = -1; }
+      if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpZonBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다. 차트 탭 RSI · 밴드 칸 단추(rsizone.js #chartRszGo · bandzone.js #chartBdzGo)는 같은 기간 · 그 값 높은 순으로 이 표를 연다(2026-12-27 19:51)
   document.addEventListener("books-ready", () => setTimeout(later, 0));
 })();

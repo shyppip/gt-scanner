@@ -5,6 +5,7 @@
 // "상단을 넘으면 되돌아온다 · 하단을 깨면 반등한다"는 흔한 말이 이 종목의 지난 기록에서는 어땠는지를 그대로 세어 보이는 칸이다.
 // 그날의 밴드는 그날까지의 종가 20개만으로 셈한다(뒤의 날을 쓰지 않음). 20일·2배는 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
 // 지난 기록을 센 것일 뿐 — 신호·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터·db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-27 19:51: 관심종목 표 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartBdzGo, data-n = 고른 기간) — 누르면 zonecmp.js 가 비교 탭 "RSI · 볼린저 밴드" 표를 같은 기간으로 연다.
 // 2026-12-27 19:31: window.bdzSetPick(n, side) — 비교 탭 "RSI · 볼린저 밴드" 표에서 이 칸으로 올 때 기간(252 | 0)과 쪽을 맞춘다(zonecmp.js #cmpZonBdz).
 // 2026-12-23: 주봉 볼린저 밴드 한 줄(bdzWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 20·2배 밴드를 주 단위로 센 값. 주 종가가 20주 밴드의 어디쯤인지·그 구간 몇 주째인지·밴드 폭).
 // rsizone.js 다음에 불러온다. bdzRows·bdzBands·bdzDays·bdzRuns·bdzFwd·bdzApart·bdzWilson·bdzSum·bdzTable·bdzWkSnap·bdzWeek 은 node 로 테스트할 수 있다.
@@ -86,7 +87,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const where = (zone, pb) => (zone === "up" ? "상단 위" : zone === "dn" ? "하단 아래" : pb == null ? "밴드 폭 0" : "밴드 안 " + Math.round(pb * 100) + "%");
   function make() {
     const st = document.createElement("style"), B = "#chartBdz";
-    st.textContent = B + "{align-items:stretch}" + B + " .bdzbig{font-size:15px;color:var(--ink);font-weight:500}" + B + " .bdzsegs{display:flex;flex-wrap:wrap;gap:8px}" + B + " .seg{align-self:flex-start;background:var(--bg);flex-wrap:wrap}" + B + " .seg button{min-height:40px;padding:6px 12px}"
+    st.textContent = B + "{align-items:stretch}" + B + " .wbtn{align-self:flex-start}" + B + " .bdzbig{font-size:15px;color:var(--ink);font-weight:500}" + B + " .bdzsegs{display:flex;flex-wrap:wrap;gap:8px}" + B + " .seg{align-self:flex-start;background:var(--bg);flex-wrap:wrap}" + B + " .seg button{min-height:40px;padding:6px 12px}"
       + B + " .bdzbar{position:relative;height:14px;border-radius:7px;margin:14px 0 32px;background:linear-gradient(to right,rgba(127,178,255,.32) 0 15%,var(--bg) 15% 85%,rgba(127,178,255,.32) 85% 100%);border:1px solid var(--line)}"
       + B + " .bdzbar i{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--ink)}" + B + " .bdzbar span{position:absolute;top:17px;font-size:10.5px;line-height:1.3;color:var(--muted);transform:translateX(-50%);text-align:center;white-space:nowrap}"
       + B + " .bdzh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere}"
@@ -165,6 +166,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
         if (Q.total !== T.total) diff = true; add(th, "small", Q.total + "일"); const p = add(tr, "td", where(Q.zone, Q.now.pb).replace("밴드 안 ", ""), Q.zone === "in" ? "num" : ""); add(p, "small", "폭 " + Q.now.w.toFixed(1) + "%");
         ["up", "dn"].forEach(k => add(tr, "td", Q[k].idx.length + " · " + Q[k].runs.length, "num")); });
       add(box, "p", "지금 위치의 % = 하단(0%)에서 상단(100%)까지 가운데 종가가 있는 곳. 관심종목 목록 순서 그대로이며 순위가 아닙니다." + (diff ? " 거래일 수가 다른 종목은 기록이 짧아 지나온 시기가 다릅니다." : ""));
+      if (typeof zncFromChart === "function") { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartBdzGo"; go.dataset.n = String(span); }   // 누르면 zonecmp.js 가 비교 탭 "RSI · 볼린저 밴드" 표를 같은 기간(1년 · 전체) · 밴드 안 위치 높은 순으로 연다(2026-12-27 19:51)
     }
     add(box, "small", "볼린저 밴드 = 최근 " + BDZ_N + "거래일 종가의 평균(가운데 선)에서 위아래로 표준편차의 " + BDZ_K + "배만큼 떨어진 두 선(차트의 \"볼린저 밴드\"와 같은 셈). 그날의 밴드는 그날까지의 종가만으로 셈합니다. " + BDZ_N + "일·" + BDZ_K + "배는 널리 쓰는 관습값으로 고정했으며 이 종목에 맞춰 고른 값이 아닙니다. "
       + "밴드 폭 = (상단 − 하단) ÷ 20일 평균 — 최근 20일 종가가 출렁일수록 넓어집니다. N거래일 뒤 = 그날 종가에서 N거래일 뒤 종가까지의 등락, 모든 날 = 센 기간의 모든 날에서 같은 N거래일 뒤 등락(견줄 기준). "
