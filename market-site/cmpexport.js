@@ -606,6 +606,10 @@ function cxpAdxLines(rows, o) {
 // 2026-12-28 03:31 회차: 줄마다 r.wk = cmpcdl.js cdcWkGive(candle.js cdlWeek 그대로) {ok, partial, d0, d, days, pats[], on} | {ok:false, why, n} | null 를 글 · CSV 에 옮김(새 기준 없음). o.cdl.wkNow = 주봉이 고른 모양인 종목.
 // 새 계산 없음 — cmpcdl.js cdcRow · cdcCount(= candle.js cdlTable 셈)가 낸 값을 옮겨 적고 반올림만 한다(글: 화면과 같은 소수 첫째 · 비율은 정수 %, CSV: 소수 둘째 자리).
 // o.cdl = {kind, kindName, span 252 | 0, spanName, h, nmin, last, tot, hi, lo, same, cn, enough, now}. rows[{sym, date, have, ok, n, wait, med, mean, upR, spN, allMed, allUp, allN, gap, apN, apUp, ci[2] | null, lastN[], lastDay, ago}]
+// 2026-12-28 04:50 회차: o.cdl.tf === "w"(비교 탭 캔들 표 "주봉(끝난 주)" 고르기)이면 글은 cxpCdlWkTxt 로 "일 · 거래일 · 날"을 "주"로 바꿔 적고 머리 · 정의에 주봉 설명 한 줄, CSV 는 맨 끝(weekly_patterns 뒤)에 bar_unit(daily · weekly_finished) 칸.
+//   값은 cmpcdl.js cdcWkTable(끝난 주만, candle.js cdlWkFwd 와 같은 셈) 그대로 — 새 계산 없음.
+const cxpCdlWkTxt = t => String(t).replace(/(\d+)거래일 뒤/g, "$1주 뒤").replace(/(\d+)거래일 전/g, "$1주 전").replace(/(\d+)거래일 안 지남/g, "$1주 안 지남").replace(/(\d+)일 뒤/g, "$1주 뒤").replace(/\((\d+)거래일\)/g, "($1주)")
+  .replace(/거래일 이상 떨어진 날/g, "주 이상 떨어진 주").replace(/모든 날/g, "모든 끝난 주").replace(/겹치지 않는 날이/g, "겹치지 않는 주가").replace(/겹치지 않는 날/g, "겹치지 않는 주").replace(/겹침 없는 날/g, "겹침 없는 주").replace(/마지막 봉이/g, "마지막 끝난 주가").replace(/마지막 봉/g, "마지막 끝난 주").replace(/\(마지막 끝난 주\)/g, "(마지막 끝난 주)");
 const cxpCdlPer = v => (cxpNum(v) ? Math.round(v * 100) + "%" : "–");
 const cxpCdlP100 = v => (cxpNum(v) ? cxpR2(v * 100) : null);
 const cxpCdlWk = w => (!w ? "" : !w.ok ? (w.why === "nofn" ? "주봉 계산을 불러오지 못함" : "저장된 주가 " + w.n + "주뿐이라 주봉 모양을 셀 수 없음")
@@ -614,15 +618,24 @@ const cxpCdlNote = (r, f) => (!r.ok ? "시가 · 고가 · 저가 · 종가가 �
 function cxpCdlCsv(rows, o) {
   const f = o.cdl, out = [["ticker", "name", "type", "price_date", "pattern", "span", "days_after", "saved_bars", "times", "waiting", "after_median_pct", "after_mean_pct", "after_up_ratio_pct", "after_count",
     "all_days_median_pct", "all_days_up_ratio_pct", "all_days_count", "gap_pct_p", "apart_count", "apart_up_ratio_pct", "wilson95_low_pct", "wilson95_high_pct", "last_bar_patterns", "pattern_last_date", "pattern_trading_days_ago", "note",
-    "weekly_last_week_start", "weekly_last_week_end", "weekly_trading_days", "weekly_unfinished", "weekly_patterns"]];
+    "weekly_last_week_start", "weekly_last_week_end", "weekly_trading_days", "weekly_unfinished", "weekly_patterns", "bar_unit"]];
   rows.forEach(r => out.push([r.sym, r.name || null, r.etf ? "ETF" : "주식", r.date || null, f.kindName, f.spanName, f.h, r.have, r.ok ? r.n : null, r.ok ? r.wait : null,
     cxpR2(r.med), cxpR2(r.mean), cxpCdlP100(r.upR), r.ok ? r.spN : null, cxpR2(r.allMed), cxpCdlP100(r.allUp), r.ok ? r.allN : null, cxpR2(r.gap),
     r.ok ? r.apN : null, cxpCdlP100(r.apUp), r.ci ? cxpCdlP100(r.ci[0]) : null, r.ci ? cxpCdlP100(r.ci[1]) : null,
     r.ok ? (r.lastN.length ? r.lastN.join(" · ") : "없음") : null, r.ok && r.lastDay ? r.lastDay : null, r.ok && r.lastDay ? r.ago : null, cxpCdlNote(r, f) || null,
-    ...(r.wk && r.wk.ok ? [r.wk.d0, r.wk.d, r.wk.days, r.wk.partial ? "yes" : "no", r.wk.pats.length ? r.wk.pats.join(" · ") : "없음"] : [null, null, null, null, null])]));
+    ...(r.wk && r.wk.ok ? [r.wk.d0, r.wk.d, r.wk.days, r.wk.partial ? "yes" : "no", r.wk.pats.length ? r.wk.pats.join(" · ") : "없음"] : [null, null, null, null, null]), f.tf === "w" ? "weekly_finished" : "daily"]));
   return out;
 }
 function cxpCdlLines(rows, o) {
+  if (o && o.cdl && o.cdl.tf === "w") {   // 주봉(끝난 주) 기준 — 같은 글을 만든 뒤 낱말만 바꾸고(주봉: 줄 · 정의 앞부분은 그대로) 설명 한 줄을 붙인다
+    const D = cxpCdlLines(rows, Object.assign({}, o, { cdl: Object.assign({}, o.cdl, { tf: "d" }) })), last = D.length - 1, h = o.cdl.h;
+    const out = D.map((t, i) => (i === last || /^ {3}주봉:/.test(t) ? t : cxpCdlWkTxt(t)));
+    out[0] = out[0].replace(" 캔들 모양 견주기 — ", " 캔들 모양 견주기(주봉 · 끝난 주) — ");
+    out[0] = out[0].replace("최근 52주(52주)", "최근 52주"); if (out[1]) out[1] = out[1].replace("저장된 확정 일봉 ", "저장된 확정 일봉을 묶은 끝난 주 · 마지막 끝난 주 ");
+    out[last] = "주봉(끝난 주) 기준: 저장된 일봉을 월~금 한 주로 묶어 끝난 주만 셈 — 모양도, 뒤 등락의 끝 주도 다 끝난 주이고 덜 끝난 이번 주는 넣지 않음(차트 탭 캔들 칸 \"주봉 모양이 나온 주 뒤 1 · 4주\" 표와 같은 셈). 아래 정의의 \"그날 · 전날 · 하루 폭\"은 \"그 주 · 전 주 · 한 주 폭\"으로, \""
+      + h + "일 · 거래일\"은 \"" + h + "주\"로 읽음. " + h + "주 뒤 = 그 주 마지막 종가에서 " + h + "주 뒤 주의 마지막 종가까지. 날짜 = 그 주의 마지막 거래일.\n" + out[last];
+    return out;
+  }
   const f = o.cdl, L = [], nm = a => (a.length ? "(" + a.join("·") + ")" : ""), kn = f.kindName, h = f.h;
   const ds = [...new Set(rows.map(r => r.date).filter(Boolean))].sort(), one = ds.length <= 1;
   L.push(o.scope + " 캔들 모양 견주기 — " + kn + " · " + f.spanName + (f.span ? "(" + f.span + "거래일)" : "") + " · " + h + "거래일 뒤",
