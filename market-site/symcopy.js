@@ -121,7 +121,7 @@ function sycText(o) {
     if (N.fed) L.push("FOMC 금리 결정 " + D(N.fed.date));
   }
   head("옵션 시장"); L.push(...sycOpt(o.odds && o.odds.op)); head("뉴스 분위기"); L.push(...sycMood(o.odds && o.odds.mood, o.etf));
-  const b = o.brief; if (b) { head("내 브리핑(" + (o.briefDay || "날짜 없음") + ")"); [[null, [b.role, b.theme].filter(Boolean).join(" · ")], ["촉매", b.catalyst], ["다음 일정", b.next_event]].forEach(([k, t]) => { if (t) L.push((k ? k + ": " : "") + t); }); }
+  const b = o.brief; if (b) { head("내 브리핑(" + (o.briefDay || "날짜 없음") + ")"); [[null, [b.role, b.theme].filter(Boolean).join(" · ")], ["촉매", b.catalyst], ["다음 일정", typeof glBriefDue === "function" && typeof window !== "undefined" ? glBriefDue(b.next_event, o.briefDay, o.today, window.RPD) : b.next_event]].forEach(([k, t]) => { if (t) L.push((k ? k + ": " : "") + t); }); }
 
   L.push("", "일봉 " + n + "개 · 분할 조정, 배당 미반영 · 지표는 정규장 종가로 셈" + (qn ? " · QQQ 차이는 두 등락률을 뺀 값" : ""));
   const w = cxpFill([{ sym: o.sym, base: o.base || null }]); if (w) L.push(w);

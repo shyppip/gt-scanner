@@ -3,7 +3,7 @@
 // ③ 다음 일정(그 종목 실적 발표·배당락, 다음 FOMC — D-며칠) ④ 내 브리핑에 그 종목이 있으면 역할·촉매·다음 일정을 한 카드에 모은다.
 // 이미 있는 파일(저장 일봉, data/company/<티커>_fin.json, data/events.json, data/dividends.json, report.js 의 R)만 읽는다 — 커넥터 호출 없음.
 // 숫자는 저장된 값을 옮기거나 나눗셈만 한다. 점수·예측·매수·매도 판단은 넣지 않는다(고정 규칙 1-6, 8절). 글자는 모두 textContent 로 넣는다.
-// 계산만 하는 glPeriods·glTtmYoy·glFinFacts·glDays·glNext·glWeekday 는 node 로 require 해서 테스트할 수 있다(finTtm 은 company.js 의 것).
+// 계산만 하는 glPeriods·glTtmYoy·glFinFacts·glDays·glNext·glWeekday·glBriefDue 는 node 로 require 해서 테스트할 수 있다(finTtm 은 company.js 의 것).
 // 카드 맨 아래 "이 종목 요약 복사"는 symcopy.js 가 끼운다(paint 가 window.sycGive 를 부름, 2026-12-25).
 // 폭 820px 미만에서는 처음에 핵심 네 줄(glShort)만 보이고 "펼치기"를 누르면 전부 보인다. 고른 것은 "glance-shut"("1" 접힘 | "0" 펼침)에 기억(2026-12-26).
 // app.js·company.js·report.js 다음, status.js·ui.js 앞에서 불러온다. "1년 범위" 줄은 뒤에 불러오는 wrange.js 의 wrRange·wrPos 를 그릴 때 찾아 쓴다(없으면 그 줄만 빠짐). render(app.js)를 감싸 종목이 바뀔 때마다 다시 그린다.
@@ -38,6 +38,16 @@ function glFinFacts(f, ttm) {
 // 두 날짜(YYYY-MM-DD) 사이 날 수(b − a)
 function glDays(a, b) { return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000); }
 const glWeekday = d => "일월화수목금토"[new Date(d + "T00:00:00Z").getUTCDay()];
+// 내 브리핑의 "다음 일정" 글에 날짜가 지났는지 · 며칠 남았는지 붙이기(2026-12-27 15:50 개발 작업). 셈은 rptdue.js 의 RPD(rpdParts · rpdSay)를 그대로 쓴다.
+// "12/23 PCE · 1/5 고용 · 수출 정책 후속" → "12/23 PCE [지남 · 4일 전] · 1/5 고용 [9일 뒤] · 수출 정책 후속"(날짜 없는 조각은 그대로). baseDay = 브리핑 날짜(date_kst), today = 미국 동부 날짜.
+// RPD 가 없거나 날짜 있는 조각이 하나도 없으면 원래 글 그대로. 브리핑 글을 옮길 뿐 새 일정 · 해석을 만들지 않는다.
+function glBriefDue(text, baseDay, today, rpd) {
+  const t = String(text || "");
+  if (!rpd || typeof rpd.rpdParts !== "function" || typeof rpd.rpdSay !== "function" || !today) return t;
+  const ps = rpd.rpdParts(t, baseDay, today);
+  if (!ps.some(p => p.day && p.diff != null)) return t;
+  return ps.map(p => p.day && p.diff != null ? p.text + " [" + rpd.rpdSay(p).say + "]" : p.text).join(" · ");
+}
 // 다음 일정: 이 종목의 실적 발표(events.json kind earn), 다음 배당락(dividends.json, 회사가 발표한 것만), 다음 FOMC(kind fed). today = 미국 동부 날짜
 function glNext(events, div, sym, today) {
   const items = events && Array.isArray(events.items) ? events.items : [];
@@ -127,7 +137,7 @@ function glFee(f, state) {
   const cost = typeof f.cost === "number" && isFinite(f.cost) ? f.cost : Math.round(f.er * 10000) / 100, p = glFeePct(f.er);
   return { main: "총보수(1년) " + p + "% · 1만 달러당 1년 약 " + (cost >= 10 || Number.isInteger(cost) ? String(Math.round(cost)) : cost.toFixed(1)) + "달러", note: GL_FEE_SRC, short: " · 보수 " + p + "%" };
 }
-if (typeof module !== "undefined") module.exports = { glEtfKind, glFee, glFeePct, GL_FEE_SRC, glShort, glShutOf, glSegs, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow };
+if (typeof module !== "undefined") module.exports = { glBriefDue, glEtfKind, glFee, glFeePct, GL_FEE_SRC, glShort, glShutOf, glSegs, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow };
 
 if (typeof document !== "undefined") (function () {
   const hero = document.querySelector("#view-chart .hero"); if (!hero || typeof books === "undefined") return;
@@ -297,7 +307,7 @@ if (typeof document !== "undefined") (function () {
       if (s) row(dl, "내 브리핑", [
         { parts: [[String(s.role || "–"), ""], [s.theme ? " · " + s.theme : "", ""]] },
         s.catalyst ? { cls: "gls", text: "촉매: " + s.catalyst } : null,
-        s.next_event ? { cls: "gls", text: "다음 일정: " + s.next_event } : null,
+        s.next_event ? { cls: "gls", text: "다음 일정: " + glBriefDue(s.next_event, R.data.date_kst, today, window.RPD) } : null,
         { cls: "gls", text: "내 브리핑(" + R.data.date_kst + ") 내용을 옮김 · 전체는 보고서 탭" }]); } catch (e) {}
 
     const go = el("button", "wbtn glgo", "기업 정보에서 재무·회사 소개 더 보기"); go.type = "button"; go.dataset.glgo = "1"; body.appendChild(go);
