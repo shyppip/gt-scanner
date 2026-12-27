@@ -2,6 +2,7 @@
 // 어느 칸에 어떤 말이 나오는지는 따로 적지 않고 glossary.js 의 "쓰이는 곳"(GLS_TERMS 의 gos)을 거꾸로 읽어 만든다.
 // "쓰이는 곳"은 말마다 3곳까지라 빠지는 칸이 있어, 그런 칸만 GH_MORE 에 보탠다(말 이름은 GLS_TERMS 의 것과 글자까지 같아야 한다 — ghCheck 가 본다).
 // 버튼에는 글자를 넣지 않는다("?" 는 CSS 로 그린다) → 제목의 textContent 가 그대로라 제목 글을 읽는 다른 파일(quickfind.js byTitle 등)에 영향이 없다.
+// 2026-12-27 22:10: 시장 탐색 "섹터 비교" 보기의 칸 4개(시장 폭 · 섹터 · 테마별 폭 · 섹터 흐름 · 시장 지도 — QF_LIST 의 "x:" 칸)에도 "?" 를 단다. 찾는 법은 GH_X(칸 → 제목 선택자).
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
   "chart:거래량은 어느 쪽에 실렸나": ["거래량 · 거래대금", "종가", "등락률"],
@@ -32,14 +33,22 @@ const GH_MORE = {
   "compare:ADX 추세 세기 견주기": ["ADX · DMI", "주봉 지표", "시가 · 고가 · 저가", "종가"],
   "compare:섞어 담았다면": ["매수 후 보유 (들고 있었다면)", "낙폭 · 최대 낙폭 (MDD)", "변동성"],
   "compare:등락률 그래프": ["등락률"],
-  "compare:24시간 등락": ["정규장 · 프리장 · 애프터장", "실시간 · 15분 지연"]
+  "compare:24시간 등락": ["정규장 · 프리장 · 애프터장", "실시간 · 15분 지연"],
+  // 2026-12-27 22:10: 시장 탐색 칸 4개 — 칸 파일의 화면 글(주석 아닌 줄)에 그 말이 있는 것만(breadth.js "50일 평균선" · "종가 기준", secturn.js "시총 가중" · "가운데 값" · "등락률" · "%p" 등)
+  "explore:시장 폭": ["이동평균선", "종가"],
+  "explore:섹터 · 테마별 폭": ["시장 폭", "섹터 · 산업 · 테마", "이동평균선", "%p (퍼센트포인트)", "종가"],
+  "explore:섹터 흐름": ["섹터 · 산업 · 테마", "등락률", "시가총액", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "종가"],
+  "explore:시장 지도": ["가운데 값 (중앙값)", "종가"]
 };
-// 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드). 다른 종류는 제목 모양이 달라 달지 않는다
+// "x:" 칸 중 제목 줄이 늘 같은 모양인 것만 — 칸 이름(QF_LIST 의 x: 뒤) → 제목 줄 선택자. 테마별 · ETF 종류별 · 섹터별 목록은 제목 줄이 없어 달지 않는다
+const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", secturn: "#sctBox > .sctt", mktmap: "#mktMap > .mkmtop" };
+// 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드) · "x:이름"(GH_X 에 있는 시장 탐색 칸만). 다른 종류는 제목 모양이 달라 달지 않는다
 function ghWhere(go) {
   const kind = String(go || "").slice(0, 2), parts = String(go || "").slice(2).split("|"), arg = parts[0] || "", sel = parts[1] || "";
   if (kind === "j:" && /^#[A-Za-z][\w-]*$/.test(sel)) return { kind: "id", key: sel.slice(1) };
   if (kind === "c:" && /^[A-Za-z][\w-]*$/.test(sel)) return { kind: "id", key: sel };
   if (kind === "o:" && arg) return { kind: "odds", key: arg };
+  if (kind === "x:" && Object.prototype.hasOwnProperty.call(GH_X, arg)) return { kind: "sel", key: GH_X[arg] };
   return null;
 }
 // 말 목록(terms: {t, gos}) × 칸 목록(feats: {id, name, go}) → [{id, name, kind, key, terms: [말 이름…]}] — 말이 하나도 없는 칸·찾는 법을 모르는 칸은 뺀다
@@ -61,7 +70,7 @@ function ghCheck(terms, feats, more) {
   return bad;
 }
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_MORE, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -72,20 +81,26 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   st.textContent = ".ghq{flex:0 0 auto;width:40px;height:40px;padding:0;margin:0;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent;vertical-align:middle}"
     + ".ghq::before{content:\"?\";width:24px;height:24px;border-radius:50%;border:1px solid var(--line);color:var(--soft);font-size:13px;font-weight:600;line-height:22px;text-align:center;box-sizing:border-box}"
     + ".ghq:focus-visible{outline:none}.ghq:focus-visible::before{outline:2px solid var(--ma20);outline-offset:2px}"
-    + ".cfhead>.ghq{margin:-4px -4px -4px auto}.odds h3>.ghq{margin:-10px 0 -8px 2px}";
+    + ".cfhead>.ghq{margin:-4px -4px -4px auto}.odds h3>.ghq{margin:-10px 0 -8px 2px}"
+    // 시장 탐색 칸: 제목(p, 아래 small 은 줄 바꿈)에는 맨 앞에 넣어 오른쪽 위로 띄우고, 시장 지도 제목 줄(flex)에는 "접기" 단추 바로 왼쪽에
+    + ".ghq.ghr{float:right;margin:-8px -8px 0 4px}.mkmtop>.ghq{margin:-4px -6px -4px auto}";
   document.head.appendChild(st);
 
   function headOf(m) {
+    if (m.kind === "sel") return document.querySelector(m.key);
     if (m.kind === "id") { const box = document.getElementById(m.key); return box ? [...box.children].find(x => x.classList.contains("cfhead")) || null : null; }   // cardfold.js 가 입힌 제목 줄만(제목 모양이 다른 칸은 달지 않는다)
     const card = [...document.querySelectorAll("#odds > .odds")].find(x => x.getAttribute("aria-label") === m.key || (!x.getAttribute("aria-label") && x.textContent.trim().startsWith(m.key)));
     return card ? card.querySelector("h3") : null;
   }
   function dress(m) {
     const h = headOf(m); if (!h) return;
-    const old = [...h.children].filter(x => x.classList.contains("ghq")); if (old.length === 1 && old[0] === h.lastElementChild && old[0].dataset.gh === m.id) return;
+    // 자리: 보통은 맨 끝. 시장 탐색 p 제목은 맨 앞(오른쪽으로 띄움), 시장 지도 제목 줄은 "접기" 단추(.wbtn) 바로 앞
+    const fl = m.kind === "sel" && h.tagName === "P", wb = m.kind === "sel" && !fl ? [...h.children].find(x => x.classList.contains("wbtn")) || null : null;
+    const old = [...h.children].filter(x => x.classList.contains("ghq")), spot = fl ? h.firstElementChild : wb ? (wb.previousElementSibling) : h.lastElementChild;
+    if (old.length === 1 && old[0] === spot && old[0].dataset.gh === m.id) return;
     old.forEach(x => x.remove());
-    const b = document.createElement("button"); b.type = "button"; b.className = "ghq"; b.dataset.gh = m.id; b.setAttribute("aria-label", ghLabel(m.name, m.terms.length)); b.title = "이 칸의 용어 풀이";
-    h.appendChild(b);
+    const b = document.createElement("button"); b.type = "button"; b.className = "ghq" + (fl ? " ghr" : ""); b.dataset.gh = m.id; b.setAttribute("aria-label", ghLabel(m.name, m.terms.length)); b.title = "이 칸의 용어 풀이";
+    if (fl) h.insertBefore(b, h.firstChild); else if (wb) h.insertBefore(b, wb); else h.appendChild(b);
   }
   function paint() { MAP.forEach(m => { try { dress(m); } catch (e) { /* 이 칸은 버튼 없이 */ } }); }
   // 제목 줄을 누르면 칸이 접히고 펴지므로(cardfold.js 가 document 에서 듣는다) "?" 를 누른 것은 위로 올려 보내지 않는다
