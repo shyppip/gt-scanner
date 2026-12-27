@@ -4,6 +4,7 @@
 // 버튼에는 글자를 넣지 않는다("?" 는 CSS 로 그린다) → 제목의 textContent 가 그대로라 제목 글을 읽는 다른 파일(quickfind.js byTitle 등)에 영향이 없다.
 // 2026-12-27 22:10: 시장 탐색 "섹터 비교" 보기의 칸 4개(시장 폭 · 섹터 · 테마별 폭 · 섹터 흐름 · 시장 지도 — QF_LIST 의 "x:" 칸)에도 "?" 를 단다. 찾는 법은 GH_X(칸 → 제목 선택자).
 // 2026-12-27 22:31: 섹터별 · 테마별 · ETF 종류별 보기(x:sector · x:theme · x:etfkind)에도 단다 — 제목 줄이 없어 보기 맨 위 안내 줄(.xsort)의 첫 글(span) 끝에 붙인다.
+// 2026-12-27 22:50: "종목 목록" 보기(x:list)에도 단다 — 목록 위 안내 줄(#xListView > .xsort)의 "찾은 종목 N개" 글(span#xCount) 끝에 붙인다.
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
   "chart:거래량은 어느 쪽에 실렸나": ["거래량 · 거래대금", "종가", "등락률"],
@@ -43,12 +44,16 @@ const GH_MORE = {
   // 2026-12-27 22:31: 섹터별 · 테마별 · ETF 종류별 보기 — sectors.js · etfkind.js 화면 글에 있는 말만("'가운데'는 … 가운데 값", "분할 조정, 배당(분배금) 미반영", "%p", "종가 기준")
   "explore:섹터 비교": ["가운데 값 (중앙값)", "등락률", "종가", "분할 조정", "배당 미반영"],
   "explore:테마별 비교": ["시가총액", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "등락률", "종가", "분할 조정", "배당 미반영"],
-  "explore:ETF 종류별 비교": ["가운데 값 (중앙값)", "%p (퍼센트포인트)", "등락률", "종가", "분할 조정", "배당수익률 · 분배금"]
+  "explore:ETF 종류별 비교": ["가운데 값 (중앙값)", "%p (퍼센트포인트)", "등락률", "종가", "분할 조정", "배당수익률 · 분배금"],
+  // 2026-12-27 22:50: 종목 목록 보기 — explore.js · xstat.js · xfresh.js 화면 글에 있는 말만("5거래일 등락률", "거래대금", "섹터 · 산업", "가운데 값", "%p", "분할 조정 · 배당 미반영", ETF 줄). 시가총액 · 총보수는 "쓰이는 곳"으로 이미 잡힘
+  "explore:종목 찾기": ["섹터 · 산업 · 테마", "ETF", "종가", "등락률", "거래량 · 거래대금", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "분할 조정", "배당 미반영"]
 };
 // "x:" 칸 중 제목 줄이 늘 같은 모양인 것만 — 칸 이름(QF_LIST 의 x: 뒤) → 제목 줄 선택자
 const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", secturn: "#sctBox > .sctt", mktmap: "#mktMap > .mkmtop",
   // 제목 줄이 없는 세 보기는 맨 위 안내 줄(.xsort) — dress 가 그 안 첫 span 끝에 붙인다
-  sector: "#xSecView > .xsort", theme: "#tSortRow", etfkind: "#ekSortRow" };
+  sector: "#xSecView > .xsort", theme: "#tSortRow", etfkind: "#ekSortRow",
+  // 종목 목록 보기: 목록 위 안내 줄(첫 span = #xCount "찾은 종목 N개"). 정렬 칸은 xfold.js 가 휴대폰에서 옮기지만 #xCount 는 제자리
+  list: "#xListView > .xsort" };
 // 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드) · "x:이름"(GH_X 에 있는 시장 탐색 칸만). 다른 종류는 제목 모양이 달라 달지 않는다
 function ghWhere(go) {
   const kind = String(go || "").slice(0, 2), parts = String(go || "").slice(2).split("|"), arg = parts[0] || "", sel = parts[1] || "";
