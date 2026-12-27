@@ -6,6 +6,7 @@
    다른 파일의 함수·id 를 바꾸지 않는다. 이 파일을 빼면 예전 화면으로 돌아간다. */
 /* ⑦ 커넥터 실패 안내를 한 형식으로(2026-12-19 07:31 개발 작업, 후보 12).
    모든 카드가 "〈커넥터 이름〉 커넥터 · 〈상태〉 — 〈할 일〉" 한 줄로 알린다. 다른 js 는 typeof connWhy === "function" 일 때만 이 함수를 쓰고, 없으면 각자 예전 문구로 돌아간다.
+   (2026-12-27 13:10) "net"(웹사이트판 인터넷 끊김 · 중계 서버에 닿지 못함 — netcode.js 가 붙인 offline · network 코드)도 있다.
    connKind(code)  → "off"(연결 안 됨) | "pick"(같은 이름 여럿) | "expired"(연결 만료) | "denied"(허용 안 함) | "blocked"(이 화면에서 쓸 수 없음) | "busy"(잠시 응답 없음·한도) | "tool"(커넥터가 오류를 돌려줌) | "big"(응답이 너무 큼) | "other"
    connStop(code)  → 사용자가 무언가 하기 전에는 다시 불러도 소용없는 상태면 true(자동 갱신을 멈출 때 쓴다)
    connWhy(server, e, opt) → 안내 한 줄. e 는 커넥터가 던진 오류({code, message}) 또는 코드 글자. opt.again = "새로 고침을 누르면"처럼 다시 묻게 하는 방법, opt.tail = 뒤에 붙일 말.
@@ -21,7 +22,10 @@ const CONN_KIND = {
   /* ⑦-4 웹사이트판(standalone.js)이 던지는 코드(2026-12-27 11:10 개발 작업, 후보 12). Claude 앱 안에서는 나오지 않는 코드라 앱 화면은 그대로다.
      not_on_site = 그 커넥터 자료는 웹사이트판에서 받지 않음, unsupported_symbol = 웹사이트판이 받지 않는 종류(환율 봉 등) → "site"(다시 눌러도 같음 · 자동 다시 받기 멈춤).
      timeout = 시세 중계 서버가 20초 안에 답하지 않음 → "busy". relay_http_5xx · relay_http_429 · alpaca_429 · alpaca_5xx 는 connKind 가 따로 "busy" 로 본다. */
-  not_on_site: "site", unsupported_symbol: "site", timeout: "busy"
+  not_on_site: "site", unsupported_symbol: "site", timeout: "busy",
+  /* ⑦-5 웹사이트판의 연결 실패(2026-12-27 13:10 개발 작업, 후보 12). netcode.js 가 코드 없는 브라우저 연결 오류("Failed to fetch" 등)에 붙이는 이름표.
+     offline = 인터넷 끊김(navigator.onLine false), network = 시세 중계 서버에 닿지 못함 → "net"(자동 다시 받기는 멈추지 않음 — 연결이 돌아오면 다음 차례에 받음). */
+  network: "net", offline: "net"
 };
 function connCode(e) { return e == null ? "" : typeof e === "string" ? e : e.code ? String(e.code) : ""; }
 function connKind(code) { const c = connCode(code), k = Object.prototype.hasOwnProperty.call(CONN_KIND, c) ? CONN_KIND[c] : null; return typeof k === "string" ? k : /^(?:relay_http|alpaca)_(?:429|5\d\d)$/.test(c) ? "busy" : "other"; }
@@ -39,6 +43,7 @@ function connWhy(server, e, opt) {
   else if (k === "busy") { state = c === "rate_limited" || /_429$/.test(c) ? "너무 자주 불러 잠시 쉼" : "잠시 응답 없음"; fix = "1분쯤 뒤 다시 받습니다."; }
   else if (k === "tool") { state = "커넥터가 오류를 돌려줌" + (msg ? "(" + msg + ")" : ""); fix = "잠시 뒤 다시 받습니다."; }
   else if (k === "site") { state = "웹사이트판에서는 받지 않음"; fix = "Claude 앱(claude.ai 웹·휴대폰 앱)에서 이 화면을 열면 받습니다. 여기서는 다시 눌러도 같습니다" + (msg ? "(" + msg + ")" : "") + "."; }
+  else if (k === "net") { state = c === "offline" ? "인터넷 연결 끊김" : "시세 중계 서버에 닿지 못함"; fix = (c === "offline" ? "휴대폰의 와이파이·데이터 연결을 확인해 주세요. " : "인터넷 연결을 확인해 주세요. ") + (o.again ? String(o.again) + " 다시 받습니다." : "잠시 뒤 다시 받습니다."); }
   else if (k === "big") { state = "응답이 너무 커서 못 받음"; fix = "다시 불러도 같으니 이 칸은 지금 볼 수 없습니다."; }
   else { state = "받지 못함(" + (c || "코드 없음") + (msg ? ": " + msg : "") + ")"; fix = "잠시 뒤 다시 받습니다."; }
   return name + " 커넥터 · " + state + " — " + fix + (o.tail ? " " + String(o.tail) : "");
