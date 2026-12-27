@@ -11,6 +11,8 @@
 // 내 가격은 선이 스스로 움직이지 않아 경계 = 그 값이다. flpEdges 에는 넣지 않는다(비교 탭 flipcmp.js 가 같은 함수를 써서 지표만 견주기 때문). 분할 앞 값일 수 있으면 넣지 않고 이유를 적는다.
 // 2026-12-25 11시 30분: "일봉 · 주봉" 고르기(flpWeek). 주봉은 한 주의 마지막 종가로 같은 셈을 한다(timeframe.js weeklyOf). 저장된 마지막 주가 안 끝났으면 그 앞 주까지의 주 종가 뒤에 x 를 붙인다 — 이번 주 값은 x 로 바뀔 자리라서다.
 // 주가 끝났는지는 휴장일 목록(status.js isTradingDay)으로 안다. 그래서 금요일이 휴장이면 목요일에 끝난 주다.
+// 2026-12-28 07:52: 목록 줄마다 지표 이름표 data-flk(flpEdges 의 k — ma20 · rsi70 · mcs · bup · yhi 등, 내 가격은 myl · mya · mye · mp0…)를 붙이고, flpMarkRow 로 그 줄을 찾는다.
+//   비교 탭 "바뀔 값" 표에서 볼 경계를 고르고 종목을 누르면(flipcmp.js) 이 칸의 그 지표 줄에 2초 테두리(.flkhit)가 붙는다. 셈은 바뀌지 않음.
 // tradecost.js 다음에 불러온다(chartFee 아래에 놓임). flpState·flpNext·flpEdges·flpOften·flpKind·flpMine·flpGain·flpWeek 은 node 로 테스트할 수 있다.
 const FLP_YEAR = 252, FLP_MAS = [20, 50, 200], FLP_MIN = 60;   // FLP_MIN: 이보다 등락 기록이 적으면 날 수를 세지 않는다
 const flpRows = rows => (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0);
@@ -60,6 +62,12 @@ function flpMine(o, last) {
   return L;
 }
 // 평균 단가 avg 에 qty 주를 들고 있을 때 가격 x 의 평가 손익 {usd, pct}
+// 차트 탭 칸(box)에서 지표 key 의 목록 줄을 찾는다. 칸 제목이 " · sym" 으로 끝날 때만(다른 종목이 그려져 있으면 null). key 는 영문 소문자 · 숫자 2~6자만
+function flpMarkRow(box, key, sym) {
+  if (!box || !sym || !/^[a-z0-9]{2,6}$/.test(String(key == null ? "" : key))) return null;
+  const h = box.firstElementChild, L = h && String(h.textContent || "").endsWith(" · " + sym) ? box.querySelector("#flpList") : null;
+  return L ? L.querySelector('[data-flk="' + key + '"]') : null;
+}
 const flpGain = (avg, qty, x) => ({ usd: (x - avg) * qty, pct: (x / avg - 1) * 100 });
 // 주봉으로 본 경계. rows = 일봉(옛날이 앞), wf = weeklyOf, open(날짜) = 거래일인지, shift(날짜, 일) = 날짜 옮기기
 // → {n 주 수, d0·d·days 저장된 마지막 주, left [그 주에 남은 거래일], live 안 끝난 주인지, end 셈하는 주의 마지막 거래일, base x 를 붙일 주 종가들, now 지금까지의 주 종가들, E flpEdges 와 같은 모양, turn [이대로 끝나면 지난주와 달라지는 말], moves [지난 52주의 같은 구간 등락 %]}
@@ -78,7 +86,7 @@ function flpWeek(rows, wf, open, shift) {
     E.miss = E.miss.filter(x => !/^1년/.test(x)).map(say); E.far = E.far.filter(x => !/^1년/.test(x)).map(say); }
   return { n, d0: w.d0, d: w.d, days: w.days, left, live, end, base, now, last, E, turn, moves };
 }
-if (typeof module !== "undefined") module.exports = { flpWeek, flpRows, flpState, flpNext, flpEdges, flpOften, flpKind, flpMine, flpGain };
+if (typeof module !== "undefined") module.exports = { flpWeek, flpRows, flpState, flpNext, flpEdges, flpOften, flpKind, flpMine, flpGain, flpMarkRow };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const B = "#chartFlp", CHS = { d: [-5, -3, -1, 1, 3, 5], w: [-10, -5, -2, 2, 5, 10] }, md = x => x.slice(5).replace("-", "/"), usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -111,7 +119,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const st = document.createElement("style");
     st.textContent = B + "{align-items:stretch}" + B + " .seg{align-self:flex-start;max-width:100%;background:var(--bg)}" + B + " .seg button{min-height:40px;padding:6px 12px}" + B + " .fpbig{font-size:15px;color:var(--ink);font-weight:500}" + B + " .fpl{display:flex;flex-direction:column;border-top:1px solid var(--line);margin:4px 0}"
       + B + " .fpr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}" + B + " .fpr>:last-child{text-align:right}" + B + " .fpr span{display:block}" + B + " .fpr small{display:block;font-size:12px;color:var(--soft)}"
-      + B + " .fpr.now{background:var(--bg);border-radius:8px;padding:8px 10px;margin:4px 0;border:1px solid var(--ma20)}" + B + " .fpr.mine{border-left:3px solid #D4F25A;padding-left:9px}" + B + " .fpr.mine.even{border-left-style:dashed}" + B + " .fpr.mine.line{border-left-color:#5EE0D0}" + B + " .fph{color:var(--ink);font-weight:600;margin-top:8px}"
+      + B + " .fpr.now{background:var(--bg);border-radius:8px;padding:8px 10px;margin:4px 0;border:1px solid var(--ma20)}" + B + " .fpr.mine{border-left:3px solid #D4F25A;padding-left:9px}" + B + " .fpr.mine.even{border-left-style:dashed}" + B + " .fpr.mine.line{border-left-color:#5EE0D0}" + B + " .fph{color:var(--ink);font-weight:600;margin-top:8px}" + B + " .fpr.flkhit{outline:2px solid var(--ma20);outline-offset:2px;border-radius:6px;background:var(--bg)}"
       + B + " input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px;width:100%;min-width:0}" + B + " input:focus-visible{outline:2px solid var(--ma20);outline-offset:1px}" + B + " input[aria-invalid=true]{border-color:var(--down)}"
       + B + " .fpc{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}" + B + " .fpc button{min-height:40px;border:1px solid var(--line);border-radius:10px;font-size:13px;color:var(--ink);padding:0}" + B + " .fpc button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}";
     document.head.appendChild(st);
@@ -161,7 +169,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const g = add(box, "div", null, "fpl"); let put = false; g.id = "flpList"; const nowRsi = flpState(V.now).rsi, span = !wk ? "하루에" : W.live ? "남은 " + W.left.length + "거래일에" : "한 주에", un = wk ? "주" : "일", dn1 = wk ? "주" : "날";
     const now = () => { put = true; row(g, day + " 종가", nowRsi == null ? "" : (wk ? (W.live ? "이대로 끝나면 " : "") + "주봉 RSI " : "RSI ") + nowRsi.toFixed(1), usd(last)).classList.add("now"); };
     K.forEach(k => { if (!put && k.e.x < last) now(); const w = k.rise ? "넘으면" : "밑돌면";
-      row(g, k.kind === "flip" ? k.word : (k.rise ? "넘지 못하면 " : "밑돌지 않으면 ") + k.word, k.o.n < least ? "" : span + " 이보다 더 " + (k.rise ? "오른 " : "내린 ") + dn1 + ": " + k.o.n + un + " 중 " + k.o.k + un, usd(k.e.x) + " " + (k.kind === "flip" ? w : "경계"), pct(k.p), tone(k.p)).className += k.e.mine ? " mine " + k.e.mine : ""; }); if (!put) now();
+      const r = row(g, k.kind === "flip" ? k.word : (k.rise ? "넘지 못하면 " : "밑돌지 않으면 ") + k.word, k.o.n < least ? "" : span + " 이보다 더 " + (k.rise ? "오른 " : "내린 ") + dn1 + ": " + k.o.n + un + " 중 " + k.o.k + un, usd(k.e.x) + " " + (k.kind === "flip" ? w : "경계"), pct(k.p), tone(k.p)); r.className += k.e.mine ? " mine " + k.e.mine : ""; r.dataset.flk = k.e.k; }); if (!put) now();
     M.why.forEach(w => add(box, "p", w, "cddw")); if (!M.L.length && !M.why.length) add(box, "p", "산 기록 · 평균 단가 · 내 가격선을 적어 두면 그 가격도 이 목록에 함께 놓입니다.", "cddq");
     if (wk && W.turn.length) add(box, "p", "이 주가 " + usd(last) + " 그대로 끝나면 앞 주와 달라지는 것: " + W.turn.join(" · ") + ".", "cddw");
     if (keep.length) add(box, "p", "종가가 그대로(0%)여도 바뀌는 것: " + keep.map(k => k.word).join(" · ") + ". 평균을 날마다 새로 셈해서 선이 스스로 움직이기 때문입니다.", "cddw");

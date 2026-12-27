@@ -10,7 +10,10 @@
 // 예측이 아니라 산수다. 확률 · 점수 · 목표가 · 매수 · 매도 판단을 만들지 않는다. 저장된 확정 일봉만 쓰고 커넥터·db 를 부르지 않으며 저장하는 값도 없다. 글자는 textContent 로만 넣는다.
 // flipview.js·compare.js(cmpScope*·cmpColor·cddGoTo)·mvpcmp.js 다음에 불러온다. flcRow·flcWeekRow·flcOne·flcSort·flcCount 는 node 로 테스트할 수 있다(flp* 함수가 전역에 있어야 한다).
 // 2026-12-28 07:13: 종목 이름을 누르면 차트 탭 맨 위가 아니라 그 종목의 "다음 종가가 얼마면 지표가 바뀌나" 칸으로 바로 간다(flcChartTo → quickfind.js qfGo, cmpgo.js 와 같은 길).
-//   일봉 · 주봉 맞춤(flipview.js flpSetBy)은 전과 같이 먼저 한다. qfGo 가 없거나 그 종목 시세가 아직 없으면 예전처럼 openChart(차트 탭 맨 위).
+//   일봉 · 주봉 맞춤(flipview.js flpSetBy)은 전과 같이 먼저 한다.
+// 2026-12-28 07:52: "볼 경계"로 지표 하나(예: RSI 70)를 골라 둔 채 종목을 누르면, 차트 칸이 자리 잡은 뒤 그 칸 목록의 같은 지표 줄에 2초 테두리를 붙인다
+//   (flcMarkKey → flipview.js flpMarkRow). 줄이 화면 밖이면 가운데로 한 번 옮긴다. "가장 가까운 것"이면 하지 않는다. 사람이 화면을 만지면 멈춘다.
+//  (이어지는 줄은 07:13 메모 그대로) qfGo 가 없거나 그 종목 시세가 아직 없으면 예전처럼 openChart(차트 탭 맨 위).
 const FLC_MIN = 20, FLC_NEAR = "near";   // FLC_MIN: 차트 탭 칸과 같이 저장된 거래일이 이보다 적으면 셈하지 않는다
 const FLC_PICKS = [["near", "가장 가까운 것"], ["ma20", "20일선"], ["ma50", "50일선"], ["ma200", "200일선"], ["rsi70", "RSI 70"], ["rsi30", "RSI 30"], ["mcs", "MACD 신호선"], ["mcz", "MACD 0선"], ["bup", "볼린저 위 밴드"], ["bdn", "볼린저 아래 밴드"], ["yhi", "1년 최고 종가"], ["ylo", "1년 최저 종가"]];
 const FLC_WMIN = 20;   // 주봉: 끝난 주가 이보다 적으면 셈하지 않고, 견줄 지난 주가 이보다 적으면 주 수를 세지 않는다(차트 탭 칸과 같음)
@@ -60,11 +63,13 @@ function flcCount(rows, view) {
 }
 // 종목 이름을 눌렀을 때 갈 곳: qfGo 에 넘길 글("티커>chart:칸 이름") | null(예전 길 openChart). 티커 모양이 아니거나 시세가 없으면(has false) null
 const FLC_CARD = "다음 종가가 얼마면 지표가 바뀌나";
+// 차트 칸에서 표시할 지표 이름표(flipview.js data-flk 와 같은 글) | null — "가장 가까운 것"이나 목록에 없는 값이면 null
+function flcMarkKey(view) { return view !== FLC_NEAR && FLC_PICKS.some(p => p[0] === view) ? view : null; }
 function flcChartTo(sym, has) {
   const t = String(sym == null ? "" : sym).trim().toUpperCase();
   return has && /^[A-Z0-9][A-Z0-9.\-]{0,9}$/.test(t) ? t + ">chart:" + FLC_CARD : null;
 }
-if (typeof module !== "undefined") module.exports = { FLC_MIN, FLC_NEAR, FLC_PICKS, FLC_WMIN, FLC_CARD, flcPicks, flcRow, flcWeekRow, flcOne, flcVal, flcSort, flcCount, flcChartTo };
+if (typeof module !== "undefined") module.exports = { FLC_MIN, FLC_NEAR, FLC_PICKS, FLC_WMIN, FLC_CARD, flcMarkKey, flcPicks, flcRow, flcWeekRow, flcOne, flcVal, flcSort, flcCount, flcChartTo };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { wk: false, view: FLC_NEAR, key: "order", dir: 1 };
@@ -107,12 +112,30 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         else if (s) { const k = s.dataset.flcs; if (k !== "order" && S.key === k) S.dir *= -1; else { S.key = k; S.dir = k === "on" ? -1 : 1; } paint(); const f = b.querySelector('[data-flcs="' + k + '"]'); if (f) f.focus({ preventScroll: true }); }
         else if (o) { if (typeof window.flpSetBy === "function") window.flpSetBy(S.wk ? "w" : "d");   // 차트 탭 "바뀔 값" 칸도 이 표와 같은 일봉 · 주봉으로
           const sym = o.dataset.flco, to = typeof window.qfGo === "function" ? flcChartTo(sym, typeof books === "undefined" || !!books[String(sym).trim().toUpperCase()]) : null;
-          if (to) { try { window.qfGo(to); } catch (x) { openChart(sym); } } else openChart(sym); }   // 차트 탭 "바뀔 값" 칸도 이 표와 같은 일봉 · 주봉으로
+          if (to) { try { window.qfGo(to); markRow(String(sym).trim().toUpperCase(), flcMarkKey(S.view)); } catch (x) { openChart(sym); } } else openChart(sym); }   // 차트 탭 "바뀔 값" 칸도 이 표와 같은 일봉 · 주봉으로
       });
     }
     const a = ["cmpMpcBox", "cmpDgrBox", "cmpRkrBox", "cmpRtdBox", "cmpVrlBox", "cmpMcxBox", "cmpRelBox", "cmpFoot"].map($id).find(Boolean);   // 비교 탭 맨 아래
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
+  }
+  // 차트 칸 목록에서 key 지표 줄 표시: 칸 윗변이 0.6초 그대로이거나(qfGo 가 자리 맞추기를 끝냄) 3초가 지나면, 줄이 화면 밖일 때만 가운데로 옮기고 2초 테두리.
+  // 칸은 자료가 올 때 다시 그려지므로 테두리는 100ms 마다 다시 찾아 붙인다. 6초 안에 줄을 못 찾으면(그 지표를 셀 수 없는 종목) 아무것도 하지 않는다
+  let markRun = 0;
+  function markRow(sym, key) {
+    const me = ++markRun; document.querySelectorAll("#chartFlp .flkhit").forEach(x => x.classList.remove("flkhit")); if (!key || typeof flpMarkRow !== "function") return;
+    const t0 = Date.now(), ev = ["wheel", "touchstart", "keydown", "pointerdown"]; let at = 0, top = null, still = 0, stop = false;
+    const quit = () => { stop = true; }; ev.forEach(n => addEventListener(n, quit, { passive: true }));
+    const end = () => { ev.forEach(n => removeEventListener(n, quit)); document.querySelectorAll("#chartFlp .flkhit").forEach(x => x.classList.remove("flkhit")); };
+    const step = () => {
+      const now = Date.now(); if (me !== markRun || (stop && !at) || now - t0 > 6000 || (at && now - at > 2000) || currentTab !== "chart") return end();
+      const box = $id("chartFlp"), r = flpMarkRow(box, key, sym);
+      if (r && !at) { const y = box.getBoundingClientRect().top; if (top === null || Math.abs(y - top) > 1) { top = y; still = now; }
+        if (now - still >= 600 || now - t0 > 3000) { at = now; const q = r.getBoundingClientRect(); if (!stop && (q.top < 70 || q.bottom > innerHeight - 70)) r.scrollIntoView({ block: "center" }); } }
+      if (r && at && !r.classList.contains("flkhit")) r.classList.add("flkhit");
+      setTimeout(step, 100);
+    };
+    setTimeout(step, 100);
   }
   // 일봉 ↔ 주봉. 고른 지표는 그대로 두되 주봉에 없는 것(1년 최고 · 최저)이면 "가장 가까운 것"으로
   function setBy(wk) { if (S.wk === wk) return; S.wk = wk; S.key = "order"; S.dir = 1; if (!flcPicks(wk).some(p => p[0] === S.view)) S.view = FLC_NEAR; }
