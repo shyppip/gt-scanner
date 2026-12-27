@@ -5,6 +5,7 @@
 // "상단을 넘으면 되돌아온다 · 하단을 깨면 반등한다"는 흔한 말이 이 종목의 지난 기록에서는 어땠는지를 그대로 세어 보이는 칸이다.
 // 그날의 밴드는 그날까지의 종가 20개만으로 셈한다(뒤의 날을 쓰지 않음). 20일·2배는 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
 // 지난 기록을 센 것일 뿐 — 신호·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터·db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-27 19:31: window.bdzSetPick(n, side) — 비교 탭 "RSI · 볼린저 밴드" 표에서 이 칸으로 올 때 기간(252 | 0)과 쪽을 맞춘다(zonecmp.js #cmpZonBdz).
 // 2026-12-23: 주봉 볼린저 밴드 한 줄(bdzWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 20·2배 밴드를 주 단위로 센 값. 주 종가가 20주 밴드의 어디쯤인지·그 구간 몇 주째인지·밴드 폭).
 // rsizone.js 다음에 불러온다. bdzRows·bdzBands·bdzDays·bdzRuns·bdzFwd·bdzApart·bdzWilson·bdzSum·bdzTable·bdzWkSnap·bdzWeek 은 node 로 테스트할 수 있다.
 const BDZ_N = 20, BDZ_K = 2, BDZ_HS = [5, 10, 20], BDZ_SPANS = [["1년", 252], ["전체", 0]], BDZ_NMIN = 10, BDZ_LIST = 6;   // 표시용 관습값
@@ -172,5 +173,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartBdz = paint;
+  // 2026-12-27 19:31: 비교 탭 "RSI · 볼린저 밴드" 표의 "차트 탭에서 자세히"(zonecmp.js #cmpZonBdz)가 같은 기간으로 이 칸을 열도록 기간(252 | 0)과, 주면 쪽("up" | "dn")을 바꾼다(둘 다 같으면 그대로)
+  window.bdzSetPick = (v, w) => { const n = +v, k = w === "up" || w === "dn" ? w : side; if (!BDZ_SPANS.some(x => x[1] === n) || (n === span && k === side)) return; span = n; side = k;
+    try { localStorage.setItem(KEY, span + "|" + side); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

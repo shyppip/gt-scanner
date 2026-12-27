@@ -4,6 +4,7 @@
 // "70 넘으면 내린다 · 30 밑이면 오른다"는 흔한 말이 이 종목의 지난 기록에서는 어땠는지를 그대로 세어 보이는 칸이다.
 // 그날의 RSI 는 그날까지의 종가만으로 셈한다(뒤의 날을 쓰지 않음). 70·30 은 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
 // 지난 기록을 센 것일 뿐 — 신호·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터·db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-27 19:31: window.rszSetPick(n, side) — 비교 탭 "RSI · 볼린저 밴드" 표에서 이 칸으로 올 때 기간(252 | 0)과 쪽을 맞춘다(zonecmp.js #cmpZonRsz).
 // 2026-12-23: 주봉 RSI 한 줄과 관심종목 표 "주봉 RSI" 칸(rszWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 RSI 14 를 주 단위로 센 값).
 // weekret.js 다음에 불러온다. rszRows·rszRsi·rszDays·rszRuns·rszFwd·rszApart·rszWilson·rszSum·rszTable·rszZone·rszWkSnap·rszWeek 은 node 로 테스트할 수 있다.
 const RSZ_N = 14, RSZ_HI = 70, RSZ_LO = 30, RSZ_HS = [5, 10, 20], RSZ_SPANS = [["1년", 252], ["전체", 0]], RSZ_NMIN = 10, RSZ_LIST = 6;   // 표시용 관습값
@@ -158,5 +159,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartRsz = paint;
+  // 2026-12-27 19:31: 비교 탭 "RSI · 볼린저 밴드" 표의 "차트 탭에서 자세히"(zonecmp.js #cmpZonRsz)가 같은 기간으로 이 칸을 열도록 기간(252 | 0)과, 주면 쪽("hi" | "lo")을 바꾼다(둘 다 같으면 그대로)
+  window.rszSetPick = (v, w) => { const n = +v, k = w === "hi" || w === "lo" ? w : side; if (!RSZ_SPANS.some(x => x[1] === n) || (n === span && k === side)) return; span = n; side = k;
+    try { localStorage.setItem(KEY, span + "|" + side); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();
