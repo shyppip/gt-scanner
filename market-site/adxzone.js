@@ -5,6 +5,7 @@
 // "ADX 가 높으면 추세가 이어진다 · 낮으면 횡보한다"는 흔한 말이 이 종목의 지난 기록에서는 어땠는지를 그대로 세어 보이는 칸이다.
 // 그날의 ADX · DI 는 그날까지의 고가 · 저가 · 종가만으로 셈한다(뒤의 날을 쓰지 않음). 25 · 20 은 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
 // 지난 기록을 센 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다. 커넥터 · db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-27 16:50: 관심종목 표에 "주봉 ADX" 칸(adzWkCell — 종목마다 adzWeek 값 · 구간 · 몇 주째, 덜 끝난 주는 *).
 // 2026-12-27 16:31: 주봉 ADX 한 줄(adzWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 ADX 14 · +DI · −DI 를 주 단위로 센 값, rsizone.js rszWeek 와 같은 방식).
 // avgfrom.js 다음에 불러온다(#chartAvf 바로 뒤에 칸을 둔다). adzRows · adzWilder · adzSeries · adzZone · adzDays · adzRuns · adzFwd · adzApart · adzWilson · adzSum · adzTable 은 node 로 테스트할 수 있다.
 const ADZ_N = 14, ADZ_HI = 25, ADZ_LO = 20, ADZ_HS = [5, 10, 20], ADZ_SPANS = [["1년", 252], ["전체", 0]], ADZ_NMIN = 10, ADZ_LIST = 6;   // 표시용 관습값
@@ -82,7 +83,14 @@ function adzWeek(rows, wf) {
   if (!now) return { ok: false, why: "short", n, need: ADZ_WK_NEED, partial };
   return { ok: true, n, need: ADZ_WK_NEED, partial, now, done: partial ? adzWkSnap(W.slice(0, -1)) : now };
 }
-if (typeof module !== "undefined") module.exports = { ADZ_WK_NEED, adzWkSnap, adzWeek, ADZ_N, ADZ_HI, ADZ_LO, ADZ_HS, adzRows, adzWilder, adzSeries, adzZone, adzDays, adzRuns, adzFwd, adzApart, adzWilson, adzMed, adzSum, adzTable };
+// 관심종목 표 "주봉 ADX" 칸에 넣을 글: v = 큰 글(값 또는 "–"), sub = 작은 글 줄들(구간 짧은 이름 · 몇 주째 또는 "N주부터")
+// 덜 끝난 주면 몇 주째 뒤에 "*"(표 아래 설명). 구간은 차트 칸과 같은 adzZone 결과(up · dn · weak · mid).
+function adzWkCell(K) {
+  if (!K || !K.ok) return { v: "–", sub: [K && K.why === "nofn" ? "셀 수 없음" : (K ? K.need : ADZ_WK_NEED) + "주부터"] };
+  const W = K.now, z = W.zone === "up" ? "강한 오름" : W.zone === "dn" ? "강한 내림" : W.zone === "weak" ? "추세 약함" : "그 사이";
+  return { v: W.adx.toFixed(1), sub: [z, W.run + "주째" + (K.partial ? "*" : "")] };
+}
+if (typeof module !== "undefined") module.exports = { adzWkCell, ADZ_WK_NEED, adzWkSnap, adzWeek, ADZ_N, ADZ_HI, ADZ_LO, ADZ_HS, adzRows, adzWilder, adzSeries, adzZone, adzDays, adzRuns, adzFwd, adzApart, adzWilson, adzMed, adzSum, adzTable };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "chart-adx"; let span = 252, side = "up";
@@ -99,7 +107,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + B + " .adzbar{position:relative;height:14px;border-radius:7px;margin:14px 0 20px;background:linear-gradient(to right,var(--bg) 0 " + (ADZ_LO / BAR * 100).toFixed(2) + "%,rgba(127,178,255,.12) " + (ADZ_LO / BAR * 100).toFixed(2) + "% " + (ADZ_HI / BAR * 100).toFixed(2) + "%,rgba(127,178,255,.32) " + (ADZ_HI / BAR * 100).toFixed(2) + "% 100%);border:1px solid var(--line)}"
       + B + " .adzbar i{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--ink)}" + B + " .adzbar span{position:absolute;top:17px;font-size:11px;color:var(--muted);transform:translateX(-50%)}"
       + B + " .adzh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere;word-break:keep-all}"
-      + B + " thead th{font-size:11.5px;color:var(--soft)}" + B + " th:first-child{text-align:left;width:22%}" + B + " td small," + B + " th small{display:block;font-family:var(--body);font-size:11px;font-weight:400;color:var(--muted);line-height:1.35}" + B + " td.adzm{font-weight:600}"
+      + B + " thead th{font-size:11.5px;color:var(--soft)}" + B + " th:first-child{text-align:left;width:22%}" + B + " table.adzw th:first-child{width:17%}" + B + " td small," + B + " th small{display:block;font-family:var(--body);font-size:11px;font-weight:400;color:var(--muted);line-height:1.35}" + B + " td.adzm{font-weight:600}"
       + B + " table.adzw td{white-space:nowrap}" + B + " tr[data-on] th{color:var(--ink);font-weight:700}" + B + " details summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var(--soft)}" + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}";
     document.head.appendChild(st);
     const box = document.createElement("section"); box.id = "chartAdx"; box.className = "cdd"; box.setAttribute("aria-label", "추세가 강했던 날 · 약했던 날 뒤 움직임 (ADX)");
@@ -162,13 +170,15 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const list = typeof stripOrder === "function" ? stripOrder().filter(s => books[s] && books[s].rows) : [];
     if (list.length > 1) {
       add(box, "p", "관심종목을 같은 기간으로 세면", "adzh"); const t3 = add(box, "table", null, "adzw"); t3.setAttribute("aria-label", "관심종목마다 지금 ADX 와 구간에 든 날 수");
-      const h3 = add(add(t3, "thead"), "tr"); [["종목", "거래일"], ["지금 ADX", "+DI · −DI"], ["강한 오름", "날/묶음"], ["강한 내림", "날/묶음"], ["추세 약함", "날/묶음"]].forEach(([a, c]) => { const th = add(h3, "th", a); th.scope = "col"; if (c) add(th, "small", c); });
+      const h3 = add(add(t3, "thead"), "tr"); [["종목", "거래일"], ["지금 ADX", "+DI · −DI"], ["주봉 ADX", "구간 · 몇 주째"], ["강한 오름", "날/묶음"], ["강한 내림", "날/묶음"], ["추세 약함", "날/묶음"]].forEach(([a, c]) => { const th = add(h3, "th", a); th.scope = "col"; if (c) add(th, "small", c); });
       const tb3 = add(t3, "tbody"); let diff = false;
       list.forEach(s => { const Q = s === sym ? T : adzTable(books[s].rows, span), tr = add(tb3, "tr"), th = add(tr, "th", s); th.scope = "row"; if (s === sym) tr.dataset.on = "1";
-        if (!Q.ok) { add(th, "small", Q.n + "일"); add(tr, "td", "기록 부족", "").colSpan = 4; diff = true; return; }
+        if (!Q.ok) { add(th, "small", Q.n + "일"); add(tr, "td", "기록 부족", "").colSpan = 5; diff = true; return; }
         if (Q.total !== T.total) diff = true; add(th, "small", Q.total + "일"); const v = add(tr, "td", Q.now.toFixed(1), "num"); add(v, "small", Q.pdi.toFixed(0) + " · " + Q.mdi.toFixed(0));
+        { const K = adzWeek(books[s].rows), c = adzWkCell(K), w = add(tr, "td", c.v, K.ok ? "num" : ""); c.sub.forEach(x => add(w, "small", x)); }
         ["up", "dn", "weak"].forEach(k => add(tr, "td", Q[k].idx.length + "/" + Q[k].runs.length, "num")); });
-      add(box, "p", "관심종목 목록 순서 그대로이며 순위가 아닙니다." + (diff ? " 거래일 수가 다른 종목은 기록이 짧아 지나온 시기가 다릅니다." : ""));
+      add(box, "p", "관심종목 목록 순서 그대로이며 순위가 아닙니다." + (diff ? " 거래일 수가 다른 종목은 기록이 짧아 지나온 시기가 다릅니다." : "")
+        + " 주봉 ADX 칸 = 위 \"주봉으로 보면\"과 같은 셈(구간 · 그 구간에 이어 머문 주 수), * = 마지막 주가 아직 덜 끝나 주가 끝나면 바뀔 수 있음.");
     }
     add(box, "small", "ADX " + ADZ_N + " = 추세의 세기만 재는 0~100 값(방향은 재지 않음). +DI · −DI = 오름 쪽 · 내림 쪽 움직임의 세기로, 둘 중 큰 쪽이 그 추세의 방향입니다. Wilder 방식으로 셈하며 렌즈 탭 ④ 강도층의 ADX 와 같은 셈입니다. 그날의 값은 그날까지의 고가 · 저가 · 종가만으로 셈합니다. "
       + ADZ_HI + " 이상 = 추세가 강함, " + ADZ_LO + " 이하 = 추세가 약함은 널리 쓰는 관습값으로 고정했으며 이 종목에 맞춰 고른 값이 아닙니다. "
