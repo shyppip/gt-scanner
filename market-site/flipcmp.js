@@ -9,6 +9,8 @@
 // 2026-12-25 12시 14분: 그린 줄을 고른 보기 그대로 cmpexport.js 의 "바뀔 값 표 내보내기"(kind "flp")로 넘긴다(give). 표를 못 그리면 give(null) 로 단추를 숨긴다.
 // 예측이 아니라 산수다. 확률 · 점수 · 목표가 · 매수 · 매도 판단을 만들지 않는다. 저장된 확정 일봉만 쓰고 커넥터·db 를 부르지 않으며 저장하는 값도 없다. 글자는 textContent 로만 넣는다.
 // flipview.js·compare.js(cmpScope*·cmpColor·cddGoTo)·mvpcmp.js 다음에 불러온다. flcRow·flcWeekRow·flcOne·flcSort·flcCount 는 node 로 테스트할 수 있다(flp* 함수가 전역에 있어야 한다).
+// 2026-12-28 07:13: 종목 이름을 누르면 차트 탭 맨 위가 아니라 그 종목의 "다음 종가가 얼마면 지표가 바뀌나" 칸으로 바로 간다(flcChartTo → quickfind.js qfGo, cmpgo.js 와 같은 길).
+//   일봉 · 주봉 맞춤(flipview.js flpSetBy)은 전과 같이 먼저 한다. qfGo 가 없거나 그 종목 시세가 아직 없으면 예전처럼 openChart(차트 탭 맨 위).
 const FLC_MIN = 20, FLC_NEAR = "near";   // FLC_MIN: 차트 탭 칸과 같이 저장된 거래일이 이보다 적으면 셈하지 않는다
 const FLC_PICKS = [["near", "가장 가까운 것"], ["ma20", "20일선"], ["ma50", "50일선"], ["ma200", "200일선"], ["rsi70", "RSI 70"], ["rsi30", "RSI 30"], ["mcs", "MACD 신호선"], ["mcz", "MACD 0선"], ["bup", "볼린저 위 밴드"], ["bdn", "볼린저 아래 밴드"], ["yhi", "1년 최고 종가"], ["ylo", "1년 최저 종가"]];
 const FLC_WMIN = 20;   // 주봉: 끝난 주가 이보다 적으면 셈하지 않고, 견줄 지난 주가 이보다 적으면 주 수를 세지 않는다(차트 탭 칸과 같음)
@@ -56,7 +58,13 @@ function flcCount(rows, view) {
     chg: S.filter(r => r.chg && r.chg.length).map(r => ({ sym: r.sym, words: r.chg.map(k => k.now) })), chgOne: S.filter(r => r.chg && r.chg.some(k => k.k === view)).map(r => r.sym),
     on: names(e => e.on), off: names(e => !e.on), turn: names(e => e.kind === "keep"), got: P.length, close: P.slice().sort((a, b) => Math.abs(a.e.p) - Math.abs(b.e.p))[0] || null };
 }
-if (typeof module !== "undefined") module.exports = { FLC_MIN, FLC_NEAR, FLC_PICKS, FLC_WMIN, flcPicks, flcRow, flcWeekRow, flcOne, flcVal, flcSort, flcCount };
+// 종목 이름을 눌렀을 때 갈 곳: qfGo 에 넘길 글("티커>chart:칸 이름") | null(예전 길 openChart). 티커 모양이 아니거나 시세가 없으면(has false) null
+const FLC_CARD = "다음 종가가 얼마면 지표가 바뀌나";
+function flcChartTo(sym, has) {
+  const t = String(sym == null ? "" : sym).trim().toUpperCase();
+  return has && /^[A-Z0-9][A-Z0-9.\-]{0,9}$/.test(t) ? t + ">chart:" + FLC_CARD : null;
+}
+if (typeof module !== "undefined") module.exports = { FLC_MIN, FLC_NEAR, FLC_PICKS, FLC_WMIN, FLC_CARD, flcPicks, flcRow, flcWeekRow, flcOne, flcVal, flcSort, flcCount, flcChartTo };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { wk: false, view: FLC_NEAR, key: "order", dir: 1 };
@@ -97,7 +105,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         const s = e.target.closest("button[data-flcs]"), o = e.target.closest("button[data-flco]"), w = e.target.closest("button[data-flcby]");
         if (w) { setBy(w.dataset.flcby === "w"); paint(); }
         else if (s) { const k = s.dataset.flcs; if (k !== "order" && S.key === k) S.dir *= -1; else { S.key = k; S.dir = k === "on" ? -1 : 1; } paint(); const f = b.querySelector('[data-flcs="' + k + '"]'); if (f) f.focus({ preventScroll: true }); }
-        else if (o) { if (typeof window.flpSetBy === "function") window.flpSetBy(S.wk ? "w" : "d"); openChart(o.dataset.flco); }   // 차트 탭 "바뀔 값" 칸도 이 표와 같은 일봉 · 주봉으로
+        else if (o) { if (typeof window.flpSetBy === "function") window.flpSetBy(S.wk ? "w" : "d");   // 차트 탭 "바뀔 값" 칸도 이 표와 같은 일봉 · 주봉으로
+          const sym = o.dataset.flco, to = typeof window.qfGo === "function" ? flcChartTo(sym, typeof books === "undefined" || !!books[String(sym).trim().toUpperCase()]) : null;
+          if (to) { try { window.qfGo(to); } catch (x) { openChart(sym); } } else openChart(sym); }   // 차트 탭 "바뀔 값" 칸도 이 표와 같은 일봉 · 주봉으로
       });
     }
     const a = ["cmpMpcBox", "cmpDgrBox", "cmpRkrBox", "cmpRtdBox", "cmpVrlBox", "cmpMcxBox", "cmpRelBox", "cmpFoot"].map($id).find(Boolean);   // 비교 탭 맨 아래
@@ -128,7 +138,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       bt.appendChild(make("span", h[1] + (on ? (S.dir > 0 ? " ▲" : " ▼") : ""))); bt.appendChild(make("small", h[2])); bt.setAttribute("aria-label", h[0] === "order" ? "내 순서로 되돌리기" : h[1] + " " + h[2] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S.dir > 0 ? "ascending" : "descending"); th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
     flcSort(rows, S.key, S.dir, S.view).forEach(x => {
-      const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.flco = x.sym;
+      const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.flco = x.sym; go.title = x.sym + " 차트 탭 “바뀔 값” 칸에서 보기";
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); th.appendChild(make("small", x.last == null ? "–" : usd(x.last))); if (x.ok && x.d !== C.day) th.appendChild(make("small", md(x.d) + " 종가", "flcodd")); if (near && x.keep.length) { const k = make("small", "그대로여도 " + x.keep.length + "개 바뀜", "flcodd"); k.title = x.keep.map(q => q.word).join(" · "); th.appendChild(k); } if (near && wk && x.chg.length) { const k = make("small", "이대로면 " + x.chg.length + "개 달라짐", "flcodd"); k.title = x.chg.map(q => q.now).join(" · "); th.appendChild(k); } tr.appendChild(th); tb.appendChild(tr);
       const say = m => { const td = make("td", m, "soft"); td.colSpan = cols.length - 1; tr.appendChild(td); };
       if (!x.ok) { say(wk ? "표본 부족: 끝난 주가 " + x.n + "개뿐(" + FLC_WMIN + "주부터)" : "표본 부족: 저장된 거래일이 " + x.n + "일뿐(" + FLC_MIN + "일부터)"); return; }
@@ -147,11 +157,11 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     give(rows, W0, title, old.textContent);
     if (wk) { foot.textContent = (near ? "아래로 · 위로 = 그 주 마지막 종가가 그 값을 밑돌거나 넘으면 주봉 지표의 상태가 바뀌는 경계 가운데 마지막 종가에서 가장 가까운 것. 보는 지표: 20·50·200주선, 주봉 RSI 70·30, 주봉 MACD 신호선·0선, 주봉 볼린저 밴드. 주가 모자란 지표는 그 종목에서 빠집니다. " : "경계까지 = 그 주 마지막 종가가 마지막 종가에서 이만큼 움직이면 " + title + "의 상태가 바뀌는 자리. ")
       + (live ? "저장된 종가로는 안 끝난 주라 주봉 상태는 아직 정해지지 않았습니다. \"이대로면\"은 마지막 종가 그대로 그 주가 끝난다고 본 것입니다. " : "")
-      + "주 수 = 지난 52주에서 " + (live ? "그 주가 끝나기 " + W0.left + "거래일 전 종가부터 마지막 종가까지" : "앞 주 마지막 종가부터 그 주 마지막 종가까지") + " 같은 방향으로 이보다 더 움직인 주(지난 기록일 뿐 확률이 아님). 종목 이름을 누르면 차트 탭이 열리고, 거기 \"바뀔 값\" 칸도 주봉으로 바뀌어 경계 전부를 볼 수 있습니다(같은 계산). 주봉은 월~금 한 주의 마지막 종가입니다. "
+      + "주 수 = 지난 52주에서 " + (live ? "그 주가 끝나기 " + W0.left + "거래일 전 종가부터 마지막 종가까지" : "앞 주 마지막 종가부터 그 주 마지막 종가까지") + " 같은 방향으로 이보다 더 움직인 주(지난 기록일 뿐 확률이 아님). 종목 이름을 누르면 그 종목 차트 탭의 \"바뀔 값\" 칸으로 바로 가고, 그 칸도 주봉으로 바뀌어 경계 전부를 볼 수 있습니다(같은 계산). 주봉은 월~금 한 주의 마지막 종가입니다. "
       + "저장된 확정 일봉 종가(분할 조정, 배당 미반영)로 셈했고 받아 둔 지금 가격은 넣지 않았습니다. 머리글을 누르면 가까운 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 여기 나온 가격은 목표가도 매수·매도 추천도 아닙니다."; return; }
     foot.textContent = (near ? "아래로 · 위로 = 다음 거래일 종가가 그 값을 밑돌거나 넘으면 지표의 상태가 바뀌는 경계 가운데 마지막 종가에서 가장 가까운 것. 보는 지표: 20·50·200일선, RSI 70·30, MACD 신호선·0선, 볼린저 밴드, 1년 최고·최저 종가. 날이 모자란 지표는 그 종목에서 빠집니다. "
       : "경계까지 = 다음 거래일 종가가 이만큼 움직이면 " + title + "의 상태가 바뀌는 자리. 선은 다음 날 스스로 움직여 경계는 지금 선의 값과 다르고, 그래서 종가가 그대로여도 바뀌는 종목이 있습니다. ")
-      + "날 수 = 최근 " + FLP_YEAR + "거래일 가운데 하루에 같은 방향으로 이보다 더 움직인 날(지난 기록일 뿐 확률이 아님). 종목 이름을 누르면 차트 탭이 열리고, 거기 \"바뀔 값\" 칸에서 경계 전부를 볼 수 있습니다(같은 계산). "
+      + "날 수 = 최근 " + FLP_YEAR + "거래일 가운데 하루에 같은 방향으로 이보다 더 움직인 날(지난 기록일 뿐 확률이 아님). 종목 이름을 누르면 그 종목 차트 탭의 \"바뀔 값\" 칸으로 바로 가서 경계 전부를 볼 수 있습니다(같은 계산). "
       + "저장된 확정 일봉 종가(분할 조정, 배당 미반영)로 셈했습니다. 이미 그 뒤 거래일이 지났다면 지금의 경계와 다릅니다. 받아 둔 지금 가격은 넣지 않았습니다. 머리글을 누르면 가까운 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 여기 나온 가격은 목표가도 매수·매도 추천도 아닙니다.";
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
