@@ -14,6 +14,7 @@
 // 2026-12-28 01:10: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartCdlGo) — 누르면 cmpcdl.js 가 비교 탭 "캔들 모양 견주기" 표를 연다.
 // 2026-12-28 02:31: 주봉 캔들 모양 한 줄(cdlWeek — 일봉을 월~금 한 주로 묶어(timeframe.js weeklyOf) 같은 다섯 모양 기준을 주봉에 씀. 덜 끝난 주는 따로 적고, 최근 52주(끝난 주) 모양별 번 수). 기준은 일봉과 같음(새 값 없음).
 // 2026-12-28 03:50: 칸 아래 "관심종목 마지막 봉 · 주봉 모양" 작은 표(cdlWlRow · cdlWlCell — 종목마다 마지막 일봉 모양 · 저장된 마지막 주 주봉 모양 · 끝난 주 모양, 덜 끝난 주는 *). 기준은 위와 같음(새 값 없음).
+// 2026-12-28 04:10: 그 표의 종목 이름을 누르면 그 종목 차트로 바뀌고 표가 화면의 같은 높이에 남는다(cdlWlStay — 다시 그려진 표 윗변을 누르기 전 높이로 맞춤, 사람이 만지면 멈춤). 보던 종목 줄은 누르는 단추가 아님. 새 계산 없음.
 // cdlRows · cdlShape · cdlKinds · cdlDays · cdlFwd · cdlApart · cdlWilson · cdlSum · cdlTable 은 node 로 테스트할 수 있다.
 const CDL_HS = [1, 5, 20], CDL_SPANS = [["1년", 252], ["전체", 0]], CDL_NMIN = 10, CDL_LIST = 8, CDL_BARS = 30;
 const CDL_DOJI = 0.1, CDL_TAIL = 2;   // 표시용 관습값(고정)
@@ -89,7 +90,9 @@ function cdlWlCell(k, star, when) {
   const nm = k.map(z => (CDL_KINDS.find(x => x[0] === z) || [z, z])[1]);
   return { v: (k.length ? k.map(z => CDL_MARK[z] || "?").join("") : "–") + (star ? "*" : ""), sub: (k.length ? [nm.join(" · ")] : []).concat(when ? [when] : []), tip: (k.length ? nm.join(" · ") : "정해 둔 다섯 모양 아님") + (when ? " · " + when : "") };
 }
-if (typeof module !== "undefined") module.exports = { cdlWlRow, cdlWlCell, CDL_MARK, cdlWeek, CDL_WK_SPAN, cdlRows, cdlShape, cdlKinds, cdlDays, cdlFwd, cdlApart, cdlWilson, cdlSum, cdlTable, CDL_KINDS, CDL_HS };
+// 종목을 바꾼 뒤 표를 제자리에: before = 누르기 전 표 윗변(화면 기준), now = 다시 그려진 뒤 윗변 → 화면을 내릴 양(px, 1px 안쪽 차이는 0)
+function cdlWlStay(before, now) { if (!isFinite(before) || !isFinite(now)) return 0; const d = Math.round(now - before); return Math.abs(d) <= 1 ? 0 : d; }
+if (typeof module !== "undefined") module.exports = { cdlWlStay, cdlWlRow, cdlWlCell, CDL_MARK, cdlWeek, CDL_WK_SPAN, cdlRows, cdlShape, cdlKinds, cdlDays, cdlFwd, cdlApart, cdlWilson, cdlSum, cdlTable, CDL_KINDS, CDL_HS };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "chart-cdl-v1"; let span = 252, hz = 5;
@@ -106,16 +109,33 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere;word-break:keep-all}"
       + B + " thead th{font-size:11.5px;color:var(--soft)}" + B + " th:first-child{text-align:left;width:27%}" + B + " td small," + B + " th small{display:block;font-family:var(--body);font-size:11px;font-weight:400;color:var(--muted);line-height:1.35}" + B + " td.cdlm{font-weight:600}"
       + B + " tr[data-on] th{color:var(--ink);font-weight:700}" + B + " .cdlk{display:inline-block;min-width:1.2em;text-align:center;color:var(--vwap)}" + B + " details summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var(--soft)}"
-      + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}" + B + " table.cdll th:first-child{width:22%}" + B + " .cdlh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table.cdlw th:first-child{width:22%}" + B + " table.cdlw td{color:var(--vwap)}" + B + " table.cdlw td small{color:var(--muted)}";
+      + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}" + B + " table.cdll th:first-child{width:22%}" + B + " .cdlh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table.cdlw th:first-child{width:22%}" + B + " table.cdlw td{color:var(--vwap)}" + B + " table.cdlw td small{color:var(--muted)}" + B + " table.cdlw th .go{padding:8px 2px 8px 0;gap:3px;min-height:40px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}" + B + " table.cdlw th .go::after{content:\"\\203A\";color:var(--muted);text-decoration:none}";
     document.head.appendChild(st);
     const box = document.createElement("section"); box.id = "chartCdl"; box.className = "cdd"; box.setAttribute("aria-label", "캔들 모양이 이랬던 날 뒤 움직임");
     box.addEventListener("click", e => {
+      const w = e.target.closest("button[data-cdls]"); if (w) { wlGo(w.dataset.cdls); return; }   // 관심종목 표의 종목 이름(2026-12-28 04:10)
       const n = e.target.closest("button[data-cdn]"), s = e.target.closest("button[data-cdh]"); if (!n && !s) return;
       if (n) span = +n.dataset.cdn; else hz = +s.dataset.cdh;
       try { localStorage.setItem(KEY, span + "|" + hz); } catch (x) { /* 기억만 못 함 */ }
       paint(); const f = box.querySelector(n ? '[data-cdn="' + span + '"]' : '[data-cdh="' + hz + '"]'); if (f) f.focus({ preventScroll: true });
     });
     return box;
+  }
+  // 관심종목 표에서 종목을 고르면: 종목만 바꾸고(#종목 → app.js route, 맨 위 종목 줄과 같은 길) 다시 그려진 표를 누르기 전 높이에 붙잡는다. 사람이 만지거나 3초가 지나면 멈춘다
+  let wlRun = 0;
+  function wlGo(to) {
+    if (typeof books === "undefined" || !books[to] || typeof state === "undefined" || to === state.sym) return;
+    const t0 = document.getElementById("chartCdlWl"), before = t0 ? t0.getBoundingClientRect().top : NaN, me = ++wlRun, start = Date.now(), ev = ["wheel", "touchstart", "keydown", "pointerdown"];
+    let calm = 0; const quit = () => { if (wlRun === me) wlRun++; }, off = () => ev.forEach(n => removeEventListener(n, quit));
+    if (location.hash.slice(1) === to) { if (typeof route === "function") route(); } else location.hash = to;
+    setTimeout(() => ev.forEach(n => addEventListener(n, quit, { passive: true })), 0);   // 지금 누른 손길은 세지 않는다
+    const step = () => {
+      if (wlRun !== me || Date.now() - start > 3000) return off();
+      const t = state.sym === to ? document.getElementById("chartCdlWl") : null;
+      if (t) { const d = cdlWlStay(before, t.getBoundingClientRect().top); if (d) { scrollBy(0, d); calm = 0; } else if (++calm >= 3) { off(); const b = t.querySelector('button[data-cdls]'); if (b) b.focus({ preventScroll: true }); return; } }
+      setTimeout(step, 60);
+    };
+    setTimeout(step, 0);
   }
   const segOf = (to, label, list, cur, key) => { const g = add(to, "div", null, "seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
     list.forEach(([t, v]) => { const x = add(g, "button", t); x.type = "button"; x.dataset[key] = String(v); x.setAttribute("aria-pressed", String(v === cur)); }); };
@@ -189,7 +209,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
         const okW = Q => Q.ok && Q.wk && Q.wk.ok, nowR = most(Q => okW(Q) ? wr(Q.wk.now) : ""), doneR = most(Q => okW(Q) && Q.wk.partial && Q.wk.done ? wr(Q.wk.done) : ""), dayR = most(Q => Q.ok ? md(Q.d) : "");
         const h3 = add(add(t3, "thead"), "tr"); [["종목", ""], ["마지막 일봉", dayR], ["마지막 주", nowR ? nowR + "*" : "* = 안 끝남"], ["끝난 주", doneR]].forEach(([a, c]) => { const th = add(h3, "th", a); th.scope = "col"; if (c) add(th, "small", c); });
         const tb3 = add(t3, "tbody"); let late = false; const Ld = R[L].d;
-        QS.forEach(([s, Q]) => { const tr = add(tb3, "tr"), th = add(tr, "th", s); th.scope = "row"; if (s === sym) tr.dataset.on = "1";
+        QS.forEach(([s, Q]) => { const tr = add(tb3, "tr"), th = add(tr, "th", s === sym ? s : null); th.scope = "row"; if (s === sym) tr.dataset.on = "1";
+          else { const b = add(th, "button", s, "go"); b.type = "button"; b.dataset.cdls = s; b.setAttribute("aria-label", s + " 차트로 바꾸기(이 표는 그 자리에 남음)"); }
           if (!Q.ok) { add(th, "small", Q.n + "일"); add(tr, "td", "기록 부족").colSpan = 3; return; }
           if (Q.d !== Ld) late = true;
           const put = c => { const td = add(tr, "td", c.v, "num"); c.sub.forEach(x => add(td, "small", x)); td.title = c.tip; };
@@ -197,7 +218,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
           const K = Q.wk; if (!K || !K.ok) { add(tr, "td", K && K.why === "nofn" ? "셀 수 없음" : "주가 모자람").colSpan = 2; return; }
           const nr = wr(K.now); put(cdlWlCell(K.now.k, K.partial, nr === nowR ? "" : nr));
           if (K.partial && K.done) { const dr = wr(K.done); put(cdlWlCell(K.done.k, false, dr === doneR ? "" : dr)); } else { const td = add(tr, "td", "=", "num"); add(td, "small", "마지막 주와 같음"); } });
-        add(box, "p", "관심종목 목록 순서 그대로이며 순위가 아닙니다. 모양 기호와 기준은 위 표와 같고(– = 정해 둔 다섯 모양 아님), 칸 제목 아래 작은 글씨 = 그 칸의 날 · 주(일 = 그 주의 거래일 수), 마지막 주 = 저장된 마지막 주(* = 아직 덜 끝나 주말까지 바뀔 수 있음), 끝난 주 = 그 전의 다 끝난 주(마지막 주가 이미 끝났으면 \"=\")."
+        add(box, "p", "관심종목 목록 순서 그대로이며 순위가 아닙니다. 종목 이름(›)을 누르면 그 종목 차트로 바뀌고 이 표는 화면의 같은 높이에 남습니다(굵은 줄 = 지금 보는 종목). 모양 기호와 기준은 위 표와 같고(– = 정해 둔 다섯 모양 아님), 칸 제목 아래 작은 글씨 = 그 칸의 날 · 주(일 = 그 주의 거래일 수), 마지막 주 = 저장된 마지막 주(* = 아직 덜 끝나 주말까지 바뀔 수 있음), 끝난 주 = 그 전의 다 끝난 주(마지막 주가 이미 끝났으면 \"=\")."
           + (late ? " 날짜가 칸 제목과 다른 종목은 그 줄에 따로 적었으며, 저장된 일봉이 그날까지라 같은 날의 봉이 아닙니다." : ""), "cddn");
       } }
     const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartCdlGo"; go.dataset.n = String(span); go.dataset.h = String(hz); go.dataset.k = lastD.k[0] || "";   // 누르면 cmpcdl.js 가 같은 기간 · 며칠 뒤 · 모양으로 연다(2026-12-28 01:10)
