@@ -11,6 +11,7 @@
 //   앞뒤 흐름(하락 뒤 망치 등)은 따지지 않는다 — 그래서 "망치형"이 아니라 "망치 모양"이라 부른다. 하루 폭이 0 이거나 고가 · 저가가 시가 · 종가 밖이 아닌 이상한 봉은 뺀다.
 // 그날의 모양은 그날까지의 봉만으로 정한다(뒤의 날을 쓰지 않음). 지난 기록을 센 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다.
 // 커넥터 · db 는 부르지 않는다. 글자는 textContent 로만 넣는다. adxzone.js 다음에 불러온다(#chartAdx 바로 뒤에 칸을 둔다).
+// 2026-12-28 01:10: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartCdlGo) — 누르면 cmpcdl.js 가 비교 탭 "캔들 모양 견주기" 표를 연다.
 // cdlRows · cdlShape · cdlKinds · cdlDays · cdlFwd · cdlApart · cdlWilson · cdlSum · cdlTable 은 node 로 테스트할 수 있다.
 const CDL_HS = [1, 5, 20], CDL_SPANS = [["1년", 252], ["전체", 0]], CDL_NMIN = 10, CDL_LIST = 8, CDL_BARS = 30;
 const CDL_DOJI = 0.1, CDL_TAIL = 2;   // 표시용 관습값(고정)
@@ -144,6 +145,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       hit.slice(-CDL_LIST).reverse().forEach(x => { const tr = add(tb2, "tr"); add(tr, "th", ymd(x.d), "num").scope = "row"; add(tr, "td", x.k.map(nameOf).join(" · ")); add(tr, "td", pct(x.r), "num " + tone(x.r));
         const f = x.i + 5 < R.length ? (R[x.i + 5].c / R[x.i].c - 1) * 100 : null; add(tr, "td", f == null ? "아직" : pct(f), "num " + (f == null ? "" : tone(f))); });
     } else add(dt, "p", "센 기간에 정해 둔 모양이 나온 날이 없습니다.");
+    const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartCdlGo"; go.dataset.n = String(span); go.dataset.h = String(hz); go.dataset.k = lastD.k[0] || "";   // 누르면 cmpcdl.js 가 같은 기간 · 며칠 뒤 · 모양으로 연다(2026-12-28 01:10)
     add(box, "small", "모양 정의(그날 봉만, 장악형은 전날 봉까지): 도지 = 몸통 ≤ 하루 폭의 10%. 긴 아래꼬리 = 아래꼬리 ≥ 몸통의 2배 · 위꼬리 ≤ 몸통. 긴 위꼬리 = 그 반대. 상승 · 하락 장악형 = 전날과 반대 색 봉의 몸통이 전날 몸통을 감쌈. "
       + "앞뒤 흐름(내린 뒤의 망치 등)은 따지지 않으며, 기준은 흔히 쓰는 값으로 정해 두고 결과를 보고 바꾸지 않았습니다. 한 날이 두 모양에 함께 들 수 있습니다. "
       + "N거래일 뒤 = 그날 종가에서 N거래일 뒤 종가까지의 등락, 모든 날 = 센 기간의 모든 날에서 같은 N거래일 뒤 등락(견줄 기준). \"오른 비율\" 아래 작은 글씨 = 서로 N거래일 이상 떨어진 날만 남겨 센 비율과 95% 윌슨 구간(" + CDL_NMIN + "번 이상일 때만). 대기 = 아직 N거래일이 안 지난 날. "

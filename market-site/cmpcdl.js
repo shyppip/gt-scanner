@@ -1,0 +1,141 @@
+// cmpcdl.js — 비교 탭 "캔들 모양 견주기" 표 (2026-12-28 01:10 개발 작업).
+// 관심종목마다 고른 캔들 모양(도지 · 긴 아래꼬리 · 긴 위꼬리 · 상승 장악형 · 하락 장악형)이 센 기간에 몇 번 나왔는지,
+// 그날 종가에서 N(1 · 5 · 20)거래일 뒤까지 등락의 가운데 값을 같은 기간 "모든 날"과 나란히, 그리고 마지막 봉의 모양을 한 표로 견준다.
+// 계산은 차트 탭 "캔들 모양이 이랬던 날 뒤" 칸과 같은 cdlTable · cdlDays(candle.js) — 두 화면 값이 늘 같다. 모양 기준도 candle.js 그대로(고정).
+// 가격은 저장된 확정 일봉. 커넥터 · db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 지난 기록을 센 것일 뿐 — 모양을 신호로 쓰지 않고, 방향 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다. 머리글 정렬은 값 순서일 뿐 순위가 아니다.
+// candle.js · compare.js(cmpScope* · cmpColor · cddGoTo) · adxcmp.js 다음에, cmpseen.js 앞에 불러온다.
+// 차트 탭 칸의 "비교 탭에서 관심종목 전체와 보기" 단추(candle.js #chartCdlGo, data-n = 기간 · data-h = 며칠 뒤 · data-k = 마지막 봉 첫 모양)를 누르면 같은 기간 · 며칠 뒤 · 모양으로 연다.
+// cdcRow · cdcSort · cdcCount 는 node 로 테스트할 수 있다.
+const CDC_KEY = "cmp-cdl-v1", CDC_SORTS = ["order", "n", "med", "base", "ago"];
+// sym, T = cdlTable(rows, span, h) 결과, kind = CDL_KINDS 의 key 하나, lastK = 마지막 봉의 모양 목록
+function cdcRow(sym, T, kind, lastK) {
+  const K = T.rows.find(x => x.key === kind) || null, R = T.R, li = K && K.idx.length ? K.idx[K.idx.length - 1] : null;
+  return { sym, T, K, kind, have: R.length, n: K ? K.n : 0, lastK: Array.isArray(lastK) ? lastK : [],
+    med: K && K.sp.n ? K.sp.med : null, base: T.base.n ? T.base.med : null, gap: K && K.sp.n && T.base.n ? K.sp.med - T.base.med : null,
+    lastDay: li == null ? null : R[li].d, ago: li == null ? null : R.length - 1 - li, date: R.length ? R[R.length - 1].d : null };
+}
+// 값으로 줄을 세운다. 값이 없는 줄은 늘 맨 아래, 입력은 바꾸지 않는다. 같은 값이면 내 순서
+function cdcSort(rows, key, dir) {
+  if (key === "order" || CDC_SORTS.indexOf(key) < 0) return rows.slice();
+  return rows.map((x, i) => ({ x, i, v: x[key] })).sort((a, b) => (a.v == null) - (b.v == null) || (a.v == null ? 0 : (a.v - b.v) * dir) || a.i - b.i).map(o => o.x);
+}
+// 화면 한 자리(0.05%p) 반올림 기준으로 그 모양 뒤 가운데 값이 모든 날보다 높았던 · 낮았던 · 거의 같았던 종목, 겹침 없는 날이 nmin 번 이상인 종목, 마지막 봉이 그 모양인 종목
+function cdcCount(rows, nmin) {
+  const L = rows.filter(x => x.gap != null), s = v => (v >= 0.05 ? 1 : v <= -0.05 ? -1 : 0), pick = q => L.filter(x => s(x.gap) === q).map(x => x.sym);
+  return { n: L.length, hi: pick(1), lo: pick(-1), same: pick(0), enough: rows.filter(x => x.K && x.K.apart.n >= (nmin || 10)).map(x => x.sym),
+    now: rows.filter(x => x.lastK.indexOf(x.kind) >= 0).map(x => x.sym) };
+}
+if (typeof module !== "undefined") module.exports = { CDC_SORTS, cdcRow, cdcSort, cdcCount };
+
+if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof cdlTable === "function") (function () {
+  const S = { key: "order", dir: -1, kind: "doji", n: 252, h: 5 };
+  const okKind = k => CDL_KINDS.some(x => x[0] === k), okN = n => CDL_SPANS.some(x => x[1] === n), okH = h => CDL_HS.indexOf(h) >= 0;
+  try { const v = (localStorage.getItem(CDC_KEY) || "").split("|"); if (okKind(v[0])) S.kind = v[0]; if (v[1] != null && v[1] !== "" && okN(+v[1])) S.n = +v[1]; if (okH(+v[2])) S.h = +v[2]; } catch (e) { /* 기본 도지 · 1년 · 5거래일 */ }
+  const save = () => { try { localStorage.setItem(CDC_KEY, S.kind + "|" + S.n + "|" + S.h); } catch (e) { /* 기억 못 해도 동작 */ } };
+  const make = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+  const $id = id => document.getElementById(id), ymd = d => d.slice(2).replace(/-/g, "/");
+  const pct = v => (v == null ? "–" : (Math.abs(v) < 0.05 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%"), tone = v => (v == null || Math.abs(v) < 0.05 ? "" : v < 0 ? "down" : "up");
+  const per = r => (r == null ? "–" : Math.round(r * 100) + "%");
+  const MARK = { doji: "+", hammer: "▲", star: "▼", bull: "⇑", bear: "⇓" }, nameOf = k => (CDL_KINDS.find(x => x[0] === k) || [k, k])[1];
+  function box() {
+    let b = $id("cmpCdlBox");
+    if (!b) {
+      if (!$id("cmpFoot")) return null;
+      b = make("section"); b.id = "cmpCdlBox"; b.setAttribute("aria-label", "캔들 모양 견주기");
+      const st = make("style"), T = "#cmpCdlTable";
+      st.textContent = "#cmpCdlBox{display:flex;flex-direction:column;gap:10px}#cmpCdlBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpCdlBox .seg{align-self:flex-start;flex-wrap:wrap}#cmpCdlBox .seg button{min-height:40px}#cmpCdlBox .cdcsegs{display:flex;flex-wrap:wrap;gap:8px}"
+        + "#cmpCdlBox .cdck{display:inline-block;min-width:1.1em;text-align:center;color:var(--vwap)}"
+        + T + " th," + T + " td{white-space:nowrap}" + T + " thead th{padding:0;vertical-align:bottom}" + T + " thead th:first-child{width:19%}"
+        + T + " thead th button{width:100%;min-height:44px;padding:9px 6px 9px 0;font-size:11.5px;line-height:1.3;text-align:right;color:var(--soft);white-space:normal;word-break:keep-all}" + T + " thead th:first-child button{text-align:left;padding-left:12px}"
+        + T + " thead th button span," + T + " thead th button small{display:block}" + T + " thead th button small{font-size:10.5px;font-weight:400;color:var(--muted)}" + T + " thead th[aria-sort] button span{color:var(--ink);font-weight:600}"
+        + T + " tbody th{vertical-align:top}" + T + " tbody th .go{padding:9px 2px 9px 12px}" + T + " td{padding:9px 6px 9px 0;font-size:12.5px;vertical-align:top}" + T + " td.cdcm{font-weight:600}"
+        + T + " td small{display:block;font-family:var(--body);font-size:11px;font-weight:400;color:var(--muted);line-height:1.35;white-space:normal;word-break:keep-all}" + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:12px;white-space:normal}"
+        + T + " tbody tr[data-cdcnow] td.cdcl{color:var(--ink);font-weight:700}"
+        + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:4px;font-size:11.5px}" + T + " td small{font-size:10.5px}" + T + " thead th button{padding-right:4px}}";
+      b.appendChild(st);
+      b.appendChild(make("h2", "캔들 모양이 나온 날 뒤 (지난 기간)", "dsh"));
+      const segs = make("div", null, "cdcsegs");
+      const seg = (id, label, list, key) => { const g = make("div", null, "seg"); g.id = id; g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
+        list.forEach(([t, v]) => { const x = make("button", t); x.type = "button"; x.dataset[key] = String(v); g.appendChild(x); }); segs.appendChild(g); };
+      seg("cmpCdlKind", "캔들 모양", CDL_KINDS.map(x => [MARK[x[0]] + " " + x[1], x[0]]), "cdck");
+      seg("cmpCdlSpan", "센 기간", CDL_SPANS, "cdcn");
+      seg("cmpCdlH", "며칠 뒤", CDL_HS.map(h => [h + "일 뒤", h]), "cdch");
+      b.appendChild(segs);
+      b.appendChild(cmpScopeSeg("cmpCdlScope", "캔들 모양 견주기"));
+      const put = (tag, id, cls) => { const x = make(tag, null, cls); x.id = id; b.appendChild(x); return x; };
+      put("p", "cmpCdlSum", "foot").setAttribute("role", "status");
+      const t = make("table"); t.id = "cmpCdlTable"; t.setAttribute("aria-label", "종목별 고른 캔들 모양이 나온 날 수와 며칠 뒤 등락, 모든 날과 견주기"); put("div", "cmpCdlWrap", "tbl").appendChild(t);
+      put("p", "cmpCdlFoot", "foot");
+      b.addEventListener("click", e => {
+        const k = e.target.closest("button[data-cdck]"), n = e.target.closest("button[data-cdcn]"), hb = e.target.closest("button[data-cdch]"), s = e.target.closest("button[data-cdcs]"), o = e.target.closest("button[data-cdco]");
+        if (k && okKind(k.dataset.cdck)) { S.kind = k.dataset.cdck; save(); paint(); }
+        else if (n && okN(+n.dataset.cdcn)) { S.n = +n.dataset.cdcn; save(); paint(); }
+        else if (hb && okH(+hb.dataset.cdch)) { S.h = +hb.dataset.cdch; save(); paint(); }
+        else if (s) { const key = s.dataset.cdcs; if (key !== "order" && S.key === key) S.dir *= -1; else { S.key = key; S.dir = -1; } paint(); const f = b.querySelector('[data-cdcs="' + key + '"]'); if (f) f.focus({ preventScroll: true }); }
+        else if (o) openChart(o.dataset.cdco);
+      });
+    }
+    const a = ["cmpAdxBox", "cmpTgdBox", "cmpAvxBox", "cmpTrlBox", "cmpFlpBox", "cmpMpcBox", "cmpDgrBox", "cmpFoot"].map($id).find(Boolean);   // 비교 탭 맨 아래(ADX 표 다음)
+    if (a && b.previousElementSibling !== a) a.after(b);
+    return b;
+  }
+  function paint() {
+    if (typeof cmp === "undefined" || !cmp.ready || !box()) return;
+    try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
+    document.querySelectorAll("#cmpCdlKind button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.cdck === S.kind)));
+    document.querySelectorAll("#cmpCdlSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.cdcn === S.n)));
+    document.querySelectorAll("#cmpCdlH button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.cdch === S.h)));
+    const t = $id("cmpCdlTable"), sum = $id("cmpCdlSum"), wrap = $id("cmpCdlWrap"), foot = $id("cmpCdlFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
+    const syms = cmpScopeNow().filter(s => books[s] && books[s].rows); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const h = S.h, kn = nameOf(S.kind);
+    const rows = syms.map(s => { const T = cdlTable(books[s].rows, S.n, h), R = T.R, lk = R.length >= 2 ? cdlDays(R.slice(-2)).pop().k : []; return cdcRow(s, T, S.kind, lk); });
+    wrap.hidden = false;
+    const hr = make("tr");
+    [["order", "종목", ""], ["n", "나온 날", "몇 번"], ["med", h + "일 뒤", "그 모양 뒤"], ["base", h + "일 뒤", "모든 날"], ["ago", "마지막 봉", "최근 나온 날"]].forEach(c => {
+      const th = make("th"), bt = make("button"), on = S.key === c[0] && c[0] !== "order"; th.scope = "col"; bt.type = "button"; bt.dataset.cdcs = c[0];
+      bt.appendChild(make("span", c[1] + (on ? (S.dir > 0 ? " ▲" : " ▼") : ""))); if (c[2]) bt.appendChild(make("small", c[2]));
+      bt.setAttribute("aria-label", c[0] === "order" ? "내 순서로 되돌리기" : c[0] === "ago" ? "최근 나온 날이 몇 거래일 전인지 순으로 정렬" : c[1] + " " + c[2] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S.dir > 0 ? "ascending" : "descending");
+      th.appendChild(bt); hr.appendChild(th); });
+    t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
+    cdcSort(rows, S.key, S.dir).forEach(x => {
+      const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.cdco = x.sym;
+      const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
+      if (x.have < 3) { const td = make("td", "시가 · 고가 · 저가 · 종가가 모두 있는 저장 일봉이 " + x.have + "일뿐이라 셀 수 없음", "soft"); td.colSpan = 4; tr.appendChild(td); return; }
+      const cell = (text, small, cls, title) => { const td = make("td", text, "num " + (cls || "")); if (small) td.appendChild(make("small", small)); if (title) td.title = title; tr.appendChild(td); return td; };
+      const K = x.K, ap = K.apart;
+      cell(x.n + "번", K.wait ? "대기 " + K.wait : x.n ? "" : "없음");
+      if (x.med == null) cell("–", x.n ? "아직 " + h + "거래일 안 지남" : "", "");
+      else cell(pct(x.med), "오른 " + per(K.sp.ratio) + (ap.n < CDL_NMIN ? " · 표본 부족" : ""), "cdcm " + tone(x.med),
+        K.sp.n + "번, 평균 " + pct(K.sp.mean) + (ap.n >= CDL_NMIN && K.ci ? ", 겹침 없이 " + ap.n + "번 오른 " + per(ap.ratio) + " (95% " + per(K.ci[0]) + "~" + per(K.ci[1]) + ")" : ", 겹침 없는 날 " + ap.n + "번 — 구간 계산 안 함"));
+      cell(pct(x.base), "오른 " + per(x.T.base.ratio), tone(x.base), x.T.base.n + "번 중");
+      const lt = x.lastK.length ? x.lastK.map(k => MARK[k]).join("") : "–";
+      const td = cell(lt, x.lastDay ? ymd(x.lastDay) : "센 기간에 없음", "cdcl",
+        (x.lastK.length ? "마지막 봉 " + (x.date ? ymd(x.date) : "") + ": " + x.lastK.map(nameOf).join(" · ") : "마지막 봉은 정해 둔 다섯 모양 아님") + (x.lastDay ? ". " + kn + " 최근 " + ymd(x.lastDay) : ""));
+      if (x.lastDay) td.appendChild(make("small", x.ago ? x.ago + "거래일 전" : "마지막 봉"));
+      td.setAttribute("aria-label", (x.lastK.length ? "마지막 봉 " + x.lastK.map(nameOf).join(" · ") : "마지막 봉 정해 둔 모양 아님") + ", " + kn + (x.lastDay ? " 최근 " + ymd(x.lastDay) : " 센 기간에 없음"));
+      if (x.lastK.indexOf(S.kind) >= 0) tr.dataset.cdcnow = "1";
+    });
+    const C = cdcCount(rows, CDL_NMIN), last = rows.map(x => x.date).filter(Boolean).sort().pop(), tot = rows.reduce((s, x) => s + x.n, 0);
+    const part = (l, w) => (l.length ? w + " " + l.length + "개" : "");
+    let msg = (S.n ? "최근 1년" : "저장 전체") + " " + kn + " 모두 " + tot + "번. ";
+    if (!C.n) msg += h + "거래일 뒤를 셀 수 있는 " + kn + "이 나온 종목이 없습니다.";
+    else msg += h + "거래일 뒤 가운데 값이 같은 종목의 모든 날보다 " + [part(C.hi, "높았던 종목"), part(C.lo, "낮았던 종목"), part(C.same, "거의 같았던 종목")].filter(Boolean).join(", ") + " / " + C.n + "개. "
+      + (C.enough.length ? "서로 겹치지 않는 날이 " + CDL_NMIN + "번 이상인 종목은 " + C.enough.length + "개뿐이라" : "어느 종목도 서로 겹치지 않는 날이 " + CDL_NMIN + "번이 안 돼") + " 차이는 우연일 수 있습니다.";
+    if (C.now.length) msg += " 마지막 봉이 " + kn + "인 종목: " + C.now.join(" · ") + ".";
+    sum.textContent = msg;
+    const odd = rows.filter(x => x.date && last && x.date !== last);
+    foot.textContent = (odd.length ? "마지막 거래일이 다른 종목: " + odd.map(x => x.sym + " " + ymd(x.date)).join(", ") + ". " : "")
+      + "모양 정의는 차트 탭 \"캔들 모양이 이랬던 날 뒤\" 칸과 같음(그날 봉만, 장악형은 전날 봉까지): 도지 = 몸통 ≤ 하루 폭의 10%, 긴 아래꼬리 = 아래꼬리 ≥ 몸통의 2배 · 위꼬리 ≤ 몸통, 긴 위꼬리 = 그 반대, 상승 · 하락 장악형 = 전날과 반대 색 봉의 몸통이 전날 몸통을 감쌈. 앞뒤 흐름은 따지지 않음. "
+      + h + "일 뒤 = 그날 종가에서 " + h + "거래일 뒤 종가까지 등락의 가운데 값, 모든 날 = 같은 기간 모든 날의 같은 값(견줄 기준). 작은 글씨 오른 % = 그 뒤 오른 비율, 표본 부족 = 서로 " + h + "거래일 이상 떨어진 날이 " + CDL_NMIN + "번이 안 됨, 대기 = 아직 " + h + "거래일이 안 지난 날. "
+      + "마지막 봉 = 맨 끝 확정 봉의 모양 기호(+ 도지 · ▲ 긴 아래꼬리 · ▼ 긴 위꼬리 · ⇑ 상승 장악형 · ⇓ 하락 장악형, 고른 모양이면 굵게), 아래 작은 글씨 = 고른 모양이 가장 최근 나온 날. 칸을 길게 누르거나 마우스를 올리면 평균 · 95% 구간. "
+      + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영)" + (last ? " " + ymd(last) + "까지" : "") + ", 1년 = 최근 252거래일. 시가 · 고가 · 저가는 공급자 기준이라 다른 곳의 캔들과 조금 다를 수 있고, 종목끼리 같이 움직여 서로 독립인 셈이 아닙니다. "
+      + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며 매수·매도 추천이 아닙니다.";
+  }
+  const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
+  const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
+  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartCdlGo");
+    if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
+    else if (go) { if (okN(+go.dataset.n)) S.n = +go.dataset.n; if (okH(+go.dataset.h)) S.h = +go.dataset.h; if (okKind(go.dataset.k)) S.kind = go.dataset.k; save(); showTab("compare"); cddGoTo("cmpCdlBox"); } }, true);   // 누른 단추가 다시 그려지며 사라지므로 먼저(capture) 듣는다
+  document.addEventListener("books-ready", () => setTimeout(later, 0));
+})();
