@@ -1,0 +1,119 @@
+// rptmove.js — 보고서 탭 "브리핑 뒤 움직임" 칸 (2026-12-27 개발 작업).
+// 내 브리핑(data/report.json)의 종목 후보마다 "브리핑 기준가 → 이 화면에 저장된 마지막 종가" 단순 등락률, 거래일 수,
+// 그 사이 종가 최고 · 최저, 같은 날짜 구간의 QQQ 등락률을 보인다. 브리핑이 며칠 전 것인지도 한 줄로 알린다.
+// report.js 는 고치지 않는다: #reportBody 가 다시 그려질 때(MutationObserver) 브리핑 배너 바로 아래에 칸 하나를 끼운다.
+// 과거 기록을 셈한 것일 뿐 새 점수 · 순위 · 앞으로의 움직임이 아니다. 줄 순서는 브리핑에 적힌 순서 그대로.
+(function () {
+  // ── 계산부(화면 없이 node 로 시험 가능) ──
+  // "regular_close 2026-12-17 16:00 ET (…)" → "2026-12-17"
+  function rpmBaseDay(t) { const m = /(\d{4}-\d{2}-\d{2})/.exec(String(t || "")); return m ? m[1] : null; }
+  // 두 날짜(YYYY-MM-DD) 사이 달력 일수 b − a
+  function rpmDaysBetween(a, b) { return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5); }
+  // rows: [{d, c}] 오래된 것부터. base: 브리핑 기준가, day: 기준일. 반환:
+  //  {ok:false, why:"rows"|"base"|"day"|"early"} 또는
+  //  {ok:true, day, last, lastDay, chg(비율), n(기준일 뒤 거래일 수), same(기준일 저장 종가|null), gap(브리핑 기준가 대 같은 날 저장 종가 차이 비율|null),
+  //   hi, hiDay, lo, loDay (n ≥ 2 일 때만, 기준일 뒤 종가 가운데)}
+  function rpmMove(rows, base, day) {
+    if (!Array.isArray(rows) || !rows.length) return { ok: false, why: "rows" };
+    if (!(typeof base === "number" && base > 0)) return { ok: false, why: "base" };
+    if (!day) return { ok: false, why: "day" };
+    if (rows[0].d > day) return { ok: false, why: "early" };   // 저장 일봉이 기준일보다 늦게 시작
+    const last = rows[rows.length - 1];
+    let same = null; const after = [];
+    for (const r of rows) { if (r.d === day) same = r.c; else if (r.d > day && typeof r.c === "number") after.push(r); }
+    const out = { ok: true, day, last: last.c, lastDay: last.d, chg: last.c / base - 1, n: after.length, same, gap: same != null ? same / base - 1 : null };
+    if (after.length >= 2) {
+      let hi = after[0], lo = after[0];
+      for (const r of after) { if (r.c > hi.c) hi = r; if (r.c < lo.c) lo = r; }
+      out.hi = hi.c; out.hiDay = hi.d; out.lo = lo.c; out.loDay = lo.d;
+    }
+    return out;
+  }
+  // 같은 날짜 구간(day 종가 → end 종가)의 견줄 종목 등락률. 두 날 모두 저장 종가가 있어야 함.
+  function rpmBench(rows, day, end) {
+    if (!Array.isArray(rows) || !day || !end) return null;
+    let a = null, b = null;
+    for (const r of rows) { if (r.d === day) a = r.c; if (r.d === end) b = r.c; }
+    return a > 0 && b > 0 ? b / a - 1 : null;
+  }
+  const RPM = { rpmBaseDay, rpmDaysBetween, rpmMove, rpmBench };
+  if (typeof module !== "undefined" && module.exports) module.exports = RPM;
+  if (typeof document === "undefined") return;
+  window.RPM = RPM;
+
+  // ── 화면 ──
+  const BENCH = "QQQ";
+  const css = document.createElement("style");
+  css.textContent = ".rpm{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}"
+    + ".rpm h3{margin:0;font-size:15px;font-weight:600}.rpm .rpmage{margin:0;font-size:13px;color:var(--soft)}.rpm .rpmage b{color:var(--ink);font-weight:600}"
+    + ".rpmlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}"
+    + ".rpmrow{border-top:1px solid var(--line);padding:9px 0;display:flex;flex-direction:column;gap:3px}"
+    + ".rpmtop{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.rpmtop b{font-size:15px;font-weight:600}"
+    + ".rpmchg{margin-left:auto;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.rpmchg.up{color:var(--up)}.rpmchg.dn{color:var(--down)}"
+    + ".rpmsub{font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rpmwarn{font-size:12.5px;color:var(--warn,#e0a83a)}"
+    + ".rpmnote{margin:0;font-size:12px;color:var(--muted)}";
+  document.head.appendChild(css);
+
+  const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10);
+  const usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pc = v => (Math.abs(v) < 0.00005 ? "0.0" : (v > 0 ? "+" : "\u2212") + Math.abs(v * 100).toFixed(1)) + "%";
+  const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const todayKst = () => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); } catch (e) { return null; } };
+
+  function rpmBuild(d) {
+    const box = mk("section", "rpm"); box.setAttribute("aria-label", "브리핑 뒤 움직임");
+    box.appendChild(mk("h3", "", "브리핑 뒤 움직임"));
+    const age = mk("p", "rpmage"), tk = todayKst();
+    const ago = tk && /^\d{4}-\d{2}-\d{2}$/.test(String(d.date_kst || "")) ? rpmDaysBetween(d.date_kst, tk) : null;
+    age.appendChild(document.createTextNode("이 브리핑은 " + (d.date_kst || "날짜 모름") + " 것"));
+    if (ago != null && ago >= 0) { age.appendChild(document.createTextNode(" — 오늘(한국시간 " + md(tk) + ") 기준 ")); age.appendChild(mk("b", "", ago === 0 ? "오늘" : ago + "일 지남")); }
+    age.appendChild(document.createTextNode(". 아래는 브리핑 기준가에서 이 화면에 저장된 마지막 종가까지 얼마나 움직였는지입니다."));
+    box.appendChild(age);
+    const list = mk("ol", "rpmlist"); let anyZero = false, endLo = null, endHi = null;
+    const benchRows = books[BENCH] ? books[BENCH].rows : null;
+    for (const s of d.stocks || []) {
+      const li = mk("li", "rpmrow"), top = mk("div", "rpmtop");
+      top.appendChild(mk("b", "", s.ticker || "?"));
+      li.appendChild(top);
+      const day = rpmBaseDay(s.baseline_time), has = s.ticker && books[s.ticker];
+      const M = has ? rpmMove(books[s.ticker].rows, s.baseline_price, day) : { ok: false, why: "rows" };
+      if (!M.ok) {
+        li.appendChild(mk("div", "rpmsub", M.why === "rows" ? "이 종목의 일봉이 이 화면에 저장되어 있지 않아 셈하지 않았습니다." : M.why === "base" ? "브리핑에 기준가가 없어 셈하지 않았습니다." : M.why === "day" ? "브리핑 기준가의 날짜를 읽지 못해 셈하지 않았습니다." : "저장 일봉이 브리핑 기준일보다 늦게 시작해 셈하지 않았습니다."));
+        list.appendChild(li); continue;
+      }
+      const ch = mk("span", "rpmchg " + (M.chg > 0.00005 ? "up" : M.chg < -0.00005 ? "dn" : ""), pc(M.chg));
+      top.appendChild(ch);
+      li.appendChild(mk("div", "rpmsub", usd(s.baseline_price) + "(" + md(day) + " 브리핑 기준가) → " + usd(M.last) + "(" + md(M.lastDay) + " 저장 종가) · 기준일 뒤 " + M.n + "거래일"));
+      if (M.n === 0) anyZero = true;
+      if (!endLo || M.lastDay < endLo) endLo = M.lastDay;
+      if (!endHi || M.lastDay > endHi) endHi = M.lastDay;
+      if (M.n >= 2) li.appendChild(mk("div", "rpmsub", "그 사이 종가 최고 " + usd(M.hi) + "(" + md(M.hiDay) + ", 기준가 대비 " + pc(M.hi / s.baseline_price - 1) + ") · 최저 " + usd(M.lo) + "(" + md(M.loDay) + ", " + pc(M.lo / s.baseline_price - 1) + ")"));
+      if (M.n >= 1 && s.ticker !== BENCH) {
+        const bq = rpmBench(benchRows, day, M.lastDay);
+        li.appendChild(mk("div", "rpmsub", bq == null ? "같은 날짜 구간의 " + BENCH + " 저장 종가가 없어 견주지 않았습니다." : "같은 날짜 구간(" + md(day) + " → " + md(M.lastDay) + " 종가) " + BENCH + " " + pc(bq)));
+      }
+      if (M.gap != null && Math.abs(M.gap) >= 0.01) li.appendChild(mk("div", "rpmwarn", "브리핑 기준가와 이 화면의 같은 날(" + md(day) + ") 종가 " + usd(M.same) + "가 " + pc(M.gap) + " 다릅니다 — 출처 · 시각 차이일 수 있으니 원문을 확인하세요."));
+      if (Math.abs(M.chg) >= 0.5) li.appendChild(mk("div", "rpmwarn", "움직임이 50% 넘게 큽니다 — 그 사이 주식 분할 등이 있었는지 확인하세요(이 칸은 분할을 따로 맞추지 않습니다)."));
+      list.appendChild(li);
+    }
+    box.appendChild(list);
+    if (anyZero) box.appendChild(mk("p", "rpmnote", "기준일 뒤 저장된 종가가 아직 없는 종목은 0거래일로 나옵니다. 화면 위 \"이어 보기\"로 빠진 거래일을 채우면 그 날짜까지 다시 셉니다."));
+    box.appendChild(mk("p", "rpmnote", "단순 종가 등락률(배당 미포함)입니다. 브리핑 기준가는 브리핑에 적힌 값, 종가는 이 화면에 저장된 일별 시세" + (!endLo ? "" : endLo === endHi ? "(마지막 날 " + md(endLo) + ")" : "(종목마다 마지막 날이 다름: " + md(endLo) + " ~ " + md(endHi) + ")") + "입니다. 지나간 기록일 뿐이며 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않습니다."));
+    return box;
+  }
+
+  function rpmPaint() {
+    const host = document.getElementById("reportBody");
+    if (!host || typeof R === "undefined" || R.state !== "ok" || !R.data) return;
+    if (host.querySelector(":scope > .rpm")) return;
+    const banner = host.querySelector(":scope > .rbanner");
+    if (!banner) return;
+    let box;
+    try { box = rpmBuild(R.data); } catch (e) { box = mk("section", "rpm"); box.appendChild(mk("h3", "", "브리핑 뒤 움직임")); box.appendChild(mk("p", "rpmnote", "셈하지 못했습니다(" + (e && e.message ? e.message : "알 수 없는 오류") + ").")); }
+    banner.after(box);
+  }
+
+  const host = document.getElementById("reportBody");
+  if (host && typeof MutationObserver === "function") new MutationObserver(rpmPaint).observe(host, { childList: true });
+  document.addEventListener("books-ready", () => setTimeout(rpmPaint, 0));
+})();
