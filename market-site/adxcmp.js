@@ -4,6 +4,7 @@
 // 계산은 차트 탭 "추세가 강했던 날 · 약했던 날 뒤 (ADX)" 칸과 같은 함수(adxzone.js adzTable · adzWeek · adzWkCell) — 두 화면 값이 늘 같다. 이 파일에 ADX 셈을 따로 만들지 않는다.
 // 25 · 20 · 14 · 5거래일 전은 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9). 가격은 저장된 확정 일봉. 커넥터 · db 는 부르지 않는다.
 // 지금 상태를 잰 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-27 17:50 회차: 표를 그릴 때마다 cmpExpGive("adx", …)로 넘겨 표 아래 "ADX 표 내보내기"(cmpexport.js)가 글 · CSV 로 옮겨 적는다.
 // adxzone.js · compare.js(cmpScope* · cmpColor · cddGoTo) · togcmp.js 다음에 불러온다. adcSpan · adcRow · adcSort · adcCount 는 node 로 테스트할 수 있다.
 const ADC_KEYS = ["order", "adx", "di", "ch", "wk", "strong"], ADC_NKEY = "cmp-adx-span", ADC_SPANS = [[252, "1년"], [0, "전체"]], ADC_FLAT = 0.05;
 const ADC_ZN = { up: "강한 오름", dn: "강한 내림", weak: "추세 약함", mid: "그 사이" };
@@ -87,6 +88,16 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
   }
+  // 2026-12-27 17:50 회차: 그린 표를 cmpexport.js "ADX 표 내보내기"에 넘긴다(화면 정렬 · 범위 · 기간 그대로, 새 계산 없음). 내보내기 칸이 실패해도 표는 그대로
+  function give(P) {
+    try {
+      if (typeof cmpExpGive !== "function") return;
+      if (!P) { cmpExpGive("adx", { rows: [] }); return; }
+      const h = P.cols.find(c => c[0] === S.key);
+      cmpExpGive("adx", { scope: cmpScopeName(), sort: S.key === "order" || !h ? "내 순서" : h[1] + (S.dir < 0 ? " 높은 순" : " 낮은 순"),
+        rows: adcSort(P.rows, S.key, S.dir).map(x => Object.assign({}, x, { date: x.to })), adx: { span: S.span, spanName: P.sp, C: P.C, hi: ADZ_HI, lo: ADZ_LO } });
+    } catch (e) { /* 내보내기 칸만 못 채움 */ }
+  }
   function setSpan(v) { const n = adcSpan(v); if (n === S.span) return; S.span = n; try { localStorage.setItem(ADC_NKEY, String(n)); } catch (e) { /* 기억만 못 함 */ } }
   function head(t, cols) {
     const hr = make("tr");
@@ -101,7 +112,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpAdxSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.adcn === S.span)));
     const t = $id("cmpAdxTable"), sum = $id("cmpAdxSum"), wrap = $id("cmpAdxWrap"), foot = $id("cmpAdxFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { give(null); sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
     const rows = syms.map(s => adcRow(s, adzTable(books[s].rows, S.span), S.span, typeof adzWeek === "function" ? adzWeek(books[s].rows) : null)), C = adcCount(rows), sp = spanName(S.span);
     wrap.hidden = false; t.setAttribute("aria-label", "종목별 지금 ADX 와 구간 · 며칠째, +DI 와 −DI 의 차이, 5거래일 전보다 세졌는지, 주봉 ADX, 고른 기간에 강한 추세였던 날의 몫");
     const cols = [["order", "종목", "센 날"], ["adx", "지금 ADX", "구간 · 며칠째"], ["di", "DI 차이", "+DI − −DI"], ["ch", "5일 전보다", "ADX 변화"], ["wk", "주봉 ADX", "구간 · 몇 주째"], ["strong", "강한 추세", sp + " 중 날 몫"]];
@@ -121,6 +132,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       const s = make("td", per(x.strong), "num"); s.appendChild(make("small", "오름 " + x.nUp + " · 내림 " + x.nDn)); s.appendChild(make("small", "약함 " + x.nWeak + " · 사이 " + x.nMid));
       s.title = x.total + "거래일 가운데 ADX " + ADZ_HI + " 이상 " + (x.nUp + x.nDn) + "일 · " + ADZ_LO + " 이하 " + x.nWeak + "일(" + per(x.weakP) + ")"; tr.appendChild(s);
     });
+    give({ rows, C, sp, cols });
     if (!C.n) sum.textContent = "저장된 일봉이 ADX 를 셀 만큼(" + (ADZ_N * 2 + 2) + "거래일) 쌓인 종목이 없습니다.";
     else sum.textContent = "마지막 거래일(" + ymd(C.k) + ") 기준 강한 오름 추세 " + C.up.length + "개" + names(C.up) + " · 강한 내림 추세 " + C.dn.length + "개" + names(C.dn) + " · 추세 약함 " + C.weak.length + "개" + names(C.weak) + " · 그 사이 " + C.mid.length + "개" + names(C.mid) + " / " + C.day + "개. "
       + (C.fresh.length ? "그날 구간이 바뀐 종목: " + C.fresh.join("·") + ". " : "그날 구간이 바뀐 종목은 없습니다. ")
