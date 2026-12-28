@@ -32,7 +32,17 @@
   function rpnWhen(at) { const k = new Date(at + 9 * 3600000), p = n => String(n).padStart(2, "0"); return (k.getUTCMonth() + 1) + "/" + k.getUTCDate() + "(" + "일월화수목금토"[k.getUTCDay()] + ") " + p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); }
   // 지난 시간 글: "21시간 전" · "2일 3시간 전"
   function rpnAgo(at, now) { const h = Math.max(0, Math.floor((now - at) / 3600000)), d = Math.floor(h / 24); return (d ? d + "일" + (h % 24 ? " " + (h % 24) + "시간" : "") : h + "시간") + " 전"; }
-  const RPN = { rpnCalc, rpnCloseOn, rpnPct, rpnWhen, rpnAgo, RPN_KEEP };
+  // 칸 맨 위 안내 나누기(2026-12-29 00:30 개발 작업, 로드맵 J · 후보 12): st = watchNowState() 값, hasLoad = watchNowLoad 가 있는지, hm = 시각 글 함수.
+  //   반환 {msg: 평소 안내 글(""이면 감춤), why: 실패 까닭 원문(""이면 실패 줄 감춤), pre: 실패 줄 머리}. 실패 줄은 다른 칸과 같은 짧은 안내 + "까닭 보기"(topbar.js tpbPut)로 그린다.
+  function rpnSayOf(st, hasLoad, hm) {
+    const fix = t => String(t || "").replace("'지금 새로 받기'", "'지금 가격 받기'");
+    if (!hasLoad || !st) return { msg: "지금 가격을 받는 기능(관심종목 탭)이 없어 저장 종가만 보입니다.", why: "", pre: "" };
+    if (st.busy) return { msg: "지금 가격을 받는 중…", why: "", pre: "" };
+    if (st.at) return { msg: "아래 파란 줄 = 지금 가격으로 본 등락(" + hm(st.at) + " 한국시간에 받음 · Stock Relay · 관심종목 탭과 같은 값).", why: st.msg ? fix(st.msg) : "", pre: "마지막 시도는 실패 · " };
+    if (st.msg || st.stop) return { msg: "", why: fix(st.msg || st.stop), pre: "지금 가격: " };
+    return { msg: "\"지금 가격 받기\"를 누르면 종목마다 지금 가격으로 본 등락이 파란 줄로 더해집니다.", why: "", pre: "" };
+  }
+  const RPN = { rpnCalc, rpnCloseOn, rpnPct, rpnWhen, rpnAgo, rpnSayOf, RPN_KEEP };
   if (typeof module !== "undefined" && module.exports) module.exports = RPN;
   if (typeof document === "undefined") return;
 
@@ -40,7 +50,8 @@
   const BENCH = "QQQ";
   const css = document.createElement("style");
   css.textContent = ".rpnbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rpnbar button{min-height:40px}"
-    + ".rpnmsg{margin:0;font-size:12.5px;color:var(--soft);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}"
+    + ".rpnmsg{margin:0;font-size:12.5px;color:var(--soft);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}.rpnmsg[hidden],.rpnwhy[hidden]{display:none!important}"
+    + ".rpnwhy{flex:1 1 100%;min-width:0;font-size:12.5px;color:var(--soft)}"
     + ".rpnow{font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;border-left:3px solid var(--ma20);padding-left:7px}"
     + ".rpnow b{font-weight:600;color:var(--ink)}.rpnow b.up{color:var(--up)}.rpnow b.dn{color:var(--down)}.rpnow .rpnold{color:var(--warn,#e0a83a)}";
   document.head.appendChild(css);
@@ -82,14 +93,15 @@
       bar.appendChild(b); bar.appendChild(mk("p", "rpnmsg"));
       const age = box.querySelector(":scope > .rpmage"); if (age) age.after(bar); else box.appendChild(bar);
     }
-    const st = nowState(), msg = bar.querySelector(".rpnmsg"), btn = bar.querySelector("button"), fix = t => String(t || "").replace("'지금 새로 받기'", "'지금 가격 받기'");
-    if (typeof window.watchNowLoad !== "function" || !st) { btn.hidden = true; msg.textContent = "지금 가격을 받는 기능(관심종목 탭)이 없어 저장 종가만 보입니다."; return; }
-    btn.hidden = false; btn.disabled = !!st.busy;
+    if (!bar.querySelector(":scope > .rpnwhy")) bar.appendChild(mk("div", "rpnwhy"));   // 실패 줄(예전 막대에는 없을 수 있어 따로 붙인다)
+    const st = nowState(), msg = bar.querySelector(".rpnmsg"), btn = bar.querySelector("button"), why = bar.querySelector(":scope > .rpnwhy");
     const hm = at => { const k = new Date(at + 9 * 3600000), p = n => String(n).padStart(2, "0"); return p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); };
-    msg.textContent = st.busy ? "지금 가격을 받는 중…"
-      : st.at ? "아래 파란 줄 = 지금 가격으로 본 등락(" + hm(st.at) + " 한국시간에 받음 · Stock Relay · 관심종목 탭과 같은 값)." + (st.msg ? " 마지막 시도는 실패: " + fix(st.msg) : "")
-      : st.msg || st.stop ? "지금 가격을 받지 못했습니다: " + fix(st.msg || st.stop)
-      : "\"지금 가격 받기\"를 누르면 종목마다 지금 가격으로 본 등락이 파란 줄로 더해집니다.";
+    const has = typeof window.watchNowLoad === "function", S = rpnSayOf(st, has, hm);
+    btn.hidden = !(has && st); btn.disabled = !!(st && st.busy);
+    msg.textContent = S.msg; msg.hidden = !S.msg;
+    if (S.why && typeof tpbPut === "function") { why.hidden = false; tpbPut(why, S.why, "", S.pre); }   // 다른 칸과 같은 "지금 가격: 〈짧은 까닭〉 · 〈할 일〉" + "까닭 보기"(다시 받기는 옆 "지금 가격 받기" 단추)
+    else if (S.why) { why.hidden = false; why.textContent = (S.pre === "지금 가격: " ? "지금 가격을 받지 못했습니다: " : "마지막 시도는 실패: ") + S.why; }
+    else { why.hidden = true; if (why.tpbF) why.tpbF.key = null; why.classList.remove("uierr"); }
   }
 
   function paint() {
