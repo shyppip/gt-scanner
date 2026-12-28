@@ -6,6 +6,7 @@
 //   ③ rpmText 글 ④ rteText 글(테마 ETF 움직임을 받았을 때만, 안 받았으면 "아직 받지 않음" 한 줄) 을 빈 줄로 이어 붙이고,
 //   각 글 끝의 같은 안내 문구는 빼고 맨 끝에 한 번만 붙인다. 새로 부르는 일 없음(이미 받은 값 · 저장 일봉만).
 // rptmove.js 는 고치지 않는다(window.RPM.rpmText 를 씀). rptetf.js 에는 받은 값을 읽는 window.rteGot() 한 줄만 더함.
+// (14:31) 머리 아래 "[자료 기준]" 줄(rpbSources): 저장 일봉 마지막 거래일 · 지금 가격 받은 시각 · 테마 ETF 받은 시각.
 // 글은 모두 textContent / textarea.value. 브리핑 값을 옮길 뿐 새 점수 · 순위 · 매수 · 매도 판단을 만들지 않는다.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -45,14 +46,59 @@
     }
     return out;
   }
-  // d = report.json, mv = rpmText 글 | "", etf = rteText 글 | "" | null(받지 않음), now = ms → 글 | ""(브리핑 없음)
-  function rpbText(d, mv, etf, now) {
+  // (2026-12-28 14:31 개발 작업) 묶음 글 머리 아래 "[자료 기준]" — 글에 든 값이 언제 것인지 한곳에.
+  // d = report.json, rowsOf(sym) → 저장 일봉 [{d,c}] | null, liveOf(sym) → {price, at, live} | null, etfAt = 테마 ETF 받은 ms | null, now = ms
+  // → 줄 배열(브리핑 없음 → []). 새로 부르는 일 없음. 지금 가격은 6시간 안(RPB_KEEP)의 것만 셈(rptmove.js RPM_KEEP 와 같음).
+  const RPB_KEEP = 6 * 3600000;
+  function rpbKst(at) { const k = new Date(at + 9 * 3600000), p = n => String(n).padStart(2, "0"); return (k.getUTCMonth() + 1) + "/" + k.getUTCDate() + " " + p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); }
+  function rpbSources(d, rowsOf, liveOf, etfAt, now) {
+    if (!d) return [];
+    const st = Array.isArray(d.stocks) ? d.stocks : [], syms = [];
+    st.forEach(s => { if (s && s.ticker && syms.indexOf(String(s.ticker)) === -1) syms.push(String(s.ticker)); });
+    const out = ["[자료 기준] (이 글에 든 값이 언제 것인지)"];
+    // ① 저장 일봉: 브리핑 종목 가운데 저장 일봉이 있는 수, 그 마지막 날짜 범위
+    let nRows = 0, lo = null, hi = null;
+    syms.forEach(t => {
+      let rows = null; try { rows = typeof rowsOf === "function" ? rowsOf(t) : null; } catch (e) { rows = null; }
+      if (!Array.isArray(rows) || !rows.length) return;
+      let last = null; rows.forEach(r => { if (r && typeof r.d === "string" && r.c > 0 && (last == null || r.d > last)) last = r.d; });
+      if (!last) return;
+      nRows++; if (lo == null || last < lo) lo = last; if (hi == null || last > hi) hi = last;
+    });
+    if (!syms.length) out.push("- 저장 일봉: 브리핑 종목 없음");
+    else if (!nRows) out.push("- 저장 일봉: 브리핑 종목 " + syms.length + "개 가운데 저장 일봉 있는 종목 없음");
+    else {
+      let L = "- 저장 일봉(확정 종가): 브리핑 종목 " + syms.length + "개 가운데 " + nRows + "개, 마지막 거래일 " + (lo === hi ? lo : lo + " ~ " + hi);
+      // 기준일 = 브리핑 기준가 날짜(baseline_time 안 YYYY-MM-DD, 미국 거래일) 가운데 가장 늦은 것. 한국 날짜(date_kst)와 견주지 않음.
+      let bd = null; st.forEach(s => { const m = /(\d{4}-\d{2}-\d{2})/.exec(String(s && s.baseline_time || "")); if (m && (bd == null || m[1] > bd)) bd = m[1]; });
+      if (bd && hi <= bd) L += " — 브리핑 기준가 날짜(" + bd + ") 뒤 저장 종가 아직 없음";
+      else if (bd) L += " (브리핑 기준가 날짜 " + bd + " 뒤 종가 있음)";
+      out.push(L);
+    }
+    // ② 지금 가격(관심종목 탭에서 받은 값)
+    let nLive = 0, a0 = null, a1 = null, kinds = {};
+    syms.forEach(t => {
+      let g = null; try { g = typeof liveOf === "function" ? liveOf(t) : null; } catch (e) { g = null; }
+      if (!g || !(g.price > 0) || !isFinite(g.price) || !(g.at > 0) || (now > 0 && now - g.at > RPB_KEEP)) return;
+      nLive++; if (a0 == null || g.at < a0) a0 = g.at; if (a1 == null || g.at > a1) a1 = g.at;
+      kinds[g.live ? "실시간 참고 호가" : "15분 늦은 체결가"] = 1;
+    });
+    if (!nLive) out.push("- 지금 가격: 6시간 안에 받은 값 없음(관심종목 탭 · 보고서 탭 \"지금 가격 받기\"로 받을 수 있음)");
+    else out.push("- 지금 가격: " + nLive + "개 종목, " + (rpbKst(a0) === rpbKst(a1) ? rpbKst(a0) : rpbKst(a0) + " ~ " + rpbKst(a1)) + " 한국시간 · " + Object.keys(kinds).join(" · ") + " · Stock Relay");
+    // ③ 테마 ETF
+    out.push(etfAt > 0 ? "- 테마 ETF 일봉: " + rpbKst(etfAt) + " 한국시간에 받음 · Stock Relay(20분 넘게 늦은 값까지)" : "- 테마 ETF 일봉: 아직 받지 않음");
+    out.push("- 브리핑 테마 · 종목 후보: 보고서(" + (d.date_kst || "날짜 모름") + ")에 적힌 값 그대로");
+    return out;
+  }
+  // d = report.json, mv = rpmText 글 | "", etf = rteText 글 | "" | null(받지 않음), now = ms, src = rpbSources 줄 배열(없으면 뺌) → 글 | ""(브리핑 없음)
+  function rpbText(d, mv, etf, now, src) {
     if (!d) return "";
     const p2 = n => String(n).padStart(2, "0");
     const out = [];
     let head = "[내 브리핑 글 묶음] 브리핑 " + (d.date_kst || "날짜 모름");
     if (now > 0) { const k = new Date(now + 9 * 3600000); head += " · 글 만든 때 " + (k.getUTCMonth() + 1) + "/" + k.getUTCDate() + " " + p2(k.getUTCHours()) + ":" + p2(k.getUTCMinutes()) + " 한국시간"; }
     out.push(head);
+    if (Array.isArray(src) && src.length) { out.push(""); src.forEach(L => out.push(String(L))); }
     const b = rpbBrief(d);
     if (b.length) { out.push(""); b.forEach(L => out.push(L)); }
     const m = rpbStrip(mv);
@@ -66,7 +112,7 @@
     out.push(RPB_END);
     return out.join("\n");
   }
-  const RPB = { rpbStrip, rpbBrief, rpbText, RPB_END };
+  const RPB = { rpbStrip, rpbBrief, rpbText, rpbSources, rpbKst, RPB_END, RPB_KEEP };
   if (typeof module !== "undefined" && module.exports) module.exports = RPB;
   if (typeof document === "undefined") return;
 
@@ -89,7 +135,7 @@
     const b = mk("button", "wbtn", "보고서 글 한 번에 복사"); b.type = "button"; b.dataset.rpb = "copy";
     b.title = "브리핑 테마 · 종목 후보, 브리핑 뒤 움직임, 받은 테마 ETF 움직임을 한 글로 묶어 복사합니다";
     box.appendChild(b);
-    box.appendChild(mk("p", "rpbhelp", "브리핑 테마 순위 · 종목 후보 + 위 \"브리핑 뒤 움직임\" + 받은 테마 ETF 움직임을 한 글로 묶습니다(새로 부르는 일 없음)."));
+    box.appendChild(mk("p", "rpbhelp", "브리핑 테마 순위 · 종목 후보 + 위 \"브리핑 뒤 움직임\" + 받은 테마 ETF 움직임을 한 글로 묶고, 맨 위에 값들이 언제 것인지(자료 기준)를 적습니다(새로 부르는 일 없음)."));
     const w = mk("div", "rpbw"); w.hidden = true;
     const ta = mk("textarea"); ta.readOnly = true; ta.rows = 10; ta.setAttribute("aria-label", "보고서 글 묶음");
     w.appendChild(ta); w.appendChild(mk("p", "rpbsay"));
@@ -101,13 +147,16 @@
     const d = data(), w = box && box.querySelector(".rpbw"); if (!w || !d) return;
     const ta = w.querySelector("textarea"), say = w.querySelector(".rpbsay"), now = Date.now();
     const getLive = sym => { try { return typeof window.watchNowGet === "function" ? window.watchNowGet(sym) : null; } catch (e) { return null; } };
-    let mv = "", etf = null;
+    const rowsOf = sym => (typeof books !== "undefined" && books[sym] ? books[sym].rows : null);
+    let mv = "", etf = null, etfAt = null, src = [];
     try { if (window.RPM && typeof window.RPM.rpmText === "function") mv = window.RPM.rpmText(d, sym => (typeof books !== "undefined" && books[sym] ? books[sym].rows : null), todayKst(), getLive, now); } catch (e) { mv = ""; }
     try {
       const g = typeof window.rteGot === "function" ? window.rteGot() : null;
-      if (g && window.RTE && typeof window.RTE.rteText === "function") etf = window.RTE.rteText(d, g.rows, g.day, g.at);
+      if (g && window.RTE && typeof window.RTE.rteText === "function") { etf = window.RTE.rteText(d, g.rows, g.day, g.at); etfAt = g.at > 0 ? g.at : null; }
     } catch (e) { etf = null; }
-    const t = rpbText(d, mv, etf, now);
+    if (etf == null) etfAt = null;
+    try { src = rpbSources(d, rowsOf, getLive, etfAt, now); } catch (e) { src = []; }
+    const t = rpbText(d, mv, etf, now, src);
     w.hidden = false; ta.value = t; ta.scrollTop = 0;
     if (!t) { say.textContent = "글로 만들 브리핑이 없습니다."; return; }
     let ok = false;
