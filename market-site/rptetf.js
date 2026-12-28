@@ -127,7 +127,15 @@
     const rows = rteRows({ bars: o.bars }); if (!rows || !Object.keys(rows).length) return null;
     return { rows, at: o.at };
   }
-  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteNone, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk, rteText, rtePack, rteUnpack, RTE_KEEP_H };
+  // 실패 줄 나누기(2026-12-29 00:50 개발 작업, 로드맵 J · 후보 12): st = {busy, rows(받은 값 있음), msg(실패 까닭 원문)} →
+  //   {why: 실패 까닭 원문(""이면 실패 줄 감춤), pre: 실패 줄 머리}. 실패 줄은 rptnow.js 와 같은 짧은 안내 + "까닭 보기"(topbar.js tpbPut)로 그린다.
+  //   받은 값이 없으면 "테마 ETF 일봉: ", 받은 값이 있는데 마지막 시도만 실패면 "마지막 시도는 실패 · ". 받는 중에는 감춤.
+  function rteSayOf(st) {
+    const o = st || {}, w = String(o.msg || "").trim();
+    if (o.busy || !w) return { why: "", pre: "" };
+    return { why: w, pre: o.rows ? "마지막 시도는 실패 · " : "테마 ETF 일봉: " };
+  }
+  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteNone, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk, rteText, rtePack, rteUnpack, rteSayOf, RTE_KEEP_H };
   if (typeof module !== "undefined" && module.exports) module.exports = RTE;
   if (typeof document === "undefined") return;
 
@@ -141,7 +149,8 @@
     return S.rows && S.day ? { rows: S.rows, day: S.day, at: S.at } : null; };
   const css = document.createElement("style");
   css.textContent = ".rtebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 4px}.rtebar button{min-height:40px}"
-    + ".rtemsg{margin:0;font-size:12.5px;color:var(--soft);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}"
+    + ".rtemsg{margin:0;font-size:12.5px;color:var(--soft);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}.rtemsg[hidden],.rtewhy[hidden]{display:none!important}"
+    + ".rtewhy{flex:1 1 100%;min-width:0;font-size:12.5px;color:var(--soft)}"
     + ".rteline{margin-top:6px;font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;border-left:3px solid var(--ma20);padding-left:7px}"
     + ".rteline b{font-weight:600;color:var(--ink)}.rteline b.up{color:var(--up)}.rteline b.dn{color:var(--down)}.rteline b.rtenone{color:var(--soft)}.rteline .rtewarn{color:var(--warn,#e0a83a)}"
     + ".rtesub{display:block;margin-top:2px;font-size:12px;color:var(--soft)}"
@@ -191,15 +200,23 @@
 
   function say(bar, d) {
     const btn = bar.querySelector("button"), msg = bar.querySelector(".rtemsg"), list = etfs(d);
+    // 00:50 개발 작업: 실패 줄(.rtewhy)을 따로 둔다 — 예전 막대에는 없을 수 있어 여기서 붙인다(글로 복사 칸 앞)
+    let why = bar.querySelector(":scope > .rtewhy");
+    if (!why) { why = mk("div", "rtewhy"); const cw = bar.querySelector(":scope > .rtecopy"); if (cw) cw.before(why); else bar.appendChild(why); }
+    const hideWhy = () => { why.hidden = true; if (why.tpbF) why.tpbF.key = null; why.classList.remove("uierr"); };
     btn.disabled = S.busy;
-    if (!S.day) { btn.hidden = true; msg.textContent = "브리핑 종목 기준가 날짜를 읽지 못해 테마 ETF 움직임을 셈하지 않습니다."; return; }
+    if (!S.day) { btn.hidden = true; msg.hidden = false; msg.textContent = "브리핑 종목 기준가 날짜를 읽지 못해 테마 ETF 움직임을 셈하지 않습니다."; hideWhy(); return; }
     btn.hidden = false;
+    const W = rteSayOf({ busy: S.busy, rows: !!S.rows, msg: S.msg }), fold = W.why && typeof tpbPut === "function";
     msg.textContent = S.busy ? "테마 ETF 일봉을 받는 중…"
       : S.rows ? (S.saved ? "이 기기에 저장해 둔 값(" + ago(S.at) + " 전에 받음) · " : "") + "아래 파란 줄 = 브리핑 기준일(" + md(S.day) + ") 종가 → 받은 마지막 일봉 종가(" + hm(S.at) + " 한국시간에 받음 · Stock Relay · 분할 반영 · 20분 넘게 늦은 값, 장중이면 마지막 봉은 덜 끝난 봉)."
         + (S.saved ? " 저장해 둔 값은 " + RTE_KEEP_H + "시간 지나거나 브리핑 기준일이 바뀌면 버립니다 — 새 값은 단추를 다시 누르면 받습니다." : "")
-        + (S.msg ? " 마지막 시도는 실패: " + S.msg : "")
-      : S.msg ? "테마 ETF 일봉을 받지 못했습니다: " + S.msg
+        + (S.msg && !fold ? " 마지막 시도는 실패: " + S.msg : "")
+      : S.msg ? (fold ? "" : "테마 ETF 일봉을 받지 못했습니다: " + S.msg)
       : "\"테마 ETF 움직임 받기\"를 누르면 " + list.join(" · ") + " 가 브리핑 기준일(" + md(S.day) + ") 뒤 얼마나 움직였는지 줄마다 더합니다(Stock Relay 한 번 부름).";
+    msg.hidden = !msg.textContent;
+    // 다른 칸과 같은 "테마 ETF 일봉: 〈짧은 까닭〉 · 〈할 일〉" + "까닭 보기"(다시 받기는 옆 "테마 ETF 움직임 받기" 단추). tpbPut 이 없으면 예전 글 그대로(위 msg)
+    if (fold) { why.hidden = false; tpbPut(why, W.why, "", W.pre); } else hideWhy();
   }
 
   // 15:10 개발 작업: 저장해 둔 값 되살리기(브리핑 기준일마다 한 번만 시도) · 받은 뒤 저장. 저장이 막혀도 화면은 그대로.
