@@ -120,6 +120,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const st = document.createElement("style"), B = "#chartTrl";
     st.textContent = B + "{align-items:stretch}" + B + " .tlbig{font-size:15px;color:var(--ink);font-weight:500}" + B + " .tlh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " .tlout{display:flex;flex-direction:column;gap:8px}"
       + B + " .seg{align-self:flex-start;background:var(--bg);max-width:100%}" + B + " .seg button{min-height:40px;padding:6px 12px}" + B + " .seg button:disabled{opacity:.4;cursor:default}"
+      + "@media (max-width:339.98px){" + B + " .seg button{padding:6px 9px}}"   // 2026-12-29 05:31 개발 작업: 320px 에서 "−5% … −30%" 단추 줄이 화면보다 3.9px 넓어 페이지가 옆으로 밀리던 것
       + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere}" + B + " thead th{font-size:12px;color:var(--soft)}"
       + B + " thead th[data-on]," + B + " tr[data-on] th{color:var(--ink);font-weight:700}" + B + " th:first-child{text-align:left;width:34%}" + B + " .tlw th:first-child{width:25%}" + B + " .tlm th:first-child{width:18%}" + B + " td small," + B + " th small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.35}";
     document.head.appendChild(st);
