@@ -4,6 +4,7 @@
 // 지난 일을 적기만 한다 — 다음 발표의 방향·폭 예측, 점수, 매수·매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
 // compare.js(cmpScope*·cmpDdPct·cddGoTo)·earnmove.js 다음에 불러온다. emcRow·emcSort·emcFlow·emcFlowSort 는 node 로 테스트할 수 있다.
 // "앞뒤 흐름" 보기(2026-12-25): 발표 앞 N거래일 · 직후 하루 · 뒤 N거래일을 종목마다 한 줄로. 셈은 차트 탭 "발표 앞뒤 흐름"과 같은 epaEvents·epaMed(earnpath.js)를 그대로 부른다.
+// 2026-12-28 10:31: "앞뒤 흐름" 보기에서 종목 이름을 누르면 차트 탭 칸 맨 위가 아니라 그 안 "발표 앞뒤 흐름"(#chartEpa)으로 내려가 2초 테두리(emcLandAt · emcLand). 새 계산 없음.
 // moves = emvMoves 결과(최신이 앞), sum = emvSummary 결과
 function emcRow(sym, moves, sum) {
   const done = moves.filter(x => !x.wait), wait = moves.filter(x => x.wait);
@@ -35,7 +36,13 @@ function emcFlowSort(list, key, dir, recent) {
   const val = x => (recent ? (x.last ? x.last[key] : null) : x.V[key].v);
   return list.map((x, i) => ({ x, i, v: val(x) })).sort((a, b) => (a.v == null) - (b.v == null) || (a.v == null ? 0 : (a.v - b.v) * dir) || a.i - b.i).map(o => o.x);
 }
-if (typeof module !== "undefined") module.exports = { emcRow, emcSort, emcFlow, emcFlowSort };
+// 2026-12-28 10:31: "발표 앞뒤 흐름" 윗변(top, 화면 기준)을 따라오는 줄(bar 높이) 바로 아래 6px 에 놓을 스크롤 값 → 숫자 | null(이미 거기면 · 값이 이상하면)
+function emcLandAt(top, bar, y, max) {
+  if (![top, bar, y, max].every(v => typeof v === "number" && isFinite(v))) return null;
+  const to = Math.max(0, Math.min(Math.max(0, max), Math.round(y + top - bar - 6)));
+  return Math.abs(to - y) < 4 ? null : to;
+}
+if (typeof module !== "undefined") module.exports = { emcRow, emcSort, emcFlow, emcFlowSort, emcLandAt };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { state: "idle", data: null, key: "order", dir: -1, view: "day", n: 10, net: false, recent: false, fkey: "order", fdir: -1 };
@@ -165,5 +172,27 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   document.addEventListener("click", e => { if (!e.target.closest) return; if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); else if (e.target.closest("#chartEmGo")) { showTab("compare"); cddGoTo("cmpEmBox"); } else if (e.target.closest("#chartEpaGo")) { const g = e.target.closest("#chartEpaGo"); S.view = "flow"; S.n = +g.dataset.n || S.n; S.net = g.dataset.net === "1"; showTab("compare"); cddGoTo("cmpEmBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
   // 2026-12-28 10:12: 종목 이름 → 차트 탭 "실적 발표 때 움직임" 칸. "앞뒤 흐름" 보기일 때만 그 칸 "발표 앞뒤 흐름"의 거래일 · QQQ 빼기를 표와 같게(cmpgo.js CGO_PRE). "직후 하루" 보기는 N 을 쓰지 않아 그대로 둔다
-  window.emcGoPre = () => { if (S.view === "flow" && typeof window.epaSetPick === "function") window.epaSetPick(S.n, !!S.net); };
+  window.emcGoPre = sym => { if (S.view !== "flow") return; if (typeof window.epaSetPick === "function") window.epaSetPick(S.n, !!S.net); emcLand(String(sym || "").trim().toUpperCase()); };
+  // 2026-12-28 10:31: qfGo 가 칸(#chartEm)을 화면 위로 맞춘 뒤(칸 윗변이 0.9초 그대로이거나 3.5초가 지나면 — ui.js jumpAim 이 0.6초 제자리 · 3초에 끝나므로 그 뒤) 그 안 "발표 앞뒤 흐름 · 종목"(#chartEpa)을 따라오는 줄 바로 아래로 한 번 옮기고 2초 테두리.
+  // 칸은 자료가 올 때 다시 그려지므로 100ms 마다 다시 찾는다. 사람이 화면을 만지거나(wheel · touchstart · keydown · pointerdown) 7초가 지나면 그만둔다. 그 종목 "발표 앞뒤 흐름"이 없으면(발표일 · 시세 부족) 칸 맨 위 그대로
+  let landRun = 0;
+  { const st = document.createElement("style"); st.textContent = "#chartEpa.emchit{outline:2px solid var(--ma20);outline-offset:3px}"; document.head.appendChild(st); }
+  function emcLand(sym) {
+    const me = ++landRun, t0 = Date.now(), ev = ["wheel", "touchstart", "keydown", "pointerdown"]; let at = 0, top = null, still = 0, stop = false;
+    const quit = () => { stop = true; }; ev.forEach(n => addEventListener(n, quit, { passive: true }));
+    const clear = () => document.querySelectorAll("#chartEpa.emchit").forEach(x => x.classList.remove("emchit"));
+    const end = () => { ev.forEach(n => removeEventListener(n, quit)); clear(); };
+    const mine = () => { const b = $id("chartEpa"), h = b && b.firstElementChild; return b && h && sym && h.textContent.endsWith(" · " + sym) ? b : null; };
+    const step = () => {
+      const now = Date.now(); if (me !== landRun || (stop && !at) || now - t0 > 7000 || (at && now - at > 2000) || currentTab !== "chart") return end();
+      const card = $id("chartEm"), b = mine();
+      if (b && card && !at) { const y = card.getBoundingClientRect().top; if (top === null || Math.abs(y - top) > 1) { top = y; still = now; }
+        if (now - still >= 900 || now - t0 > 3500) { at = now;
+          const bar = ["uiJump", "cmpJump", "watchJump"].map($id).find(x => x && x.offsetHeight), to = emcLandAt(b.getBoundingClientRect().top, bar ? bar.offsetHeight : 0, scrollY, document.documentElement.scrollHeight - innerHeight);
+          if (!stop && to != null) scrollTo({ top: to, behavior: "auto" }); } }
+      if (b && at && !b.classList.contains("emchit")) { clear(); b.classList.add("emchit"); }
+      setTimeout(step, 100);
+    };
+    setTimeout(step, 100);
+  }
 })();
