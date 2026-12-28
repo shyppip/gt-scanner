@@ -164,4 +164,6 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
   document.addEventListener("click", e => { if (!e.target.closest) return; if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); else if (e.target.closest("#chartEmGo")) { showTab("compare"); cddGoTo("cmpEmBox"); } else if (e.target.closest("#chartEpaGo")) { const g = e.target.closest("#chartEpaGo"); S.view = "flow"; S.n = +g.dataset.n || S.n; S.net = g.dataset.net === "1"; showTab("compare"); cddGoTo("cmpEmBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
+  // 2026-12-28 10:12: 종목 이름 → 차트 탭 "실적 발표 때 움직임" 칸. "앞뒤 흐름" 보기일 때만 그 칸 "발표 앞뒤 흐름"의 거래일 · QQQ 빼기를 표와 같게(cmpgo.js CGO_PRE). "직후 하루" 보기는 N 을 쓰지 않아 그대로 둔다
+  window.emcGoPre = () => { if (S.view === "flow" && typeof window.epaSetPick === "function") window.epaSetPick(S.n, !!S.net); };
 })();

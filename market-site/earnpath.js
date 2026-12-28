@@ -102,4 +102,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (old && old.parentNode === box) old.replaceWith(b); else box.appendChild(b);
   }
   window.epaPaint = paint;
+  // 2026-12-28 10:12: 비교 탭 "실적 발표 때 움직임" 표("앞뒤 흐름" 보기)의 종목 이름을 누를 때 earncmp.js emcGoPre 가 부른다 — 앞뒤 거래일(5 · 10 · 20)과 "QQQ 를 빼고"를 맞춤.
+  // n 은 EPA_NS 안의 값만, q 는 true/false 일 때만 본다(맞는 것만 바꿈). 바뀐 것이 없으면 다시 그리지 않음. 이 칸은 기억(localStorage)하지 않으므로 그대로 둔다
+  window.epaSetPick = (v, q) => { let ch = false; const k = v == null || v === "" ? NaN : +v; if (EPA_NS.indexOf(k) >= 0 && k !== n) { n = k; ch = true; } if (typeof q === "boolean" && q !== net) { net = q; ch = true; } if (ch && last) { try { paint(...last); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } } };
 })();

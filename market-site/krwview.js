@@ -135,6 +135,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartKrwGo"; go.dataset.n = String(cur ? cur.n : span);   // 누르면 krwcmp.js 가 같은 기간으로 연다
   }
   window.paintChartKrw = paint;
+  // 2026-12-28 10:12: 비교 탭 "원화로 보면" 표의 종목 이름을 누를 때 krwcmp.js krcGoPre 가 부른다 — 표의 기간(1 · 3 · 6개월 · 1년)으로 맞춤. 같은 값 · 목록 밖 · null · 빈 글이면 아무것도 안 함
+  window.krwSetSpan = v => { if (v == null || v === "") return; const n = +v; if (!KRW_SPANS.some(x => x[1] === n) || n === span) return; span = n; try { localStorage.setItem("krw-n", String(span)); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   // app.js 의 render() 가 부르는 paintChartMon(earnmove.js 까지 감싼 것) 뒤에 이어서 그린다
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
   // 환율을 받아 둔 동안에만, 지금 가격이 새로 오면 이 칸을 다시 그린다

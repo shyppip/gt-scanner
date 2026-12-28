@@ -113,4 +113,5 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartKrwGo");
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); else if (go) { setSpan(+go.dataset.n); showTab("compare"); cddGoTo("cmpKrwBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
+  window.krcGoPre = () => { if (typeof window.krwSetSpan === "function") window.krwSetSpan(S.n); };   // 2026-12-28 10:12: 종목 이름 → 차트 탭 "원화로 보면" 칸을 표의 기간으로(cmpgo.js CGO_PRE)
 })();
