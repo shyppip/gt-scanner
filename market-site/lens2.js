@@ -64,6 +64,13 @@ function l2EarnClean(dates, item, checked) {
   const ok = new Set(K), old = K.reduce((a, b) => (a < b ? a : b)), out = dates.filter(e => ok.has(e.date) || e.date > checked || (e.date < old && !item.left_out));
   return { dates: out, cut: dates.filter(e => e.date >= old && e.date <= checked && !ok.has(e.date)).length };
 }
+// 2026-12-29 08:50 개발 작업: 저장 모드(커넥터 없음 · SEC 공시 목록 받기 실패)의 실적일 — data/earn_days.json 의 한 종목 항목(사람이 확인한 8-K 2.02 분기 실적 발표일)을
+// l2EarnDates 와 같은 모양 [{date, when}](최신이 앞)으로 바꾼다. 날짜 형식이 아니거나 when 이 after · before · during 이 아닌 줄은 버린다. 같은 날은 한 번만. 쓸 줄이 없으면 null
+function l2EarnFromDays(item) {
+  if (!item || !Array.isArray(item.days)) return null; const seen = new Set(), out = [];
+  item.days.forEach(x => { if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.d)) || !isFinite(Date.parse(x.d)) || !/^(after|before|during)$/.test(String(x.when)) || seen.has(x.d)) return; seen.add(x.d); out.push({ date: x.d, when: x.when }); });
+  out.sort((a, b) => (a.date < b.date ? 1 : -1)); return out.length ? { dates: out, cut: 0 } : null;
+}
 // 실적일의 실제 변동: 장 마감 뒤 발표면 다음 거래일 종가 ÷ 발표일 종가, 그 밖에는 발표일 종가 ÷ 전 거래일 종가
 function l2EarnMoves(dates, daily, max) {
   const idx = {}; (daily || []).forEach((r, i) => { idx[r.t.slice(0, 10)] = i; }); const out = [];
@@ -377,7 +384,7 @@ function l2FxParse(payload) {
   if (o && typeof o === "object" && (o.status === "error" || o.code >= 400)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(o.message || "") } };
   return { err: { ok: false, why: !t.trim() ? "shape" : o ? "shape" : "json", raw } };
 }
-if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdFromBreadth, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse, l2FxFromFile };
+if (typeof module !== "undefined") module.exports = { l2EarnFromDays, l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdFromBreadth, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse, l2FxFromFile };
 
 // ───────────────────────── 화면 ─────────────────────────
 (function () {
@@ -390,6 +397,15 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
   const typing = () => { const a = document.activeElement, box = document.getElementById("lensBody"); return !!(a && box && box.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
   // 글자를 넣는 중에는 화면을 다시 그리지 않는다(입력 칸이 사라지지 않게). 입력이 끝나면 그린다
   function soft() { const X = window.LENS; if (!X) return; if (typing()) { M.pending = true; return; } M.pending = false; X.render(); }
+  // 2026-12-29 08:50 개발 작업: data/earn_days.json 으로 M.earn 채우기(저장 모드 · SEC 공시 목록 받기 실패 때). M.earnSaved = {asOf, src, n} — ⑩ 칸에 "저장본으로 셈" 줄. 파일이 없거나 종목이 없으면 M.earnSavedNone = 까닭
+  async function earnFromFile(sym) {
+    M.earnSaved = null; M.earnSavedNone = "";
+    try { if (typeof window.emvDays !== "function") throw new Error("earnmove.js 없음"); const E = await window.emvDays(); if (M.sym !== sym) return;
+      const g = E && E.items && Object.prototype.hasOwnProperty.call(E.items, sym) ? l2EarnFromDays(E.items[sym]) : null;
+      if (g) { M.earn = g; M.earnSaved = { asOf: String(E.collected_at_kst || ""), src: String(E.source || ""), n: g.dates.length }; } else M.earnSavedNone = "data/earn_days.json 에 이 종목의 확인된 발표일이 없습니다";
+    } catch (e) { if (M.sym === sym) M.earnSavedNone = "data/earn_days.json 을 읽지 못했습니다"; }
+    if (M.sym !== sym) return; window.LENS.L.earnHist = M.earn && M.earn.dates ? M.earn.dates : null; M.earnState = "ok";
+  }
   // 원/달러를 저장 파일로 채운다(M.fxSaved 에 출처 · 수집 시각). 한 번 실패하면 다시 읽지 않는다 — 08:10 개발 작업
   async function fxFromFile() { if (M.fx || M.fxBadFile || typeof window.krwFxFile !== "function") return; try { const j = await window.krwFxFile(), rows = l2FxFromFile(typeof window.krwFxRows === "function" ? window.krwFxRows(j) : j.rows); if (rows.length) { M.fx = rows; M.fxSaved = { last: rows[0].d, src: j.source ? String(j.source) : "", at: j.collected_at_kst ? String(j.collected_at_kst) : "" }; } else M.fxBadFile = true; } catch (e) { M.fxBadFile = true; } }
   // 진입 기록 · 원화 손익에 쓰는 '지금 환율' — 저장본(며칠 전 값)이면 쓰지 않는다
@@ -411,7 +427,7 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
   async function more(sym) {
     const X = window.LENS; if (!X || !X.L.daily || M.busy) return; M.busy = true; const L = X.L, m = await mcp(), fresh = () => X.L.sym === sym && typeof state !== "undefined" && state.sym === sym;
     try {
-      if (M.sym !== sym) { X.L.earnHist = null; X.L.earnSince = null; Object.assign(M, { sym, iv: null, ivState: "", oi: null, flow: null, flowState: "", earn: null, earnState: "", av: null, peers: null, peersState: "", cstop: {}, cerr: {}, adState: M.cerr.ad ? "" : M.adState }); }   // 커넥터 실패 기록은 종목을 바꾸면 비우고 다시 받는다(시장 폭도 실패했던 경우만 다시)
+      if (M.sym !== sym) { X.L.earnHist = null; X.L.earnSince = null; Object.assign(M, { sym, iv: null, ivState: "", oi: null, flow: null, flowState: "", earn: null, earnState: "", earnSaved: null, earnSavedNone: "", av: null, peers: null, peersState: "", cstop: {}, cerr: {}, adState: M.cerr.ad ? "" : M.adState }); }   // 커넥터 실패 기록은 종목을 바꾸면 비우고 다시 받는다(시장 폭도 실패했던 경우만 다시)
       if (!M.tax) { try { const r = await fetch("data/tax_kr.json"); if (r.ok) M.tax = await r.json(); } catch (e) {} }
       if (M.trades == null) await loadTrades();
       // 4′) 저장 모드(lens.js useSaved — 커넥터로 봉을 못 받음)에서는 동종업계 PER 을 저장 파일로(l2PeersSaved). 커넥터 경로의 4) 는 peersState 가 차 있어 건너뜀
@@ -423,6 +439,8 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
         try { const r = await fetch("data/breadth.json", { cache: "no-store" }); if (r.ok) b = await r.json(); } catch (e) {}
         if (!fresh()) return; const dLast = d && d.length ? d[d.length - 1].t.slice(0, 10) : "", ad = b ? l2AdFromBreadth(b.rows, dLast || cut).slice(-45) : [];
         M.mktD = d; M.ad = ad.length ? ad : null; M.adN = b && b.total ? b.total : null; M.adSaved = { cut, spyLast: dLast, adLast: M.ad ? M.ad[M.ad.length - 1].d : "", asOf: b && b.as_of ? String(b.as_of) : "", src: b && b.source ? String(b.source) : "" }; delete M.cerr.ad; M.adState = "ok"; }
+      // 4⁗) 저장 모드의 실적일(① · ⑩): 커넥터 대신 data/earn_days.json(earnmove.js emvDays). 커넥터 경로의 2) 는 earnState 가 차 있어 건너뜀 — 08:50 개발 작업
+      if (L.saved && !M.earnState) { M.earnState = "loading"; M.step = "실적 발표일(저장본)"; soft(); await earnFromFile(sym); if (!fresh()) return; }
       // 4‴) 저장 모드의 환율(⑭): 커넥터 대신 data/usdkrw.json(krwview.js krwFxFile · krwFxRows). 커넥터 경로의 5) 가 실패했을 때도 아래에서 같은 함수로 — 08:10 개발 작업
       if (L.saved && !m && !M.fx) await fxFromFile();
       if (!m) { M.step = ""; return; }
@@ -440,6 +458,7 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
         if (M.earn && M.earn.dates && typeof window.emvDays === "function") { try { const E = await window.emvDays(), g = l2EarnClean(M.earn.dates, Object.prototype.hasOwnProperty.call(E.items, sym) ? E.items[sym] : null, String(E.collected_at_kst || "").slice(0, 10)); M.earn = Object.assign({}, M.earn, { dates: g.dates, cut: g.cut }); } catch (e) { /* 확인한 발표일을 못 읽으면 예전처럼 2.02 공시 전부 */ } }
         const ka = "l2-av-" + sym, ca = read(ka, null); if (ca && Date.now() - ca.at < 7 * 86400000) M.av = ca.v;
         else if (M.earn) { M.avAsk = true; m.callTool(AV, "EARNINGS", { symbol: sym }).then(r => { const g = l2AvEarnParse(payOf(r)), q = g.q || null; if (q) { write(ka, { at: Date.now(), v: q }); if (M.sym === sym) { M.av = q; delete M.cerr.av; soft(); } } else if (M.sym === sym) { const e = new Error("relay " + g.err.why); e.code = "relay_" + g.err.why; e.relay = g.err; e.relayWhat = "실적 서프라이즈"; cfail("av", AV, e); soft(); } }).catch(e => { if (M.sym === sym) { cfail("av", AV, e); soft(); } }); }   // 허용 창이 뜨면 답을 기다리는 동안 나머지 계산이 멈추지 않게 따로 돌린다
+        if (!M.earn && M.cerr.earn) { await earnFromFile(sym); if (!fresh()) return; }   // 08:50 개발 작업: SEC 공시 목록을 못 받았으면 확인된 발표일 저장본으로
         if (!fresh()) return; L.earnHist = M.earn && M.earn.dates ? M.earn.dates : null; M.earnState = "ok"; M.pending = false; X.render(); }
       // 3) 미결제약정 + 오늘 거래가 많은 옵션(체결 흐름)
       if (!M.flowState) { M.flowState = "loading"; M.step = "옵션 미결제약정·거래량"; try { const d0 = new Date(Date.now() + 1 * 86400000).toISOString().slice(0, 10), d1 = new Date(Date.now() + 92 * 86400000).toISOString().slice(0, 10), lo = (px * 0.85).toFixed(2), hi = (px * 1.25).toFixed(2), snaps = {}, oi = {};
@@ -518,6 +537,7 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
     // ⑩ 실적
     c = card("⑩ 실적 — 예상 변동폭과 실제 변동", "문서 제3·23장: 예상 변동폭 ÷ 과거 실적일 평균 변동폭이 1.2 초과면 옵션이 과거보다 비싸고 0.8 미만이면 싸다. 실적 뒤에는 IV 가 꺼진다(기본 가정 −40%).");
     const mv = M.earn && M.earn.dates ? l2EarnMoves(M.earn.dates, d, 8) : null;
+    if (M.earnSaved && mv && mv.n) row(c, "저장본으로 셈", "확인된 발표일 " + M.earnSaved.n + "개", "커넥터로 SEC 공시 목록을 받지 못해 저장 파일로 셉니다 — data/earn_days.json(" + (M.earnSaved.src || "출처 표시 없음") + ", 수집 " + (M.earnSaved.asOf || "–") + ") · 변동은 저장 일봉" + (L.saved ? "(" + L.saved.last + " 까지)" : "") + " 기준. 예상 EPS · 서프라이즈(Alpha Vantage)는 받지 않음");
     if (mv && mv.n) { const last = M.earn.dates[0], since = last ? Math.round((Date.parse(day()) - Date.parse(last.date)) / 86400000) : null;
       row(c, "가장 최근 실적 발표", last.date.slice(5).replace("-", "/") + " (" + (last.when === "after" ? "장 마감 뒤" : last.when === "before" ? "개장 전" : "장중") + ")", since != null ? since + "일 전 · 자료: SEC 8-K 항목 2.02" + (mv.list[0] && mv.list[0].date !== last.date ? " · 이 발표 뒤 종가가 아직 없어 아래 표에는 빠짐" : "") : "");
       row(c, "과거 실적일 평균 변동", "±" + mv.avgAbs.toFixed(1) + "%", "최근 " + mv.n + "회 절댓값 평균(발표 뒤 첫 종가 기준)" + (M.earn.cut ? " · 분기 실적으로 확인되지 않은 2.02 공시 " + M.earn.cut + "건은 뺌" : ""));
@@ -525,7 +545,7 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
       const cr = o && o.call.iv ? l2Crush(px, o.strike, o.dte, o.call.iv, o.put.iv || o.call.iv) : null; if (cr) row(c, "IV −40% 일 때 스트래들", pc(cr.lossPct), "주가가 그대로이고 IV 만 40% 줄면 $" + f2(cr.before) + " → $" + f2(cr.after) + " (이론값). 양매수는 예상 변동폭을 넘게 움직여야 이익", "warn");
       const ul = el("ul", "ltags"); mv.list.forEach(x => { const a = (M.av || []).find(q => q.d === x.date); ul.appendChild(el("li", "", x.date + " · 발표 뒤 " + pc(x.move) + " (시가 갭 " + pc(x.gap) + ")" + (x.pre30 != null ? " · 발표 전 약 30일 " + pc(x.pre30) : "") + (x.post5 != null ? " · 그 뒤 4거래일 " + pc(x.post5) : "") + (a && isFinite(a.sp) ? " · EPS " + a.eps + " / 예상 " + a.est + " (" + pc(a.sp) + ")" : ""))); }); c.appendChild(ul);
       c.appendChild(el("p", "foot", (M.av ? "예상 EPS·서프라이즈: Alpha Vantage(무료, 하루 25회 한도 — 종목마다 7일 보관). " : M.cerr.av ? "예상 EPS·서프라이즈를 받지 못했습니다 — 이 탭 위 '받지 못한 칸' 줄에 이유가 있습니다. " : "예상 EPS·서프라이즈는 아직 없습니다 — 'Alpha Vantage 접근 허용' 창이 뜨면 허용을 한 번 눌러야 받습니다(무료, 하루 25회 한도). ") + "다음 실적 예정일은 일정 탭 자료를 씁니다. 멀티레그 주문은 다리별로 따로 체결될 수 있습니다.")); }
-    else row(c, "실적 발표일", M.earnState === "ok" ? "자료 없음" : "불러오는 중…", M.earnState === "ok" ? "SEC 에 8-K 실적 공시가 없는 종목입니다(ETF 등)." : "");
+    else row(c, "실적 발표일", M.earnState === "ok" ? "자료 없음" : "불러오는 중…", M.earnState === "ok" ? (M.earnSavedNone ? M.earnSavedNone + " — 저장 모드에서는 이 파일만 봅니다(ETF 는 실적 발표가 없습니다)." : "SEC 에 8-K 실적 공시가 없는 종목입니다(ETF 등).") : "");
     // ⑪ 배수와 유형
     c = card("⑪ 배수와 유형 — 지금 값이 자기 이력의 어디인가", "문서 제2장: 절대값이 아니라 위치로 본다. 자기 이력 백분위 · 동종업계 백분위 · PEG · 유형별 지표 3개.");
     const svA = !L.rawEps && L.fundState === "saved" && L.finSaved, ann = L.rawEps ? l2AnnualEps(L.rawEps) : svA ? l2AnnualEpsSaved(L.finSaved) : [], ph = ann.length ? l2PerHistory(ann, w, px) : null, fm = C.fm, base = L.fund;
