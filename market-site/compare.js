@@ -565,7 +565,7 @@ function cmpRelRender() {
 // "24시간 등락" = 마지막 체결가 ÷ (기준 시각 − 24시간)까지의 마지막 5분봉 종가 − 1. 기준 시각 T = 받은 종목들의 마지막 체결 시각 중 가장 늦은 것.
 // 계산만 하는 cmp24Inner·cmp24Now·cmp24Window·cmp24Bars·cmp24Rows 는 node 로 테스트할 수 있다(이 구역만 잘라서). 예측·추천은 만들지 않는다.
 const CMP24_BAR_MS = 5 * 60000, CMP24_DAY_MS = 24 * 3600000, CMP24_FAR_MIN = 180, CMP24_ODD_PCT = 40, CMP24_CHUNK = 15, CMP24_KEEP_MS = 60000;
-const cmp24 = { state: "idle", busy: false, rows: null, T: 0, at: 0, calls: 0, msg: "" };
+const cmp24 = { state: "idle", busy: false, rows: null, T: 0, at: 0, calls: 0, msg: "", sort: null };
 // 커넥터가 돌려준 값({ok,status,body:"…"} 또는 글자)에서 Alpaca 본문을 꺼낸다. 읽지 못하면 null
 function cmp24Inner(payload) {
   const js = v => { if (v && typeof v === "object") return v; try { return JSON.parse(String(v)); } catch (e) { return null; } };
@@ -604,7 +604,18 @@ function cmp24Rows(syms, now, refs, T) {
     return { sym, miss: "", price: n.price, at: n.at, ref: r.c, refAt, pct, gapMin, far: gapMin > CMP24_FAR_MIN, odd: Math.abs(pct) >= CMP24_ODD_PCT };
   });
 }
-if (typeof module !== "undefined") module.exports = Object.assign(module.exports || {}, { cmp24Inner, cmp24Now, cmp24Window, cmp24Bars, cmp24Rows });
+// 24시간 등락 표 정렬(2026-12-29 02:50 개발 작업): "mine" 내 순서(관심종목 순서 그대로) · "desc" 등락 높은 순 · "asc" 등락 낮은 순.
+// 값(pct)이 없는 줄(지금 가격·24시간 전 값 없음)은 늘 맨 뒤에 원래 순서대로, 등락이 같으면 원래 순서. 원래 배열은 바꾸지 않는다. 순위·점수·예측이 아니다
+const CMP24_SORTS = [["mine", "내 순서"], ["desc", "오른 순"], ["asc", "내린 순"]], CMP24_SORT_KEY = "cmp-24-sort";
+function cmp24SortPick(v) { return CMP24_SORTS.some(o => o[0] === v) ? v : "mine"; }
+function cmp24SortRows(rows, mode) {
+  const list = (rows || []).map((r, i) => ({ r, i })), m = cmp24SortPick(mode);
+  if (m === "mine") return list.map(x => x.r);
+  const has = x => x.r && typeof x.r.pct === "number" && isFinite(x.r.pct), dir = m === "asc" ? 1 : -1;
+  return list.filter(has).sort((a, b) => (a.r.pct - b.r.pct) * dir || a.i - b.i).concat(list.filter(x => !has(x))).map(x => x.r);
+}
+function cmp24SortLabel(mode) { const m = cmp24SortPick(mode); return m === "desc" ? "24시간 등락 높은 순" : m === "asc" ? "24시간 등락 낮은 순" : "내 순서"; }
+if (typeof module !== "undefined") module.exports = Object.assign(module.exports || {}, { cmp24Inner, cmp24Now, cmp24Window, cmp24Bars, cmp24Rows, cmp24SortPick, cmp24SortRows, cmp24SortLabel, CMP24_SORTS });
 // ── 여기까지 계산 함수(화면 없음) ──
 const cmp24Kst = (ms, withDay) => { const k = new Date(ms + 9 * 3600000), p = n => String(n).padStart(2, "0"); return (withDay ? p(k.getUTCMonth() + 1) + "/" + p(k.getUTCDate()) + " " : "") + p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); };
 const cmp24Money = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: v < 10 ? 3 : 2 });
@@ -620,12 +631,15 @@ function cmp24Box() {
       + "#cmp24Table th,#cmp24Table td{white-space:nowrap}#cmp24Table thead th{padding:9px 8px 9px 2px;font-size:11.5px;line-height:1.3;color:var(--soft);vertical-align:bottom}#cmp24Table thead th:first-child{padding-left:12px;width:27%}"
       + "#cmp24Table thead th small,#cmp24Table td small,#cmp24Table tbody th small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);overflow:hidden;text-overflow:ellipsis}"
       + "#cmp24Table td{padding:9px 8px 9px 2px;font-size:12.5px}#cmp24Table td.pct{font-size:13.5px;font-weight:600}#cmp24Table td small.warn{color:var(--ma5)}#cmp24Table td.soft{color:var(--muted);font-family:var(--body);font-size:12px}"
-      + "#cmp24Table tbody th .go{padding:9px 4px 9px 12px;flex-wrap:wrap;row-gap:0}#cmp24Table tbody th .go small{flex-basis:100%;padding-left:17px;text-align:left}";
+      + "#cmp24Table tbody th .go{padding:9px 4px 9px 12px;flex-wrap:wrap;row-gap:0}#cmp24Table tbody th .go small{flex-basis:100%;padding-left:17px;text-align:left}"
+      + "#cmp24Sort{align-self:flex-start;flex-wrap:wrap}#cmp24Sort[hidden]{display:none}#cmp24Sort button{min-height:40px}";
     box.appendChild(st);
     const add = (tag, id, cls, text) => { const x = document.createElement(tag); if (id) x.id = id; if (cls) x.className = cls; if (text != null) x.textContent = text; box.appendChild(x); return x; };
     add("h2", "", "dsh", "24시간 등락");
     const bar = add("div", "cmp24Bar", ""), btn = document.createElement("button"); btn.type = "button"; btn.id = "cmp24Btn"; btn.className = "wbtn on"; btn.textContent = "24시간 등락 받기"; bar.appendChild(btn);
     const stt = document.createElement("span"); stt.id = "cmp24State"; stt.setAttribute("role", "status"); bar.appendChild(stt);
+    const srt = add("div", "cmp24Sort", "seg"); srt.hidden = true; srt.setAttribute("role", "group"); srt.setAttribute("aria-label", "24시간 등락 표 순서");
+    CMP24_SORTS.forEach(o => { const b = document.createElement("button"); b.type = "button"; b.dataset.c24s = o[0]; b.textContent = o[1]; b.setAttribute("aria-pressed", "false"); srt.appendChild(b); });
     const wrap = add("div", "cmp24Wrap", "tbl"); wrap.hidden = true; wrap.appendChild(Object.assign(document.createElement("table"), { id: "cmp24Table" })).setAttribute("aria-label", "종목별 24시간 등락");
     add("p", "cmp24Foot", "foot");
   }
@@ -637,20 +651,23 @@ function cmp24Box() {
 function cmp24Render() {
   if (!cmp.ready || !cmp24Box()) return;
   const cell = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
-  const btn = $("cmp24Btn"), stt = $("cmp24State"), wrap = $("cmp24Wrap"), tb = $("cmp24Table"), foot = $("cmp24Foot");
+  const btn = $("cmp24Btn"), stt = $("cmp24State"), wrap = $("cmp24Wrap"), tb = $("cmp24Table"), foot = $("cmp24Foot"), srt = $("cmp24Sort");
+  if (cmp24.sort == null) { cmp24.sort = "mine"; try { cmp24.sort = cmp24SortPick(localStorage.getItem(CMP24_SORT_KEY)); } catch (e) { /* 저장소를 못 쓰면 내 순서 */ } }
+  if (srt) { srt.hidden = !cmp24.rows; srt.querySelectorAll("button[data-c24s]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.c24s === cmp24.sort))); }
   btn.disabled = cmp24.busy; btn.textContent = cmp24.busy ? "받는 중…" : cmp24.rows ? "다시 받기" : "24시간 등락 받기";
   stt.className = cmp24.state === "failed" ? "warn" : "";
   if (cmp24.state === "failed" && typeof tpbPut === "function") { const kept = "아래는 앞서 받은 값입니다."; tpbPut(stt, [cmp24.msg.replace(" " + kept, ""), cmp24.rows ? kept : ""], "다시 눌러 주세요"); } else stt.textContent = cmp24.msg;   // 짧은 안내 + "까닭 보기"(topbar.js)
   const base = "프리마켓·정규장·애프터마켓·야간 거래를 모두 넣어, 지금 가격(15분 늦은 마지막 체결가)을 24시간 전 가격과 견줍니다. 위 표의 \"1일\"(저장된 종가끼리 비교)과 다른 값입니다. 누를 때만 받습니다.";
   // "24시간 등락 표 내보내기"(cmpexport.js "h24", 2026-12-29 02:31 개발 작업): 받은 줄을 그대로 넘긴다. 받기 전에는 빈 줄 → 단추가 숨는다
-  const give = rows => { try { if (typeof cmpExpGive === "function") cmpExpGive("h24", { scope: "관심종목", sort: "내 순서", rows: rows || [], h24: { T: cmp24.T, at: cmp24.at, calls: cmp24.calls } }); } catch (e) { /* 내보내기가 실패해도 표는 그대로 */ } };
+  const give = rows => { try { if (typeof cmpExpGive === "function") cmpExpGive("h24", { scope: "관심종목", sort: cmp24SortLabel(cmp24.sort), rows: rows || [], h24: { T: cmp24.T, at: cmp24.at, calls: cmp24.calls } }); } catch (e) { /* 내보내기가 실패해도 표는 그대로 */ } };
   if (!cmp24.rows) { wrap.hidden = true; foot.textContent = base + " 매수·매도 추천이 아닙니다."; give(null); return; }
   wrap.hidden = false; tb.textContent = "";
   const hr = document.createElement("tr");
   [["종목", ""], ["지금", "15분 늦음"], ["24시간 전", "5분봉 종가"], ["등락", "24시간"]].forEach(h => { const th = cell("th", h[0]); th.scope = "col"; if (h[1]) th.appendChild(cell("small", h[1])); hr.appendChild(th); });
   tb.appendChild(document.createElement("thead")).appendChild(hr);
   const body = tb.appendChild(document.createElement("tbody"));
-  cmp24.rows.forEach(r => {
+  const shown = cmp24SortRows(cmp24.rows, cmp24.sort);   // 고른 순서(내 순서 · 오른 순 · 내린 순). 값 없는 줄은 맨 뒤
+  shown.forEach(r => {
     const tr = document.createElement("tr"), th = document.createElement("th"), go = cell("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.open = r.sym;
     const dot = document.createElement("i"); dot.style.background = cmpColor(r.sym); go.appendChild(dot); go.appendChild(document.createTextNode(r.sym));
     if (r.at) { const oldDay = cmp24.T - r.at > 12 * 3600000, ses = typeof rtSession === "function" ? (rtSession(r.at) || "").replace("마켓", "").replace("정규장", "정규") : "";   // 좁은 칸이라 짧게: 프리·정규·애프터·야간
@@ -671,8 +688,9 @@ function cmp24Render() {
     + (old.length ? " 마지막 체결이 기준 시각보다 30분 넘게 이른 종목: " + old.map(r => r.sym).join("·") + "." : "")
     + (odd.length ? " ±40% 이상(" + odd.map(r => r.sym).join("·") + ")은 주식 분할이나 자료 오류일 수 있어 확인이 필요합니다(이 표는 분할 미조정 값)." : "")
     + (noNow.length ? " 값이 오지 않은 종목: " + noNow.map(r => r.sym).join("·") + "." : "")
+    + (cmp24.sort !== "mine" ? " 줄 순서: " + cmp24SortLabel(cmp24.sort) + "(값이 없는 종목은 맨 뒤, 같으면 내 순서) — 보기 순서일 뿐 순위·점수·예측이 아닙니다." : "")
     + " 출처: Stock Relay 커넥터의 Alpaca 무료 자료(SIP, 15분 지연) · " + cmp24Kst(cmp24.at) + " 에 받음 · 호출 " + cmp24.calls + "번. " + base + " 계산값일 뿐 매수·매도 추천이 아닙니다.";
-  give(cmp24.rows.map(r => Object.assign({}, r)));
+  give(shown.map(r => Object.assign({}, r)));
 }
 async function cmp24Load() {
   if (cmp24.busy || !cmp.ready) return;
@@ -1065,6 +1083,8 @@ document.addEventListener("click", e => {
   const rs = e.target.closest("#cmpRelTable [data-rsort]");
   if (rs) { const key = rs.dataset.rsort; if (key === "order") cmpRel.sortKey = "order"; else if (cmpRel.sortKey === key) cmpRel.sortDir *= -1; else { cmpRel.sortKey = key; cmpRel.sortDir = -1; } try { cmpRelRender(); } catch (e2) {} return; }
   if (e.target.closest("#cmp24Btn")) { cmp24Load(); return; }
+  const c24s = e.target.closest("#cmp24Sort button[data-c24s]");
+  if (c24s) { cmp24.sort = cmp24SortPick(c24s.dataset.c24s); try { localStorage.setItem(CMP24_SORT_KEY, cmp24.sort); } catch (e2) { /* 기억 못 해도 동작 */ } try { cmp24Render(); } catch (e2) {} return; }
   const open = e.target.closest("[data-open]"); if (open) openChart(open.dataset.open);
 });
 const cmpPoint = e => { const cv = $("cmpCv"), geo = cv._geo; if (!geo) return; const px = e.clientX - cv.getBoundingClientRect().left;
