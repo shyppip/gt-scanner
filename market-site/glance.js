@@ -191,7 +191,7 @@ if (typeof document !== "undefined") (function () {
     + ".glance .glkey{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13.5px;line-height:1.5}.glance .glkey dt{color:var(--soft);white-space:nowrap}.glance .glkey dd{margin:0;min-width:0;word-break:keep-all;overflow-wrap:anywhere}.glance .glkey b{font-weight:600}"
     + ".glance .glnb{display:inline-block;max-width:100%;vertical-align:top}.glrow .glnb{word-break:keep-all}"
     + ".glrow .glte b{font-weight:600}.glrow .glte b.up{color:var(--up)}.glrow .glte b.down{color:var(--down)}"
-    + ".glrow .glteb{font:inherit;font-size:12px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:2px 10px;min-height:28px;margin-left:2px;cursor:pointer;white-space:nowrap}";   // 15:51 테마 ETF 줄 접기   // 18:10: 이름+값 한 덩어리(glSegs)
+    + ".glrow .glteb{font:inherit;font-size:12px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:2px 12px;min-height:40px;margin-left:2px;cursor:pointer;white-space:nowrap}";   // 15:51 테마 ETF 줄 접기   // 18:10: 이름+값 한 덩어리(glSegs)
   document.head.appendChild(st);
   const box = document.createElement("section"); box.className = "glance"; box.id = "glance"; box.setAttribute("aria-label", "한눈에 보기");
   hero.parentNode.insertBefore(box, hero.nextSibling);

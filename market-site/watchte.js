@@ -40,11 +40,11 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf, wteMi
   css.textContent = ".wte{padding:8px 14px 9px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;line-height:1.45}"
     + ".wte b{font-weight:600;color:var(--ink)}.wte b.up{color:var(--up)}.wte b.down{color:var(--down)}.wte small{font-size:11.5px}"
     + ".wte i{font-style:normal;font-size:11px;font-weight:600;color:var(--bg);background:var(--soft);border-radius:999px;padding:1px 8px;margin-right:6px}"
-    + ".wte button{margin-left:6px;min-height:32px;padding:2px 10px;font-size:12px}"
+    + ".wte button{margin-left:6px;min-height:40px;padding:2px 12px;font-size:12.5px}"
     + "li.wfon .wte{display:none}"   // 16:51 개발 작업: "간단히" 보기(watchfold.js 가 li 에 wfon)에서는 숨김 — 줄마다 "자세히"로 펼치면 보임
     + ".wtes{display:none;padding:0 14px 9px;font-size:12px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;line-height:1.4}li.wfon .wtes{display:block}"
     + ".wtes b{font-weight:600;color:var(--ink)}.wtes b.up{color:var(--up)}.wtes b.down{color:var(--down)}"
-    + ".wtes button{margin-left:6px;min-height:32px;padding:2px 10px;font-size:12px}"   // 17:50 개발 작업: 간단히 줄 "받으러 가기" 단추
+    + ".wtes button{margin-left:6px;min-height:40px;padding:2px 12px;font-size:12.5px}"   // 17:50 개발 작업: 간단히 줄 "받으러 가기" 단추 (2026-12-29 01:10 개발 작업: 누르는 높이 32 → 40px, ui.js ⑨ 기준)
     + ".wtes i{font-style:normal;font-size:10.5px;font-weight:600;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-right:6px}";   // 17:10 개발 작업: 간단히 보기에서만 보이는 짧은 줄(wteMini)
   document.head.appendChild(css);
   const pct = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v * 100).toFixed(1) + "%";
@@ -64,7 +64,7 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf, wteMi
       const sm = document.createElement("small"); sm.textContent = L.tail; d.appendChild(sm);
     } else {
       d.appendChild(document.createTextNode(L.text));
-      if (L.kind === "need" && typeof showTab === "function") { const bt = document.createElement("button"); bt.type = "button"; bt.className = "wbtn"; bt.dataset.wtego = "1"; bt.textContent = "보고서 탭"; d.appendChild(bt); }
+      if (L.kind === "need" && typeof showTab === "function") { const bt = document.createElement("button"); bt.type = "button"; bt.className = "wbtn"; bt.dataset.wtego = "1"; bt.textContent = "받으러 가기"; bt.setAttribute("aria-label", "보고서 탭의 테마 ETF 움직임 받기 단추로 가기"); d.appendChild(bt); }   // 2026-12-29 01:10: 글을 간단히 줄 · 차트 탭과 같은 "받으러 가기"로
     }
     return d;
   }
