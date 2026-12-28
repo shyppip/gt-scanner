@@ -129,6 +129,28 @@ function sycCdl(R, P) {
   L.push("기준은 차트 탭 “캔들 모양이 이랬던 날 뒤” 칸과 같음(도지 = 몸통이 하루 폭의 10% 이하 등, 앞뒤 흐름은 안 따짐) · 지난 기록을 센 것일 뿐 신호 · 예측 아님");
   return L;
 }
+// 2026-12-28 12:10 개발 작업: "내 브리핑" 줄에 브리핑 기준가 대비 등락(저장 마지막 확정 종가 · 같은 구간 QQQ · 지금 가격). 보고서 탭 rptmove.js · rptnow.js 와 같은 셈(단순 비율).
+// b: report.json 종목 {baseline_price, baseline_time}, R: sycRows 결과, live: trlLiveOf 값({px, at, live} | {why} | null), q: QQQ sycRows 결과 | null, sym
+// → null(기준가 없음) 또는 {base, day, last, lastDay, chg, n, early, q(같은 구간 QQQ 비율|null), now(지금 가격 대비 비율|null)} — 비율은 0.05 = 5%
+function sycBriefMove(b, R, live, q, sym) {
+  const base = b && b.baseline_price, m = /(\d{4}-\d{2}-\d{2})/.exec(String((b && b.baseline_time) || ""));
+  if (!(typeof base === "number" && base > 0 && isFinite(base)) || !m || !Array.isArray(R) || !R.length) return null;
+  const day = m[1], z = R[R.length - 1], early = R[0].d > day, n = R.filter(r => r.d > day).length;
+  const closeOn = (rows, d) => { const r = Array.isArray(rows) ? rows.find(x => x.d === d) : null; return r && r.c > 0 ? r.c : null; };
+  const qa = sym === "QQQ" ? null : closeOn(q, day), qb = sym === "QQQ" ? null : closeOn(q, z.d);
+  return { base, day, last: z.c, lastDay: z.d, chg: z.c / base - 1, n, early, q: qa && qb && n > 0 ? qb / qa - 1 : null,
+    now: live && !live.why && live.px > 0 ? live.px / base - 1 : null, nowAt: live && !live.why ? live.at : null, nowLive: !!(live && live.live) };
+}
+// sycBriefMove 결과 → 글 줄들. P = (퍼센트 값, 소수 자리) → 글, usd = 달러 글, kst = ms → "YYYY-MM-DD HH:MM"
+function sycBriefLines(M, P, usd, kst) {
+  if (!M) return [];
+  const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10), L = [];
+  if (M.early) L.push("브리핑 기준가 " + usd(M.base) + "(" + md(M.day) + ") · 저장 일봉이 그 뒤에 시작해 기준가 대비는 셈하지 않음");
+  else if (!M.n) L.push("브리핑 기준가 " + usd(M.base) + "(" + md(M.day) + ") · 그 뒤 저장된 확정 종가가 아직 없음(기준일 뒤 0거래일)");
+  else L.push("브리핑 기준가 " + usd(M.base) + "(" + md(M.day) + ") → 마지막 확정 종가 " + usd(M.last) + "(" + md(M.lastDay) + ") " + P(M.chg * 100) + " · 기준일 뒤 " + M.n + "거래일" + (M.q != null ? " · 같은 구간 QQQ " + P(M.q * 100) : ""));
+  if (M.now != null) L.push("지금 가격으로 보면 브리핑 기준가 대비 " + P(M.now * 100) + " (" + kst(M.nowAt) + " 한국시간, " + (M.nowLive ? "실시간 참고 호가" : "15분 늦은 체결가") + ")" + (Math.abs(M.now) >= 0.5 ? " · 50% 넘게 달라 주식 분할 여부 확인 필요" : ""));
+  return L;
+}
 function sycText(o) {
   const R = sycRows(o.rows); if (R.length < 2) return "";
   const n = R.length, z = R[n - 1], C = R.map(r => r.c), S = flpState(C), P = (v, k = 1) => cxpPct(v, k), L = [], head = t => L.push("", "[" + t + "]"), gap = p => P((z.c / p - 1) * 100);
@@ -174,7 +196,8 @@ function sycText(o) {
     if (N.fed) L.push("FOMC 금리 결정 " + D(N.fed.date));
   }
   head("옵션 시장"); L.push(...sycOpt(o.odds && o.odds.op)); head("뉴스 분위기"); L.push(...sycMood(o.odds && o.odds.mood, o.etf));
-  const b = o.brief; if (b) { head("내 브리핑(" + (o.briefDay || "날짜 없음") + ")"); [[null, [b.role, b.theme].filter(Boolean).join(" · ")], ["촉매", b.catalyst], ["다음 일정", typeof glBriefDue === "function" && typeof window !== "undefined" ? glBriefDue(b.next_event, o.briefDay, o.today, window.RPD) : b.next_event]].forEach(([k, t]) => { if (t) L.push((k ? k + ": " : "") + t); }); }
+  const b = o.brief; if (b) { head("내 브리핑(" + (o.briefDay || "날짜 없음") + ")"); [[null, [b.role, b.theme].filter(Boolean).join(" · ")], ["촉매", b.catalyst], ["다음 일정", typeof glBriefDue === "function" && typeof window !== "undefined" ? glBriefDue(b.next_event, o.briefDay, o.today, window.RPD) : b.next_event]].forEach(([k, t]) => { if (t) L.push((k ? k + ": " : "") + t); });
+    L.push(...sycBriefLines(sycBriefMove(b, R, o.live, o.q ? sycRows(o.q) : null, o.sym), P, sycUsd, o.kst || (ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ")))); }
 
   L.push("", "일봉 " + n + "개 · 분할 조정, 배당 미반영 · 지표는 정규장 종가로 셈" + (qn ? " · QQQ 차이는 두 등락률을 뺀 값" : ""));
   const w = cxpFill([{ sym: o.sym, base: o.base || null }]); if (w) L.push(w);
@@ -182,7 +205,7 @@ function sycText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, sycBriefMove, sycBriefLines, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
