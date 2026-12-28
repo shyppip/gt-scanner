@@ -256,7 +256,11 @@ if (typeof document !== "undefined") (function () {
     try { T = glThemeEtf(s, R.data.themes, typeof window.rteGot === "function" ? window.rteGot() : null, window.RTE || null, sym, rows, Date.now()); } catch (e) { return null; }
     if (!T) return null;
     const head = "같은 테마 ETF " + T.etf + (T.rank != null ? "(테마 순위 " + T.rank + "위)" : "") + ": ";
-    if (T.need) return { cls: "gls", text: head + "보고서 탭 \"테마 ETF 움직임 받기\"를 누르면 브리핑 뒤 움직임이 여기에도 보입니다(아직 받지 않음)" };
+    if (T.need) {   // 2026-12-28 18:10 개발 작업: 안내 글 옆 "받으러 가기" 단추(watchte.js wteGoLoad 와 같은 동작 — 보고서 탭 받기 단추로 내려 줄 뿐 누르지 않음)
+      const w = el("span", "gls glte"); w.appendChild(document.createTextNode(head + "보고서 탭 \"테마 ETF 움직임 받기\"를 누르면 브리핑 뒤 움직임이 여기에도 보입니다(아직 받지 않음) "));
+      const g = el("button", "glteb", "받으러 가기"); g.type = "button"; g.dataset.glteload = "1"; g.setAttribute("aria-label", "보고서 탭의 테마 ETF 움직임 받기 단추로 가기"); w.appendChild(g);
+      return { node: w };
+    }
     if (T.why) return { cls: "gls", text: head + (T.why === "rows" ? "받은 일봉에 이 ETF 가 없음" : "브리핑 기준일(" + md(T.day) + ") 일봉이 없어 셈하지 않음") };
     const k = new Date(T.at + 9 * 3600000), p2 = n => String(n).padStart(2, "0"), when = p2(k.getUTCMonth() + 1) + "/" + p2(k.getUTCDate()) + " " + p2(k.getUTCHours()) + ":" + p2(k.getUTCMinutes());
     const parts = [[head + md(T.day) + " 종가 → " + md(T.lastDay) + " 종가 ", ""], [pct(T.chg * 100), tone(T.chg)], [" · 기준일 뒤 " + T.n + "거래일", ""]];
@@ -272,6 +276,17 @@ if (typeof document !== "undefined") (function () {
     const btn = el("button", "glteb", teOpen ? "접기 \u25b4" : "자세히 \u25be"); btn.type = "button"; btn.dataset.glte = "1"; btn.setAttribute("aria-expanded", teOpen ? "true" : "false");
     wrap.appendChild(line); wrap.appendChild(document.createTextNode(" ")); wrap.appendChild(btn);
     return { node: wrap };
+  }
+  // 18:10: "받으러 가기" — 보고서 탭으로 옮긴 뒤 rptetf.js 의 받기 단추를 찾아 화면 가운데로(절대 click() 하지 않음: Stock Relay 는 사람이 누를 때만)
+  function glGoLoad() {
+    if (typeof showTab === "function") showTab("report");
+    let n = 0;
+    const look = () => {
+      const b = document.querySelector('#view-report button[data-rte="load"]');
+      if (b && b.offsetParent !== null) { try { b.scrollIntoView({ block: "center" }); } catch (x) { b.scrollIntoView(); } try { b.focus({ preventScroll: true }); } catch (x) {} return; }
+      if (++n < 20) setTimeout(look, 150); else scrollTo({ top: 0 });   // 3초 안에 없으면 보고서 탭 맨 위
+    };
+    look();
   }
   function paint() {
     const sym = typeof state !== "undefined" ? state.sym : null, b = sym ? books[sym] : null;
@@ -385,6 +400,7 @@ if (typeof document !== "undefined") (function () {
   }
   box.addEventListener("click", e => {
     if (e.target.closest(".glhead")) { saved = isShut() ? "0" : "1"; visit = false; try { localStorage.setItem("glance-shut", saved); } catch (x) {} paint(); const h = box.querySelector(".glhead"); if (h) h.focus({ preventScroll: true }); return; }
+    if (e.target.closest("[data-glteload]")) { glGoLoad(); return; }
     if (e.target.closest("[data-glte]")) { teOpen = !teOpen; try { localStorage.setItem("glance-te-open", teOpen ? "1" : "0"); } catch (x) {} paint(); const t = box.querySelector("[data-glte]"); if (t) t.focus({ preventScroll: true }); return; }
     if (e.target.closest("[data-glgo]") && state.sym && typeof openCompany === "function") { if (typeof X !== "undefined") X.msg = ""; openCompany(state.sym); }
   });
