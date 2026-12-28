@@ -8,7 +8,8 @@
 // 2026-12-28 01:50: "캔들 표 내보내기" 칸(x:cdlexport — 비교 탭 "캔들 모양 견주기" 표 아래 cmpexport.js 단추를 펼친다).
 // 2026-12-27 21:51: "ETF 종류별 비교" 칸(x:etfkind — 시장 탐색 → 섹터 비교 → ETF 종류별 단추를 눌러 #ekBox 로 간다).
 // 2026-12-28 10:50: "실적 발표 앞뒤 흐름"으로 가면 칸 맨 위가 아니라 그 안 "발표 앞뒤 흐름"까지 내려간다(QF_AFTER → earncmp.js emcLandFlow).
-// qfNorm·qfSyms·qfFeats·qfAsk·qfRecent·qfAfterCheck 는 node 로 테스트할 수 있다.
+// 2026-12-28 11:10: 칸 안 아래쪽 부분이 따로 있는 찾기 항목 5개(시장 몫과 종목 몫 · 쓸 돈으로 몇 주 · 더 사면/새로 사면 흔들림 · 함께 움직인 정도)도 그 부분까지 내려간다(QF_INNER). 그 부분이 아직 없으면 칸 테두리 + 안내 글.
+// qfNorm·qfSyms·qfFeats·qfAsk·qfRecent·qfAfterCheck·qfInnerCheck·qfLandAt 는 node 로 테스트할 수 있다.
 const QF_TABS = { chart: "차트", compare: "비교", watch: "관심종목", explore: "시장 탐색", news: "뉴스", lens: "렌즈", calendar: "일정", report: "보고서" };
 const QF_HOLD = "평균 단가와 주식 수를 적은 종목이 있어야 보이는 칸입니다. 차트 탭 '평균 단가 계산기'나 관심종목 탭 '내 보유'에 적어 주세요.";
 const QF_LIST = [
@@ -81,7 +82,26 @@ const QF_AFTER = { "chart:실적 발표 앞뒤 흐름": "emcLandFlow" };
 function qfAfterCheck(list, after) {
   return Object.keys(after || {}).filter(id => { const f = (list || []).find(x => x.id === id); return !f || f.go.slice(0, 2) !== "j:" || typeof after[id] !== "string" || !after[id]; });
 }
-if (typeof module !== "undefined") module.exports = { QF_LIST, QF_KO, QF_TABS, QF_AFTER, qfNorm, qfSyms, qfFeats, qfAsk, qfRecent, qfAfterCheck };
+// 2026-12-28 11:10: 칸 안 아래쪽 부분 → 그 칸(바로가기 줄 "j:" 의 선택자) 안에서 찾을 선택자. 다른 파일을 고치지 않고 이 파일 안에서 자리 맞춤 · 테두리를 한다(QF_AFTER 와 겹치면 QF_AFTER 가 먼저)
+const QF_INNER = {
+  "chart:오늘 움직임, 시장 몫과 종목 몫": "p.mvh",          // movesize.js part() 의 첫 줄 "… 움직임, 나스닥(QQQ)과 종목 몫"
+  "chart:쓸 돈으로 몇 주 살 수 있나": ".avbud",            // avgcalc.js "쓸 돈으로 몇 주?" 상자
+  "chart:더 사면 보유 전체의 흔들림은": "#avcShake",        // avgcalc.js 흔들림 부분(더 살 주식 수를 적었을 때만)
+  "chart:새로 사면 보유 전체의 흔들림은": "#avcShake",
+  "chart:살 종목이 지금 보유와 함께 움직인 정도": "#avcMate" // avgcalc.js "…와 얼마나 함께 움직였나"
+};
+// 시험용: QF_INNER 의 id 가 QF_LIST 의 "j:" 칸이고, 선택자가 비지 않았고 그 칸 자신과 다르고, QF_AFTER 와 겹치지 않는지 → 문제 목록(빈 배열이면 통과)
+function qfInnerCheck(list, inner, after) {
+  return Object.keys(inner || {}).filter(id => { const f = (list || []).find(x => x.id === id), v = (inner || {})[id];
+    return !f || f.go.slice(0, 2) !== "j:" || typeof v !== "string" || !v.trim() || v.trim() === f.go.split("|")[1] || Object.prototype.hasOwnProperty.call(after || {}, id); });
+}
+// 그 부분의 윗변(top, 화면 기준)을 따라오는 줄(bar 높이) 바로 아래 6px 에 놓을 스크롤 값 → 숫자 | null(이미 거기면 · 값이 이상하면). 0 ~ max 로 자른다
+function qfLandAt(top, bar, y, max) {
+  if (![top, bar, y, max].every(v => typeof v === "number" && isFinite(v))) return null;
+  const to = Math.max(0, Math.min(Math.max(0, max), Math.round(y + top - bar - 6)));
+  return Math.abs(to - y) < 4 ? null : to;
+}
+if (typeof module !== "undefined") module.exports = { QF_LIST, QF_KO, QF_TABS, QF_AFTER, QF_INNER, qfNorm, qfSyms, qfFeats, qfAsk, qfRecent, qfAfterCheck, qfInnerCheck, qfLandAt };
 
 if (typeof document !== "undefined" && typeof showTab === "function") (function () {
   const KEY = "quick-find-recent", MAXS = 6, $id = id => document.getElementById(id);
@@ -191,6 +211,7 @@ if (typeof document !== "undefined" && typeof showTab === "function") (function 
       if (bar && press(document.querySelector(bar + arg + "\"]"))) {
         const af = QF_AFTER[f.id] && window[QF_AFTER[f.id]]; let landed = false;
         if (typeof af === "function") { try { landed = af(state.sym) === true; } catch (e) { /* 맡은 파일이 실패하면 칸 맨 위 그대로 */ } }
+        else if (QF_INNER[f.id]) { landIn(f, sel, QF_INNER[f.id]); return; }
         if (!landed) flash(find); return;
       }
       if (kind === "l:") unfoldLens(find, me);
@@ -199,6 +220,26 @@ if (typeof document !== "undefined" && typeof showTab === "function") (function 
       aim(() => (kind === "x:" ? el : find()), me); flash(kind === "x:" ? () => null : find);
     };
     wait();
+  }
+  // 2026-12-28 11:10: 칸 안 아래쪽 부분(QF_INNER)으로. 바로가기 줄이 칸을 화면 위로 맞추는 동안(ui.js jumpAim — 0.6초 제자리 · 3초에 끝남) 기다렸다가,
+  // 칸 윗변이 0.9초 그대로이거나 3.5초가 지나면 그 부분을 따라오는 줄 바로 아래로 한 번 옮기고 2.4초 테두리(flash). 그때 그 부분이 없거나 감춰져 있으면 칸 테두리 + 안내 글(none).
+  // 사람이 화면을 만지면(wheel · touchstart · keydown · pointerdown) 그만둔다. 칸은 자료가 올 때 다시 그려지므로 그 부분은 매번 다시 찾는다
+  function landIn(f, card, inSel) {
+    const me = run, t0 = Date.now(), ev = ["wheel", "touchstart", "keydown", "pointerdown"]; let top = null, still = t0, stop = false;
+    const quit = () => { stop = true; }, end = () => ev.forEach(n => removeEventListener(n, quit)); ev.forEach(n => addEventListener(n, quit, { passive: true }));
+    const cardEl = () => seen(card), part = () => { const c = document.querySelector(card), x = c && c.querySelector(inSel); return x && x.offsetHeight ? x : null; };
+    const step = () => {
+      if (me !== run || stop || f.tab && currentTab !== f.tab) return end();
+      const c = document.querySelector(card); if (!c) { end(); return tell(f.name + " — " + none(f)); }
+      const now = Date.now(), y = c.getBoundingClientRect().top; if (top === null || Math.abs(y - top) > 1) { top = y; still = now; }
+      if (now - still < 900 && now - t0 < 3500) return setTimeout(step, 100);
+      end(); const x = part();
+      if (!x) { flash(cardEl); return tell(f.name + " — " + none(f)); }
+      const bar = ["uiJump", "cmpJump", "watchJump"].map($id).find(b => b && b.offsetHeight), to = qfLandAt(x.getBoundingClientRect().top, bar ? bar.offsetHeight : 0, scrollY, document.documentElement.scrollHeight - innerHeight);
+      if (to != null) scrollTo({ top: to, behavior: "auto" });
+      flash(part);
+    };
+    setTimeout(step, 100);
   }
   // 렌즈 카드는 접힌 채 시작한다 → 제목을 대신 눌러 펼친다. 렌즈 탭은 자료가 올 때마다 통째로 다시 그려 도로 접히므로, 직접 누른 것처럼 펼침이 기억되게 둔다
   // 카드가 그려진 뒤에야 접기 표시가 붙으므로 붙을 때까지(최대 2초) 기다린다. 한 번만 누른다
