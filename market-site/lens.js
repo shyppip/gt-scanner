@@ -229,6 +229,13 @@ function lsMacro(M, ratio) {
   const y10 = M.y10 && M.y10[0], y2 = M.y2 && M.y2[0];
   return { ffNow: now, ffWas: was, ffDay: ff[0].d, dir, credit: cr, creditPct: crPct, phase, y10: y10 ? y10.v : null, y10Day: y10 ? y10.d : null, y2: y2 ? y2.v : null, curve: y10 && y2 ? y10.v - y2.v : null };
 }
+// 2026-12-29 08:31 개발 작업: 저장 모드(커넥터 없음 · 실패)의 ⑦ 금리 국면용 — data/macro.json 의 각 줄을 종목 저장 일봉 마지막 날(last) 이하만 남긴 사본.
+// 최신이 맨 앞인 순서는 그대로, d 가 "YYYY-MM-DD" 꼴이 아니거나 v 가 숫자가 아닌 줄은 뺌. 입력이 이상하면 null. 원본은 바꾸지 않는다.
+function lsMacroCut(M, last) {
+  if (!M || typeof M !== "object") return null; const ok = r => r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.d)) && isFinite(+r.v) && r.v !== null && r.v !== "" && (!last || String(r.d) <= last), out = Object.assign({}, M);
+  ["fed_funds", "y10", "y2"].forEach(k => { out[k] = Array.isArray(M[k]) ? M[k].filter(ok).map(r => ({ d: String(r.d), v: +r.v })) : []; });
+  return out;
+}
 // 접은 카드의 한 줄 요약(2026-12-24 개발 작업): 카드마다 결론에 가까운 줄을 골라 둔다. [원래 줄 이름, 요약에 쓸 짧은 이름]. 앞에서부터 있는 것 LS_SUM_MAX 개까지
 const LS_SUM_MAX = 3, LS_SUM = {
   "⓪": [["종합", "기업 기준"], ["분기 EPS 증가율(1년 전 같은 분기 대비)", "분기 EPS"], ["분기 매출 증가율", "분기 매출"]],
@@ -294,7 +301,7 @@ function lsFundSaved(fin) {
   ["ocf", "capex", "shares", "equity", "sbc"].forEach(k => { F[k] = null; });
   return any ? { F, filed: fin.latest_filed || "", at: fin.collected_at_kst || "", missing: ["ROE", "희석률", "FCF 전환율"] } : null;
 }
-if (typeof module !== "undefined") module.exports = { lsFundSaved, lsFromSaved, lsSpyCsv, lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro };
+if (typeof module !== "undefined") module.exports = { lsFundSaved, lsFromSaved, lsSpyCsv, lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro, lsMacroCut };
 
 if (typeof document !== "undefined") (function () {
   const box = document.getElementById("lensBody"); if (!box || typeof onShow === "undefined") return;
@@ -338,6 +345,7 @@ if (typeof document !== "undefined") (function () {
       L.mktSaved = null; if (sym === "SPY") { L.mkt = s.weekly; L.mktSaved = { last: s.last, n: s.n }; } else savedMkt(sym);   // 2026-12-29 07:31 개발 작업: 저장된 SPY 일봉으로 0단계(시장)
       if (!L.ev) fetch("data/events.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j && !L.ev) { L.ev = j.items || []; if (L.saved && state.sym === sym) render(); } }).catch(() => {});
       if (!L.fundState) savedFund(sym);
+      if (!L.macroState && !L.macroFile && !L.macroFileBad) savedMacro(sym);   // 2026-12-29 08:31 개발 작업: ⑦ 금리 국면을 저장된 data/macro.json 으로
     } catch (e) { /* 저장 일봉도 못 쓰면 예전처럼 안내만 */ }
   }
   // 2026-12-29 07:31 개발 작업: 저장 모드의 시장(SPY) 단계 — data/SPY.csv(저장 일봉, 분할 조정 · 배당 미조정)를 주봉으로 묶어 L.mkt 에 넣는다.
@@ -349,6 +357,13 @@ if (typeof document !== "undefined") (function () {
     if (state.sym !== sym || !L.saved || L.sym !== sym) return;
     const m = rows ? lsFromSaved(rows.filter(x => x.d <= L.saved.last)) : null;
     if (!m) return; L.mkt = m.weekly; L.mktSaved = { last: m.last, n: m.n }; render();
+  }
+  // 2026-12-29 08:31 개발 작업: 저장 모드의 ⑦ 금리 — 커넥터 길(extra)은 data/macro.json 과 HYG·IEF 일봉을 함께 받지만, 저장 모드에서는 extra 가 바로 끝나 "불러오는 중…"에 머물렀다.
+  // 여기서는 data/macro.json 만 한 번 읽어 L.macroFile 에 둔다(L.macro · L.macroState 는 건드리지 않음 — 나중에 커넥터가 되면 extra 가 예전대로 받는다). 신용 방향(HYG÷IEF)은 저장본이 없어 비운다.
+  async function savedMacro(sym) {
+    let j = null; try { const r = await fetch("data/macro.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) j = await r.json(); } catch (e) {}
+    if (j && typeof j === "object") L.macroFile = j; else L.macroFileBad = true;
+    if (L.saved && state.sym === sym) render();
   }
   // 저장 모드의 재무: data/company/<티커>_fin.json 이 있으면 L.fundState = "saved"(커넥터로 받은 "ok" 와 구분 — lens2.js 의 ⑪ 은 "ok" 일 때만 원자료 EPS 를 기대한다).
   // 파일이 없으면 index.json 에 등록번호가 있는 회사는 "savednone"(재무는 커넥터 필요), 없으면 "nocik"(ETF · 목록 밖)
@@ -398,7 +413,7 @@ if (typeof document !== "undefined") (function () {
     { const why = L.err || (L.saved && L.saved.why) || ""; if (why) box.appendChild(typeof tpbLine === "function" ? tpbLine("lens", why, "", "", anew) : el("p", "notice", why)); }   // 짧은 안내 + "까닭 보기"(topbar.js)
     if (L.saved) { const n = el("p", "notice lsaved"); n.id = "lensSaved"; n.textContent = "저장된 일봉으로 계산했습니다 — " + L.saved.first + " ~ " + L.saved.last + " 종가 " + L.saved.n + "거래일(분할 조정 · 지금 시세 아님). " + (L.mktSaved ? "시장(SPY) 단계는 저장된 SPY 일봉(" + L.mktSaved.last + " 까지)을 주봉으로 묶어 셈했고, 옵션 칸은 커넥터로 받아야 채워지고, 재무는" : "시장(SPY) 단계 · 옵션 칸은 커넥터로 받아야 채워지고, 재무는") + " 저장된 SEC 값이 있는 종목만 일부(매출 · 순이익 · EPS) 채웁니다. 커넥터가 되면 '다시 계산'으로 최신 봉을 받습니다."; box.appendChild(n); }   // 짧은 안내 + "까닭 보기"(topbar.js)
     if (!L.daily) { if (!L.err) box.appendChild(el("p", "foot", "일봉·주봉을 받아 계산하는 중입니다…")); return; }
-    const d = L.daily, w = L.weekly || [], pre = lsPreRun(d), st = lsStage(w), vol = lsVolume(d), prof = lsProfile(d, 120, 36), zn = lsZones(d, prof), rsi = lsRsi(d, 14), atr = lsAtr(d, 14), px = d[d.length - 1].c, mst = L.mkt ? lsStage(L.mkt) : null, sell = lsSell(st, d, vol), lay = lsLayers(d), cdl = lsCandle(d, zn ? zn.all : []), fm = (L.fundState === "ok" || L.fundState === "saved") && L.fund ? lsFundMore(L.fund.F, L.fund, px) : null, mac = lsMacro(L.macro, L.ratio);
+    const d = L.daily, w = L.weekly || [], pre = lsPreRun(d), st = lsStage(w), vol = lsVolume(d), prof = lsProfile(d, 120, 36), zn = lsZones(d, prof), rsi = lsRsi(d, 14), atr = lsAtr(d, 14), px = d[d.length - 1].c, mst = L.mkt ? lsStage(L.mkt) : null, sell = lsSell(st, d, vol), lay = lsLayers(d), cdl = lsCandle(d, zn ? zn.all : []), fm = (L.fundState === "ok" || L.fundState === "saved") && L.fund ? lsFundMore(L.fund.F, L.fund, px) : null, macSv = !L.macro && L.saved && L.macroFile ? lsMacroCut(L.macroFile, L.saved.last) : null, mac = L.macro ? lsMacro(L.macro, L.ratio) : macSv ? lsMacro(macSv, null) : null;
     const gateBox = el("section", "lcard"); box.appendChild(gateBox);
     // ① 뉴스
     let c = card("① 뉴스 — 이 정보는 아직 유효한가", "문서 제3장: 실적 발표 7일 이내, 발표 전 30일 +20% 초과, 거래량 1.5배인데 가격 정체를 표시한다.");
@@ -485,9 +500,11 @@ if (typeof document !== "undefined") (function () {
     // ⑦ 거시
     c = card("⑦ 거시 — 금리 국면", "문서 제4장: 국면 = 정책금리 방향 × 신용스프레드 방향. 자료: 연방기금금리·국채 수익률(Alpha Vantage, 하루 한 번 저장) · 신용은 HYG÷IEF 가격 비율로 대신 봄.");
     if (mac) { row(c, "금리 국면", mac.phase, "문서의 네 구간(인상 · 동결 · 인하 초기 · 인하 후기)"); row(c, "정책금리 방향", mac.dir, "연방기금금리 " + mac.ffNow.toFixed(2) + "% (" + mac.ffDay.slice(0, 7) + ") · 3개월 전 " + mac.ffWas.toFixed(2) + "% · ±0.10%p 넘으면 인상·인하로 봄(이 화면이 정한 기준)");
-      row(c, "신용스프레드 방향(대체 지표)", mac.credit || "자료 없음", mac.creditPct == null ? "HYG·IEF 일봉을 받지 못했습니다" : "HYG÷IEF 60거래일 변화 " + pc(mac.creditPct) + " · 비율이 1% 넘게 내리면 확대, 오르면 축소로 봄(하이일드 OAS 대신 쓴 이 화면의 방식)");
+      row(c, "신용스프레드 방향(대체 지표)", mac.credit || "자료 없음", mac.creditPct == null ? (macSv ? "저장 모드 — HYG·IEF 일봉은 커넥터로 받아야 해서 비워 둡니다" : "HYG·IEF 일봉을 받지 못했습니다") : "HYG÷IEF 60거래일 변화 " + pc(mac.creditPct) + " · 비율이 1% 넘게 내리면 확대, 오르면 축소로 봄(하이일드 OAS 대신 쓴 이 화면의 방식)");
       if (mac.y10 != null) row(c, "미 국채 10년 · 2년", mac.y10.toFixed(2) + "% · " + (mac.y2 != null ? mac.y2.toFixed(2) + "%" : "–"), mac.y10Day + (mac.curve != null ? " · 10년 − 2년 " + (mac.curve >= 0 ? "+" : "") + mac.curve.toFixed(2) + "%p" : ""));
-      c.appendChild(el("p", "foot", "금리 자료 수집 " + (L.macro.collected_at_kst || "–") + " 한국시간. 거시 지표는 발표가 늦고 나중에 고쳐질 수 있습니다. 환율과 PMI 는 ⑭ 칸.")); }
+      if (macSv) { const n = el("p", "foot lmacsv"); n.textContent = "저장본 data/macro.json 으로 셈(출처: " + (macSv.source || "–") + ") — 커넥터로 받지 못해 저장 파일로 보입니다. 종목 저장 일봉 마지막 날(" + L.saved.last + ") 뒤의 값은 뺐습니다."; c.appendChild(n); }
+      c.appendChild(el("p", "foot", "금리 자료 수집 " + ((L.macro || macSv).collected_at_kst || "–") + " 한국시간. 거시 지표는 발표가 늦고 나중에 고쳐질 수 있습니다. 환율과 PMI 는 ⑭ 칸.")); }
+    else if (L.saved && !L.macroState) row(c, "금리 자료", L.macroFileBad ? "없음" : L.macroFile ? "판정 불가" : "불러오는 중…", L.macroFileBad ? "저장 모드 — data/macro.json 을 읽지 못했습니다" : L.macroFile ? "data/macro.json 에 연방기금금리가 4개월치 미만입니다" : "");
     else row(c, "금리 자료", L.macroState === "ok" ? "없음" : "불러오는 중…", L.macroState === "ok" ? "data/macro.json 이 없습니다" : "");
     setTimeout(fold, 0);
     if (window.lensMore) { try { window.lensMore({ card, sym, px, st, atr, zn, fm }); } catch (e) { box.appendChild(el("p", "notice", "보완 칸을 그리다 오류가 났습니다: " + String(e && e.message || e).slice(0, 120))); } }
