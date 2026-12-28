@@ -175,6 +175,13 @@ function uiEdgeSides(left, client, total) {
     ".uiefR{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}",
     ".uiefL{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px);mask-image:linear-gradient(to right,transparent,#000 24px)}",
     ".uiefL.uiefR{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent)}",
+    /* ⑫ 바로가기 줄(#uiJump · #cmpJump · #watchJump)의 "더 있음" 표시(2026-12-28 20:50 개발 작업). 화면 위에 붙는(sticky) 줄이라 ⑪ 의 mask 를 쓰면
+       뒤 글이 비쳐 보이므로, 줄 안 양 끝에 붙는(sticky) 덮개(::before · ::after, 줄 바탕색 → 투명)를 둔다. 폭 24px · 앞뒤 margin -30px(gap 6px 포함)이라
+       줄 길이 · 버튼 자리는 그대로. 누르기는 덮개를 지나 버튼으로 간다(pointer-events:none). 보이기는 class uifdL · uifdR(판정은 uiEdgeSides). */
+    "#uiJump::before,#cmpJump::before,#watchJump::before,#uiJump::after,#cmpJump::after,#watchJump::after{content:'';flex:0 0 24px;align-self:stretch;position:sticky;z-index:1;pointer-events:none;opacity:0;transition:opacity .15s}",
+    "#uiJump::before,#cmpJump::before,#watchJump::before{left:0;margin-right:-30px;background:linear-gradient(to right,var(--bg) 20%,transparent)}",
+    "#uiJump::after,#cmpJump::after,#watchJump::after{right:0;margin-left:-30px;background:linear-gradient(to left,var(--bg) 20%,transparent)}",
+    "#uiJump.uifdL::before,#cmpJump.uifdL::before,#watchJump.uifdL::before,#uiJump.uifdR::after,#cmpJump.uifdR::after,#watchJump.uifdR::after{opacity:1}",
     ".uisep{width:1px;align-self:stretch;background:var(--line);margin:4px 2px}",
     "#rtBox #rtCv{height:330px}",
     /* ② 접는 문단 */
@@ -518,11 +525,20 @@ function uiEdgeSides(left, client, total) {
     if (e.classList.contains("uiefL") !== s.l) e.classList.toggle("uiefL", s.l);
     if (e.classList.contains("uiefR") !== s.r) e.classList.toggle("uiefR", s.r);
   }
+  /* ⑫ 바로가기 줄은 class 이름만 다르다(uifdL · uifdR — 덮개 보이기, 맨 위 ⑫ 설명). */
+  const JUMP_SEL = "#uiJump, #cmpJump, #watchJump";
+  function jumpEdgeOne(e) {
+    const s = uiEdgeSides(e.scrollLeft, e.clientWidth, e.scrollWidth);
+    if (e.classList.contains("uifdL") !== s.l) e.classList.toggle("uifdL", s.l);
+    if (e.classList.contains("uifdR") !== s.r) e.classList.toggle("uifdR", s.r);
+  }
+  function edgeWatch(e, f) {
+    if (!e.dataset.uief) { e.dataset.uief = "1"; let q = 0; e.addEventListener("scroll", () => { if (!q) q = requestAnimationFrame(() => { q = 0; f(e); }); }, { passive: true }); }
+    f(e);
+  }
   function edges() {
-    document.querySelectorAll(EDGE_SEL).forEach(e => {
-      if (!e.dataset.uief) { e.dataset.uief = "1"; let q = 0; e.addEventListener("scroll", () => { if (!q) q = requestAnimationFrame(() => { q = 0; edgeOne(e); }); }, { passive: true }); }
-      edgeOne(e);
-    });
+    document.querySelectorAll(EDGE_SEL).forEach(e => edgeWatch(e, edgeOne));
+    document.querySelectorAll(JUMP_SEL).forEach(e => edgeWatch(e, jumpEdgeOne));
   }
 
   let t = 0;
