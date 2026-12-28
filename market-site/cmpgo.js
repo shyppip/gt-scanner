@@ -19,8 +19,11 @@ const CGO_MAP = [
 // 2026-12-28 08:50: 갭 · 신고가 · 거래량 표도 — gapcmp.js gpcGoPre → gap.js gapSetSpan, hilocmp.js hlcGoPre → hilo.js hilSetLook, volcmp.js vscGoPre → volspike.js vspSetSpan.
 // 2026-12-28 09:11: 하루 폭 · 분포 · 연속 · 요일 표도 — daycmp.js dpcGoPre → dayrange.js drgSetSpan, distcmp.js dscGoPre → retdist.js rtdSetPick(기간 · 며칠 뒤),
 //   stkcmp.js stcGoPre → streak.js stkSetSpan, wkdcmp.js wkcGoPre → weekday.js wkdSetSpan.
+// 2026-12-28 09:31: 적립 · 보유 · 흔들림 · 수익·흔들림 표도 — dcacmp.js dccGoPre → dcaview.js dcaSetSpan, holdcmp.js hdcGoPre → holdview.js hdvSetHold,
+//   vrlcmp.js vrcGoPre → volroll.js vrlSetPick(창 · 기간), rkrcmp.js rkcGoPre → riskret.js rkrSetSpan. 표의 다른 고르기(수익·흔들림 표의 견주는 방식 등)는 차트 칸에 없어 맞추지 않음.
 const CGO_PRE = { adco: "adcGoPre", mcco: "mccGoPre", gpco: "gpcGoPre", hlco: "hlcGoPre", vsco: "vscGoPre",
-  dpco: "dpcGoPre", dsco: "dscGoPre", stco: "stcGoPre", wkco: "wkcGoPre" };
+  dpco: "dpcGoPre", dsco: "dscGoPre", stco: "stcGoPre", wkco: "wkcGoPre",
+  dcco: "dccGoPre", hdco: "hdcGoPre", vrco: "vrcGoPre", rkco: "rkcGoPre" };
 // 누른 단추의 dataset → {sym, card, k} | null (k = 맞은 속성 이름, 2026-12-28 08:33 추가). 앞에서부터 처음 맞는 속성 하나만 본다. 티커 모양(영문 대문자 · 숫자 · . -, 1~10자)이 아니면 null
 function cgoPick(ds, map) {
   if (!ds) return null;

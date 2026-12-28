@@ -238,4 +238,6 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartRkrGo");
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); else if (go) { setPick(go.dataset.n); showTab("compare"); cddGoTo("cmpRkrBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
+  // 2026-12-28 09:31: 종목 이름을 누를 때 표의 기간을 차트 칸에도(cmpgo.js CGO_PRE → riskret.js rkrSetSpan)
+  window.rkcGoPre = () => { if (typeof window.rkrSetSpan === "function") window.rkrSetSpan(S.span); };
 })();

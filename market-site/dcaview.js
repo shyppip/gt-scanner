@@ -94,6 +94,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     add(box, "small", "오르기만 한 기간에는 일찍 한 번에 넣은 쪽이, 내렸다가 오른 기간에는 나눠 산 쪽이 높게 나오기 쉬워 기간을 바꾸면 결과도 달라집니다. 나눠 살 때 아직 넣지 않은 돈의 이자는 셈하지 않았고, 소수점 주식을 살 수 있다고 봤습니다. 수수료·환전 비용·세금·배당은 넣지 않았습니다. 저장된 확정 일봉 종가(분할 조정, 배당 미반영) 기준. 지난 기록을 셈한 것일 뿐 앞으로의 결과를 뜻하지 않으며, 어느 방법이나 종목을 추천하지 않습니다.");
   }
   window.paintChartDca = paint;
+  // 2026-12-28 09:31: 비교 탭 적립 표 종목 이름을 누를 때 표의 횟수(6 | 12 | 0 저장 전체)를 이 칸에도 맞춘다(dcacmp.js dccGoPre ← cmpgo.js CGO_PRE)
+  window.dcaSetSpan = v => { const n = v == null || v === "" ? NaN : +v; if (!DCA_SPANS.some(x => x[1] === n) || n === span) return; span = n; try { localStorage.setItem(KEY, String(span)); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   // app.js 의 render() 가 부르는 paintChartMon(krwview.js 까지 감싼 것) 뒤에 이어서 그린다
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

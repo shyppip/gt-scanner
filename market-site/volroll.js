@@ -129,5 +129,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "가격: 저장된 확정 일봉 " + b.rows.filter(r => r && !r.live)[0].d + " ~ " + T.to + "(분할 조정, 배당 미반영). 지난 기록을 다시 잰 것일 뿐 앞으로 얼마나 출렁일지를 뜻하지 않으며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartVrl = paint;
+  // 2026-12-28 09:31: 비교 탭 흔들림 표 종목 이름을 누를 때 표의 창(20 | 60일) · 기간(126 | 252 | 0)을 이 칸에도 맞춘다(vrlcmp.js vrcGoPre ← cmpgo.js CGO_PRE). 목록 밖 값은 그 값만 그대로
+  window.vrlSetPick = (w, s) => { const a = w == null || w === "" ? NaN : +w, b = s == null || s === "" ? NaN : +s, nw = VRL_WINS.includes(a) ? a : win, ns = VRL_SPANS.includes(b) ? b : span; if (nw === win && ns === span) return; win = nw; span = ns; try { localStorage.setItem(KEY, win + "|" + span); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

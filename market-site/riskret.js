@@ -174,6 +174,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "지난 기록을 센 것일 뿐 앞으로의 수익이나 위험을 말해 주지 않으며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartRkr = paint;
+  // 2026-12-28 09:31: 비교 탭 수익·흔들림 표 종목 이름을 누를 때 표의 기간(126 | 252 | 0)을 이 칸에도 맞춘다(rkrcmp.js rkcGoPre ← cmpgo.js CGO_PRE)
+  window.rkrSetSpan = v => { const n = v == null || v === "" ? NaN : +v; if (!RKR_SPANS.some(x => x[1] === n) || n === span) return; span = n; try { localStorage.setItem("chart-rkr-n", String(span)); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   // app.js 의 render() 가 부르는 paintChartMon(retdist.js 까지 감싼 것) 뒤에 이어서 그린다
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

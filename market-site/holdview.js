@@ -100,6 +100,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영) " + T.path[0].d + " ~ " + hdvRows(b.rows).pop().d + ". 수수료·환율·세금은 넣지 않았습니다. 이 기간의 시장 흐름이 그대로 담긴 지난 기록일 뿐 앞으로 오를 확률이 아니며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartHold = paint;
+  // 2026-12-28 09:31: 비교 탭 "들고 있었다면" 표 종목 이름을 누를 때 표의 보유 기간(21 | 63 | 126)을 이 칸에도 맞춘다(holdcmp.js hdcGoPre ← cmpgo.js CGO_PRE)
+  window.hdvSetHold = v => { const n = v == null || v === "" ? NaN : +v; if (!HDV_HS.some(x => x[1] === n) || n === hold) return; hold = n; try { localStorage.setItem(KEY, String(hold)); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   // app.js 의 render() 가 부르는 paintChartMon(hilo.js 까지 감싼 것) 뒤에 이어서 그린다
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();
