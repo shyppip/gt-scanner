@@ -82,7 +82,7 @@ if (typeof document !== "undefined") (function () {
     if ((currentTab === "news" && gap >= 120000) || (currentTab === "chart" && gap >= 300000)) load(false);
   }
   // 키워드 거르기 칸(세이브 앱의 키워드 기능을 본뜸 — 이 화면에서는 알림이 아니라 목록 거르기)
-  const kwRow = document.createElement("div"); kwRow.className = "nkw"; const kw = document.createElement("input"); kw.type = "search"; kw.id = "newsKw"; kw.placeholder = "키워드로 거르기 (예: 실적 연준)"; kw.setAttribute("aria-label", "뉴스 키워드 거르기"); kw.value = read("news-kw", "") || ""; NW.kw = kw.value; kwRow.appendChild(kw);
+  const kwRow = document.createElement("div"); kwRow.className = "nkw"; const kw = document.createElement("input"); kw.type = "search"; kw.id = "newsKw"; kw.placeholder = "키워드로 거르기"; kw.title = "키워드로 거르기 (예: 실적 연준) — 옆 단추를 눌러도 됩니다"; kw.setAttribute("aria-label", "뉴스 키워드 거르기"); kw.value = read("news-kw", "") || ""; NW.kw = kw.value; kwRow.appendChild(kw);
   ["실적", "연준", "금리", "관세", "AI", "반도체"].forEach(w => { const b = document.createElement("button"); b.type = "button"; b.className = "tog"; b.textContent = w; b.dataset.kw = w; kwRow.appendChild(b); });
   const clr = document.createElement("button"); clr.type = "button"; clr.className = "tog"; clr.textContent = "지우기"; clr.dataset.kw = ""; kwRow.appendChild(clr);
   host.insertBefore(kwRow, note);
