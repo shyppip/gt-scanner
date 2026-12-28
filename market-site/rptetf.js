@@ -7,6 +7,8 @@
 // 기준일 = 브리핑 종목 기준가 날짜(report.json stocks 의 baseline_time 에서 가장 많이 나온 날짜). 브리핑에는 ETF 기준가가 없으므로
 //   기준일 종가를 받은 일봉에서 찾는다(그날 일봉이 없으면 셈하지 않음).
 // report.js · rptmove.js · rptnow.js 는 고치지 않는다: #reportBody 가 다시 그려질 때(MutationObserver) li.rtheme 마다 .rteline 을 붙인다. 글은 모두 textContent.
+// 12:50 개발 작업: 기준일 뒤 거래일이 2일 이상이면 줄 아래에 "그 사이 종가 최고 · 최저"(rptmove.js 의 rpmsub 와 같은 규칙 — 기준일 뒤 종가 가운데)와
+//   마지막 종가가 그 최고보다 얼마나 아래인지 한 줄(.rtesub). 계산은 rteRange.
 // 단순 종가 등락률(배당 미포함)이며 지나간 움직임일 뿐 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않는다.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -36,6 +38,16 @@
     const L = rows[rows.length - 1];
     return { ok: true, base: rows[i].c, last: L.c, lastDay: L.d, n: rows.length - 1 - i, chg: L.c / rows[i].c - 1 };
   }
+  // 기준일 뒤 종가 가운데 최고 · 최저(기준일 뒤 2거래일 이상일 때만) → null 또는 {hi, hiDay, lo, loDay, fromHi(마지막 ÷ 최고 − 1), base}
+  function rteRange(rows, day) {
+    if (!Array.isArray(rows)) return null;
+    const i = rows.findIndex(r => r.d === day); if (i < 0) return null;
+    const after = rows.slice(i + 1); if (after.length < 2) return null;
+    let hi = after[0], lo = after[0];
+    for (const r of after) { if (r.c > hi.c) hi = r; if (r.c < lo.c) lo = r; }
+    const L = after[after.length - 1];
+    return { hi: hi.c, hiDay: hi.d, lo: lo.c, loDay: lo.d, fromHi: L.c / hi.c - 1, base: rows[i].c };
+  }
   // 같은 구간 견줄 종목(QQQ) 등락 → 비율 | null(기준일 · 마지막 날 종가 중 하나라도 없으면)
   function rteBench(rows, day, lastDay) {
     if (!Array.isArray(rows)) return null;
@@ -49,7 +61,7 @@
     const end = new Date(now - 20 * 60000).toISOString().slice(0, 19) + "Z";
     return "/v2/stocks/bars?symbols=" + syms.map(encodeURIComponent).join(",") + "&timeframe=1Day&adjustment=split&feed=sip&limit=1000&sort=asc&start=" + day + "&end=" + end;
   }
-  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteBench, rtePct, rtePp, rteAsk };
+  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteRange, rteBench, rtePct, rtePp, rteAsk };
   if (typeof module !== "undefined" && module.exports) module.exports = RTE;
   if (typeof document === "undefined") return;
 
@@ -60,7 +72,8 @@
   css.textContent = ".rtebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 4px}.rtebar button{min-height:40px}"
     + ".rtemsg{margin:0;font-size:12.5px;color:var(--soft);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}"
     + ".rteline{margin-top:6px;font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;border-left:3px solid var(--ma20);padding-left:7px}"
-    + ".rteline b{font-weight:600;color:var(--ink)}.rteline b.up{color:var(--up)}.rteline b.dn{color:var(--down)}.rteline .rtewarn{color:var(--warn,#e0a83a)}";
+    + ".rteline b{font-weight:600;color:var(--ink)}.rteline b.up{color:var(--up)}.rteline b.dn{color:var(--down)}.rteline .rtewarn{color:var(--warn,#e0a83a)}"
+    + ".rtesub{display:block;margin-top:2px;font-size:12px;color:var(--soft)}";
   document.head.appendChild(css);
   const usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10);
@@ -87,6 +100,8 @@
       x.appendChild(document.createTextNode(q == null ? " · 같은 구간 " + BENCH + " 값 없음" : " · 같은 구간 " + BENCH + " " + rtePct(q) + " · 차이 " + rtePp(M.chg - q)));
     }
     if (Math.abs(M.chg) >= 0.5) x.appendChild(mk("span", "rtewarn", " · 50% 넘게 움직임 — 값을 다시 확인하세요"));
+    const H = rteRange(S.rows[sym], S.day);
+    if (H) x.appendChild(mk("span", "rtesub", "그 사이 종가 최고 " + usd(H.hi) + "(" + md(H.hiDay) + ", 기준일 종가 대비 " + rtePct(H.hi / H.base - 1) + ") · 최저 " + usd(H.lo) + "(" + md(H.loDay) + ", " + rtePct(H.lo / H.base - 1) + ") · 마지막 종가는 그 최고보다 " + (H.fromHi > -0.00005 ? "아래가 아님(마지막 날이 최고)" : rtePct(H.fromHi))));
     li.appendChild(x);
   }
 
