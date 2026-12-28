@@ -109,6 +109,17 @@ function cmpKindHtml(kind, fee) {
   if (!k || !f) return "<span>" + cmpKEsc(k || f) + "</span>";
   return "<span>" + cmpKEsc(k) + " ·</span> <span>" + cmpKEsc(f) + "</span>";
 }
+// ── 비교 탭 표 종목 단추의 누르는 칸 넓히기 (2026-12-29 01:58 개발 작업, 로드맵 J · 후보 9) ──
+// 11개 표(재무 · 고점 대비 · MACD · 요즘 흔들림 · 한 달 · 위험 대비 · 많이 움직인 날 · 방향 바뀜 · 고점 대비 따라가기 · 평균 · ADX)는
+// 종목 단추 아래에 작은 글(표본 일수 등)이 붙어 단추 높이가 27~28px 였다(손가락으로 누르기 작음). 화면 배치는 그대로 두고,
+// 단추에 투명한 덧칸(::before, 위 4px · 아래 12px)을 붙여 누르는 높이만 40px 넘게 한다(단추 바로 뒤에 small 이 있는 줄 머리).
+// 좁은 화면(379px 이하)에서 35px 가 되는 다른 표 단추도 위아래 4px 씩 넓힌다(이웃 줄 · 같은 칸의 다른 단추는 가리지 않음 — 헤드리스로 확인).
+function cmpGoHitCss() {
+  if (document.getElementById("cmpGoHitCss")) return;
+  const st = document.createElement("style"); st.id = "cmpGoHitCss";
+  st.textContent = "#view-compare table tbody th>.go{position:relative}#view-compare table tbody th>.go::before{content:\"\";position:absolute;left:0;right:0;top:-4px;bottom:-4px}#view-compare table tbody th>.go:has(+small)::before{bottom:-12px}";
+  document.head.appendChild(st);
+}
 function cmpEtfKindCss() {
   if (document.getElementById("cmpKindCss")) return;
   const st = document.createElement("style"); st.id = "cmpKindCss";
@@ -188,6 +199,7 @@ function renderCompare() {
   const short = rowsOf.filter(r => r.m3 == null).length, least = Math.min(...rowsOf.map(r => r.days));
   $("cmpFoot").textContent = "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비." + (short ? " 3개월 칸은 시세가 64거래일 이상 쌓이면 표시됩니다(지금 가장 짧은 종목 " + least + "거래일)." : "") + " 표의 등락률은 종목마다 자기 마지막 시세일 기준입니다(기준일은 맨 위 \"데이터 상태\"에서 확인)." + cmpEtfKindNote(rowsOf.map(r => r.s), books) + (() => { try { return cmpFeeNote(rowsOf.map(r => r.s), books, null, typeof EKF !== "undefined" ? EKF.state : "none"); } catch (e) { return ""; } })() + " 과거 시세의 단순 비교이며, 과거 수익률이 미래 성과를 보장하지 않습니다.";
   try { cmpEtfKindCss(); } catch (e) {}
+  try { cmpGoHitCss(); } catch (e) {}
   try { cmpFeeEnsure(rowsOf.map(r => r.s), books); } catch (e) { /* 총보수 글만 빠짐 */ }
   try {   // 표 내보내기(cmpexport.js) — 방금 그린 줄을 그대로 넘긴다
     if (typeof cmpExpGive === "function") cmpExpGive("ret", { scope: "관심종목", sort: k === "order" ? "내 순서" : ({ d1: "1일", d5: "5일", m1: "1개월", m3: "3개월" })[k] + " 등락률 " + (cmp.sortDir < 0 ? "높은" : "낮은") + " 순",
