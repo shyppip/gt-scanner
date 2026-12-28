@@ -17,6 +17,7 @@
 // 2026-12-28 04:10: 그 표의 종목 이름을 누르면 그 종목 차트로 바뀌고 표가 화면의 같은 높이에 남는다(cdlWlStay — 다시 그려진 표 윗변을 누르기 전 높이로 맞춤, 사람이 만지면 멈춤). 보던 종목 줄은 누르는 단추가 아님. 새 계산 없음.
 // 2026-12-28 04:31: 주봉 모양이 나온 주 뒤 1 · 4주 등락 표(cdlWkFwd — 끝난 주만 씀: 모양도, 뒤 등락의 끝 주도 다 끝난 주. 덜 끝난 이번 주는 넣지 않음). 모든 끝난 주와 견주고, 서로 h주 이상 떨어진 주만 남긴 비율에 윌슨 95% 구간(10번 이상일 때만, 아니면 표본 부족). 기준은 위와 같음(새 값 없음).
 // 2026-12-28 05:10: 그 표 아래 "비교 탭에서 관심종목 전체와 주봉으로 보기" 단추(#chartCdlWkGo, data-n 0 = 전체 · data-wh = 몇 주 뒤 · data-k = 마지막 끝난 주 첫 모양) — 누르면 cmpcdl.js 가 비교 탭 캔들 표를 주봉으로 연다.
+// 2026-12-29 06:31: 359px 이하 화면에서 칸 안 단추(.wbtn)는 글이 한 줄을 넘으면 줄을 바꿈 — 320px + 글자 "더 크게"에서 #chartCdlWkGo 가 화면 밖으로 10px 나가 차트 탭이 옆으로 밀리던 것.
 // cdlRows · cdlShape · cdlKinds · cdlDays · cdlFwd · cdlApart · cdlWilson · cdlSum · cdlTable 은 node 로 테스트할 수 있다.
 const CDL_HS = [1, 5, 20], CDL_SPANS = [["1년", 252], ["전체", 0]], CDL_NMIN = 10, CDL_LIST = 8, CDL_BARS = 30;
 const CDL_DOJI = 0.1, CDL_TAIL = 2;   // 표시용 관습값(고정)
@@ -131,6 +132,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + B + " thead th{font-size:11.5px;color:var(--soft)}" + B + " th:first-child{text-align:left;width:27%}" + B + " td small," + B + " th small{display:block;font-family:var(--body);font-size:11px;font-weight:400;color:var(--muted);line-height:1.35}" + B + " td.cdlm{font-weight:600}"
       + B + " tr[data-on] th{color:var(--ink);font-weight:700}" + B + " .cdlk{display:inline-block;min-width:1.2em;text-align:center;color:var(--vwap)}" + B + " details summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var(--soft)}"
       + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}" + B + " table.cdll th:first-child{width:22%}" + B + " .cdlh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table.cdlw th:first-child{width:22%}" + B + " table.cdlf th:first-child{width:30%}" + B + " #chartCdlWf p{margin:4px 0}" + B + " table.cdlw td{color:var(--vwap)}" + B + " table.cdlw td small{color:var(--muted)}" + B + " table.cdlw th .go{padding:8px 2px 8px 0;gap:3px;min-height:40px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}" + B + " table.cdlw th .go::after{content:\"\\203A\";color:var(--muted);text-decoration:none}";
+    st.textContent += "@media (max-width:359.98px){" + B + " .wbtn{white-space:normal;max-width:100%;text-align:left;border-radius:20px}}";   // 2026-12-29 06:31: 아주 좁은 휴대폰 + 글자 \"더 크게\"에서 단추 글이 한 줄을 넘으면 줄을 바꿔 화면 밖으로 나가지 않게(한 줄에 들어가면 모양 그대로)
     document.head.appendChild(st);
     const box = document.createElement("section"); box.id = "chartCdl"; box.className = "cdd"; box.setAttribute("aria-label", "캔들 모양이 이랬던 날 뒤 움직임");
     box.addEventListener("click", e => {
