@@ -442,6 +442,9 @@ function cmpRelBox() {
     + "@media (max-width:379px){#cmpRelTable thead th:first-child{width:20%}#cmpRelTable tbody th{padding:9px 2px 9px 8px}#cmpRelTable thead th.srt:first-child button{padding-left:8px}"
     + "#cmpRelTable td{padding:10px 6px 10px 0;font-size:12px}#cmpRelTable thead th.srt button{padding-right:6px;font-size:11px}#cmpRelTable tbody td:last-child,#cmpRelTable thead th:last-child button{padding-right:9px}"
     + "#cmpRelTable td small.crb{font-size:9.5px;letter-spacing:-.45px}}"
+    // 폭 379px 이하: 첫 칸 섹터 이름("커뮤니케이션")이 "커뮤니케…"로 잘리지 않게 왼쪽 여백 · 글자를 조금 줄임(2026-12-29 05:50 개발 작업)
+    + "@media (max-width:379.98px){#cmpRelTable tbody th{padding-left:5px}#cmpRelTable thead th.srt:first-child button{padding-left:5px}#cmpRelTable tbody th small{font-size:10.5px;letter-spacing:-.03em}}"
+    + "@media (max-width:339.98px){#cmpRelTable tbody th small{font-size:10px;letter-spacing:-.06em}}"
     + "#cmpCorrWrap{overflow-x:auto;-webkit-overflow-scrolling:touch}#cmpCorrTable{width:max-content;min-width:100%;table-layout:auto}"
     + "#cmpCorrTable th,#cmpCorrTable td{padding:9px 6px;text-align:center;min-width:46px;font-size:12.5px;white-space:nowrap;border-right:1px solid var(--line)}"
     + "#cmpCorrTable th{color:var(--soft);font-size:12px;font-weight:600}#cmpCorrTable th:first-child{position:sticky;left:0;background:var(--panel);text-align:left;padding-left:12px;width:auto;z-index:1}"
