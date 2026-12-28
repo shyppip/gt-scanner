@@ -109,5 +109,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "오른 주·내린 주 수는 그 기간에 주가가 전체로 올랐는지 내렸는지를 따라가며, 다음 주의 방향을 뜻하지 않습니다. 가격: 저장된 확정 일봉 " + R[0].d + " ~ " + R[R.length - 1].d + "(분할 조정, 배당 미반영). 지난 기록을 센 것일 뿐 앞으로 한 주에 얼마나 움직일지를 뜻하지 않으며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartWky = paint;
+  // 2026-12-28 09:51: 비교 탭 "한 주 단위" 표(weekcmp.js wycGoPre)가 종목 이름을 눌러 이 칸으로 보낼 때 표의 기간(1년)으로 맞춘다. 목록 밖 값 · 같은 값이면 아무것도 안 함
+  window.wkySetSpan = v => { if (v == null || v === "") return; const n = +v; if (!WKY_SPANS.includes(n) || n === span) return; span = n; try { localStorage.setItem(KEY, String(span)); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

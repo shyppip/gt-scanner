@@ -171,6 +171,13 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartMavGo";   // 누르면 mavcmp.js 가 연다(2026-12-22 09:31)
   }
   window.paintChartMav = paint;
+  // 2026-12-28 09:51: 비교 탭 평균선 표(mavcmp.js mvcGoPre, "선을 넘은 횟수" 보기)가 종목 이름을 눌러 이 칸으로 보낼 때 표의 센 기간 · 넘은 선 · 쪽으로 맞춘다.
+  //   셋을 따로 본다(맞는 것만 바꿈). 목록 밖 값 · null · 빈 글이면 그 하나는 그대로, 바뀐 것이 없으면 다시 그리지 않음
+  window.mavSetPick = (sp, n, side) => { let ch = false;
+    if (sp != null && sp !== "" && MAV_SPANS.some(x => x[1] === +sp) && +sp !== span) { span = +sp; ch = true; }
+    if (n != null && n !== "" && MAV_LINES.indexOf(+n) >= 0 && +n !== xn) { xn = +n; ch = true; }
+    if ((side === "up" || side === "dn") && side !== xs) { xs = side; ch = true; }
+    if (!ch) return; try { localStorage.setItem("chart-mav-n", span + "|" + xn + "|" + xs); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   // app.js 의 render() 가 부르는 paintChartMon(gap.js 까지 감싼 것) 뒤에 이어서 그린다
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

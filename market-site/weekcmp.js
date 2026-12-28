@@ -169,4 +169,6 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   document.addEventListener("click", e => { if (!e.target.closest) return;
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); else if (e.target.closest("#chartWkyGo")) { showTab("compare"); cddGoTo("cmpWkyBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
+  // 2026-12-28 09:51: cmpgo.js 가 종목 이름을 눌러 차트 칸으로 보내기 직전에 부름 — 이 표의 기간(최근 1년, WYC_SPAN 주)을 짝 칸에도 맞춘다(없으면 맞춤만 빠짐)
+  window.wycGoPre = () => { if (typeof window.wkySetSpan === "function") window.wkySetSpan(WYC_SPAN); };
 })();

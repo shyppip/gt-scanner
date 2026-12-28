@@ -175,4 +175,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   document.addEventListener("click", e => { if (!e.target.closest) return;
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); else if (e.target.closest("#chartMavGo,#chartMavXGo")) { const g = e.target.closest("#chartMavXGo"); if (g) V = mvcView(g.dataset.v); else V.view = "now"; keep(); showTab("compare"); cddGoTo("cmpMavBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
+  // 2026-12-28 09:51: cmpgo.js 가 종목 이름을 눌러 차트 칸으로 보내기 직전에 부름 — "선을 넘은 횟수" 보기면 센 기간 · 넘은 선 · 쪽을 짝 칸에도 맞춘다.
+  //   "지금 거리" 보기는 표가 기간을 고르지 않으므로(거리는 기간과 상관없음) 칸을 그대로 둔다
+  window.mvcGoPre = () => { if (V.view === "x" && crossOk() && typeof window.mavSetPick === "function") window.mavSetPick(V.span, V.n, V.side); };
 })();
