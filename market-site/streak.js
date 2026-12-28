@@ -88,6 +88,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "지난 기록을 센 것일 뿐 다음 날의 방향이나 확률이 아니며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartStk = paint;
+  // 2026-12-28 09:11 개발 작업: 비교 탭 표 종목 이름을 누를 때 표의 기간을 이 칸에도 맞춘다(cmpgo.js CGO_PRE → stkcmp.js stcGoPre). 같은 값이면 아무것도 안 함
+  window.stkSetSpan = v => { const n = +v; if (v == null || v === "" || !STK_SPANS.some(x => x[1] === n) || n === span) return; span = n; try { localStorage.setItem("chart-stk-n", String(span)); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   // app.js 의 render() 가 부르는 paintChartMon(dcaview.js 까지 감싼 것) 뒤에 이어서 그린다
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

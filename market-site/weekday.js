@@ -98,6 +98,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartWkdGo"; go.dataset.n = String(span);   // 누르면 wkdcmp.js 가 같은 기간으로 연다(2026-12-22 08:12)
   }
   window.paintChartWkd = paint;
+  // 2026-12-28 09:11 개발 작업: 비교 탭 표 종목 이름을 누를 때 표의 기간을 이 칸에도 맞춘다(cmpgo.js CGO_PRE → wkdcmp.js wkcGoPre). 같은 값이면 아무것도 안 함
+  window.wkdSetSpan = v => { const n = +v; if (v == null || v === "" || !WKD_SPANS.some(x => x[1] === n) || n === span) return; span = n; try { localStorage.setItem("chart-wkd-n", String(span)); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   // app.js 의 render() 가 부르는 paintChartMon(streak.js 까지 감싼 것) 뒤에 이어서 그린다
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();

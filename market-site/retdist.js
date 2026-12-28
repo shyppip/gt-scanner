@@ -126,6 +126,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "지난 기록을 센 것일 뿐 앞으로의 등락 범위나 확률이 아니며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartRtd = paint;
+  // 2026-12-28 09:11 개발 작업: 비교 탭 표 종목 이름을 누를 때 표의 기간을 이 칸에도 맞춘다(cmpgo.js CGO_PRE → distcmp.js dscGoPre — 기간과 며칠 뒤(하루 · 5 · 20거래일) 둘 다). 같은 값이면 아무것도 안 함
+  window.rtdSetPick = (n, h) => { const a = +n, b = +h; let ch = false;
+    if (n != null && n !== "" && RTD_SPANS.some(x => x[1] === a) && a !== span) { span = a; ch = true; try { localStorage.setItem("chart-rtd-n", String(span)); } catch (e) { /* 기억만 못 함 */ } }
+    if (h != null && h !== "" && RTD_HS.some(x => x[0] === b) && b !== hz) { hz = b; ch = true; try { localStorage.setItem("chart-rtd-h", String(hz)); } catch (e) { /* 기억만 못 함 */ } }
+    if (ch) { try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } } };
   // app.js 의 render() 가 부르는 paintChartMon(ytdview.js 까지 감싼 것) 뒤에 이어서 그린다
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
 })();
