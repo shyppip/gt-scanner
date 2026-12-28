@@ -99,6 +99,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + T + " td small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.4;white-space:normal;word-break:keep-all}" + T + " td small.znczone{color:var(--soft)}" + T + " td.zncon small.znczone{color:var(--ma5);font-weight:600}"
         + T + " td.zncno{color:var(--muted);font-family:var(--body);font-size:11px;white-space:normal}" + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:12px;white-space:normal}"
         + "#cmpZonGo{display:flex;flex-wrap:wrap;align-items:center;gap:8px}#cmpZonGo[hidden]{display:none}#cmpZonGo label{font-size:12.5px;color:var(--soft)}#cmpZonGo select{min-height:44px;min-width:96px;font:inherit;font-size:14px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px}#cmpZonGo .wbtn{min-height:44px}"
+        + "@media (min-width:380px) and (max-width:439px){" + T + " tbody th .go{padding-left:8px;gap:4px}" + T + " thead th:first-child button{padding-left:8px}}"   // 2026-12-29 03:11: 390px 에서 첫 칸(17%) 종목 단추 글이 칸보다 넓던 것(CRWD 67/61px)
         + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:5px;font-size:12px}" + T + " td small{font-size:10px}" + T + " thead th button{padding-right:5px}}";
       b.appendChild(st);
       b.appendChild(make("h2", "RSI · 볼린저 밴드 (마지막 종가)", "dsh"));
