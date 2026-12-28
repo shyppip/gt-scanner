@@ -1,0 +1,147 @@
+// rptetf.js — 보고서 탭 "테마 순위" 줄마다 그 테마 ETF 의 브리핑 뒤 움직임 (2026-12-28 12:31 개발 작업, 12:10 메모의 다음 후보).
+// 까닭: 테마 줄에는 브리핑에 적힌 점수 · 판정 · "ETF SMH" 같은 글만 있고, 그 ETF 가 브리핑 뒤 얼마나 움직였는지는 이 화면 어디에도 없었다
+//   (테마 ETF SMH · ITB · IGV · XLE 는 관심종목 · 저장 종목이 아니라 watchnow.js 의 지금 가격에도 들어 있지 않다).
+// 하는 일: "테마 ETF 움직임 받기" 단추를 누를 때만 Stock Relay 를 한 번 부른다 — /v2/stocks/bars(일봉, sip, 분할 반영, 20분 전까지)로
+//   테마 ETF 들 + QQQ 를 한 번에. 줄마다 "SMH 12/17 종가 $X → 12/24 종가 $Y ±Z% · 기준일 뒤 N거래일 · 같은 구간 QQQ ±W% · 차이 ±V%p".
+//   자동으로 부르지 않는다(누를 때만, 10초 안 다시 누름은 막음). 받은 값은 이 화면을 연 동안만 기억한다.
+// 기준일 = 브리핑 종목 기준가 날짜(report.json stocks 의 baseline_time 에서 가장 많이 나온 날짜). 브리핑에는 ETF 기준가가 없으므로
+//   기준일 종가를 받은 일봉에서 찾는다(그날 일봉이 없으면 셈하지 않음).
+// report.js · rptmove.js · rptnow.js 는 고치지 않는다: #reportBody 가 다시 그려질 때(MutationObserver) li.rtheme 마다 .rteline 을 붙인다. 글은 모두 textContent.
+// 단순 종가 등락률(배당 미포함)이며 지나간 움직임일 뿐 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않는다.
+(function () {
+  // ── 계산부(화면 없이 node 로 시험 가능) ──
+  // 테마 detail 글에서 ETF 티커: "… / ETF SMH" → "SMH"
+  function rteEtfOf(detail) { const m = /\bETF\s+([A-Z]{2,5})\b/.exec(String(detail || "")); return m ? m[1] : null; }
+  // 종목 기준가 시각들에서 가장 많이 나온 날짜(같으면 먼저 나온 것)
+  function rteBaseDay(stocks) {
+    const n = {}, order = [];
+    (stocks || []).forEach(s => { const m = /(\d{4}-\d{2}-\d{2})/.exec(String(s && s.baseline_time || "")); if (m) { if (!n[m[1]]) { n[m[1]] = 0; order.push(m[1]); } n[m[1]]++; } });
+    let best = null; order.forEach(d => { if (!best || n[d] > n[best]) best = d; });
+    return best;
+  }
+  // bars 응답 body({bars:{SYM:[{t,c}]}}) → {SYM:[{d,c}]}(날짜 오름차순, 종가 > 0 만)
+  function rteRows(body) {
+    const out = {}, B = body && body.bars && typeof body.bars === "object" ? body.bars : null; if (!B) return null;
+    Object.keys(B).forEach(sym => {
+      if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym) || !Array.isArray(B[sym])) return;
+      const rows = B[sym].map(b => ({ d: String(b && b.t || "").slice(0, 10), c: +(b && b.c) })).filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.d) && r.c > 0 && isFinite(r.c));
+      rows.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)); out[sym] = rows;
+    });
+    return out;
+  }
+  // rows 에서 day 종가 → 마지막 종가. {ok:false, why:"rows"|"day"} 또는 {ok:true, base, last, lastDay, n, chg}
+  function rteMove(rows, day) {
+    if (!Array.isArray(rows) || !rows.length) return { ok: false, why: "rows" };
+    const i = rows.findIndex(r => r.d === day); if (i < 0) return { ok: false, why: "day" };
+    const L = rows[rows.length - 1];
+    return { ok: true, base: rows[i].c, last: L.c, lastDay: L.d, n: rows.length - 1 - i, chg: L.c / rows[i].c - 1 };
+  }
+  // 같은 구간 견줄 종목(QQQ) 등락 → 비율 | null(기준일 · 마지막 날 종가 중 하나라도 없으면)
+  function rteBench(rows, day, lastDay) {
+    if (!Array.isArray(rows)) return null;
+    const a = rows.find(r => r.d === day), b = rows.find(r => r.d === lastDay);
+    return a && b ? b.c / a.c - 1 : null;
+  }
+  function rtePct(v) { return (Math.abs(v) < 0.00005 ? "0.0" : (v > 0 ? "+" : "\u2212") + Math.abs(v * 100).toFixed(1)) + "%"; }
+  function rtePp(v) { return (Math.abs(v) < 0.0005 ? "0.0" : (v > 0 ? "+" : "\u2212") + Math.abs(v * 100).toFixed(1)) + "%p"; }
+  // 부를 경로: 기준일부터 now 20분 전까지(무료 sip 는 최근 15분을 주지 않음)
+  function rteAsk(syms, day, now) {
+    const end = new Date(now - 20 * 60000).toISOString().slice(0, 19) + "Z";
+    return "/v2/stocks/bars?symbols=" + syms.map(encodeURIComponent).join(",") + "&timeframe=1Day&adjustment=split&feed=sip&limit=1000&sort=asc&start=" + day + "&end=" + end;
+  }
+  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteBench, rtePct, rtePp, rteAsk };
+  if (typeof module !== "undefined" && module.exports) module.exports = RTE;
+  if (typeof document === "undefined") return;
+
+  // ── 화면 ──
+  const SERVER = "Stock Relay", BENCH = "QQQ";
+  const S = { rows: null, at: 0, tryAt: 0, busy: false, msg: "", day: null };
+  const css = document.createElement("style");
+  css.textContent = ".rtebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 4px}.rtebar button{min-height:40px}"
+    + ".rtemsg{margin:0;font-size:12.5px;color:var(--soft);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}"
+    + ".rteline{margin-top:6px;font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;border-left:3px solid var(--ma20);padding-left:7px}"
+    + ".rteline b{font-weight:600;color:var(--ink)}.rteline b.up{color:var(--up)}.rteline b.dn{color:var(--down)}.rteline .rtewarn{color:var(--warn,#e0a83a)}";
+  document.head.appendChild(css);
+  const usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10);
+  const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const hm = at => { const k = new Date(at + 9 * 3600000), p = n => String(n).padStart(2, "0"); return (k.getUTCMonth() + 1) + "/" + k.getUTCDate() + " " + p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); };
+  const data = () => (typeof R !== "undefined" && R && R.data ? R.data : null);
+  const etfs = d => [...new Set((d.themes || []).map(t => rteEtfOf(t && t.detail)).filter(Boolean))].slice(0, 12);
+
+  function lineFor(li, t) {
+    let x = li.querySelector(":scope > .rteline"); if (x) x.remove();
+    const sym = rteEtfOf(t && t.detail); if (!sym || !S.rows) return;
+    x = mk("div", "rteline");
+    const M = rteMove(S.rows[sym], S.day);
+    if (!M.ok) {
+      x.textContent = sym + ": " + (M.why === "rows" ? "이번에 받은 일봉에 이 ETF 가 없습니다." : "브리핑 기준일(" + md(S.day) + ") 일봉이 없어 셈하지 않았습니다.");
+      li.appendChild(x); return;
+    }
+    x.appendChild(mk("b", "", sym));
+    x.appendChild(document.createTextNode(" " + md(S.day) + " 종가 " + usd(M.base) + " → " + md(M.lastDay) + " 종가 " + usd(M.last) + " "));
+    x.appendChild(mk("b", M.chg > 0.00005 ? "up" : M.chg < -0.00005 ? "dn" : "", rtePct(M.chg)));
+    x.appendChild(document.createTextNode(" · 기준일 뒤 " + M.n + "거래일"));
+    if (sym !== BENCH && M.n > 0) {
+      const q = rteBench(S.rows[BENCH], S.day, M.lastDay);
+      x.appendChild(document.createTextNode(q == null ? " · 같은 구간 " + BENCH + " 값 없음" : " · 같은 구간 " + BENCH + " " + rtePct(q) + " · 차이 " + rtePp(M.chg - q)));
+    }
+    if (Math.abs(M.chg) >= 0.5) x.appendChild(mk("span", "rtewarn", " · 50% 넘게 움직임 — 값을 다시 확인하세요"));
+    li.appendChild(x);
+  }
+
+  function say(bar, d) {
+    const btn = bar.querySelector("button"), msg = bar.querySelector(".rtemsg"), list = etfs(d);
+    btn.disabled = S.busy;
+    if (!S.day) { btn.hidden = true; msg.textContent = "브리핑 종목 기준가 날짜를 읽지 못해 테마 ETF 움직임을 셈하지 않습니다."; return; }
+    btn.hidden = false;
+    msg.textContent = S.busy ? "테마 ETF 일봉을 받는 중…"
+      : S.rows ? "아래 파란 줄 = 브리핑 기준일(" + md(S.day) + ") 종가 → 받은 마지막 일봉 종가(" + hm(S.at) + " 한국시간에 받음 · Stock Relay · 분할 반영 · 20분 넘게 늦은 값, 장중이면 마지막 봉은 덜 끝난 봉)." + (S.msg ? " 마지막 시도는 실패: " + S.msg : "")
+      : S.msg ? "테마 ETF 일봉을 받지 못했습니다: " + S.msg
+      : "\"테마 ETF 움직임 받기\"를 누르면 " + list.join(" · ") + " 가 브리핑 기준일(" + md(S.day) + ") 뒤 얼마나 움직였는지 줄마다 더합니다(Stock Relay 한 번 부름).";
+  }
+
+  function paint() {
+    const host = document.getElementById("reportBody"), d = data();
+    if (!host || !d || !Array.isArray(d.themes)) return;
+    const items = host.querySelectorAll("li.rtheme"); if (!items.length) return;
+    try {
+      S.day = rteBaseDay(d.stocks);
+      if (!etfs(d).length) return;
+      const ol = items[0].parentNode;
+      let bar = host.querySelector(".rtebar");
+      if (!bar) {
+        bar = mk("div", "rtebar");
+        const b = mk("button", "wbtn", "테마 ETF 움직임 받기"); b.type = "button"; b.dataset.rte = "load";
+        bar.appendChild(b); bar.appendChild(mk("p", "rtemsg"));
+        ol.before(bar);
+      }
+      say(bar, d);
+      const themes = d.themes || [];
+      items.forEach((li, i) => { if (themes[i]) lineFor(li, themes[i]); });
+    } catch (e) { /* 이 줄이 실패해도 테마 순위는 그대로 둔다 */ }
+  }
+
+  async function load() {
+    const d = data(); if (S.busy || !d || !S.day || Date.now() - S.tryAt < 10000) return;
+    const list = etfs(d); if (!list.length) return;
+    S.busy = true; S.tryAt = Date.now(); paint();
+    try {
+      const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null;
+      if (!mcp) { S.msg = typeof connNone === "function" ? connNone(SERVER, "테마 ETF 일봉을 받습니다") : "Claude 앱에서 이 화면을 열면 테마 ETF 일봉을 받습니다."; return; }
+      const syms = list.includes(BENCH) ? list : list.concat(BENCH);
+      const r = await mcp.callTool(SERVER, "alpaca_probe", { symbol: rteAsk(syms, S.day, Date.now()) });
+      const g = typeof connRelay === "function" ? connRelay(r, "bars") : null;
+      const rows = g && g.ok ? rteRows(g.body) : null;
+      if (!rows) { S.msg = typeof connRelayWhy === "function" ? connRelayWhy(SERVER, g, { what: "테마 ETF 일봉", again: "단추를 다시 누르면" }) : "테마 ETF 일봉을 받았지만 읽지 못했습니다."; return; }
+      S.rows = rows; S.at = Date.now(); S.msg = "";
+    } catch (e) {
+      S.msg = typeof connWhy === "function" ? connWhy(SERVER, e, { again: "단추를 다시 누르면" }) : "받지 못했습니다(" + (e && e.code ? String(e.code) : "코드 없음") + ").";
+    } finally { S.busy = false; paint(); }
+  }
+
+  document.addEventListener("click", e => { const b = e.target.closest && e.target.closest('button[data-rte="load"]'); if (b) load(); });
+  const host = document.getElementById("reportBody");
+  if (host && typeof MutationObserver === "function") new MutationObserver(() => setTimeout(paint, 0)).observe(host, { childList: true });
+  if (typeof onShow !== "undefined") { const prev = onShow.report; onShow.report = function () { if (typeof prev === "function") prev(); setTimeout(paint, 0); }; }
+})();
