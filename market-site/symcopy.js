@@ -7,6 +7,7 @@
 // 캔들 모양 묶음(2026-12-28 02:10 개발 작업, sycCdl): candle.js 의 cdlTable · cdlShape 를 그대로 불러 마지막 봉 모양 · 그 모양 뒤 5거래일(최근 1년) · 최근 30거래일에 나온 모양 수를 적는다. 모양 기준 · 셈은 candle.js 그대로(새 정의 없음).
 // 주봉 뒤 1 · 4주 한 줄(2026-12-28 05:31 개발 작업, sycCdlWkFwd): 주봉 한 줄 바로 다음에 candle.js cdlWkFwd(끝난 주 전체)로 마지막 끝난 주 모양이 나온 주 뒤 1주 · 4주 등락을 적는다(차트 탭 "주봉 모양이 나온 주 뒤 1 · 4주" 표와 같은 값, 새 기준 없음).
 // 주봉 캔들 한 줄(2026-12-28 03:10 개발 작업, sycCdlWk): 캔들 묶음의 "최근 N거래일에 나온 모양" 다음에 candle.js cdlWeek 의 이번 주 · 끝난 주 모양과 끝난 주 최근 52주 모양별 번 수를 한 줄로 적는다(차트 탭 #chartCdlWk 와 같은 값).
+// 같은 테마 ETF 줄(2026-12-28 14:50 개발 작업, sycThemeEtf): "내 브리핑" 칸 끝에 보고서 탭에서 이미 받은 테마 ETF 일봉(rptetf.js window.rteGot)으로 기준일 뒤 등락 · 같은 구간 QQQ · 이 종목과 차이. 받기 전이면 받는 곳 안내 한 줄.
 // 평균 단가 · 주식 수 · 손익 · 메모 같은 내 보유 값은 넣지 않는다(다른 곳에 붙여 넣는 글이라서). 점수 · 추천 · 예측도 만들지 않는다(고정 규칙 1-6).
 // 옵션 시장 · 뉴스 분위기(2026-12-25 20시대 개발 작업)는 odds.js 의 window.odds.give 가 넘기는, 그 화면이 이미 받아 둔 값이다. 고정 규칙 6-6 에 걸리면(정규장 밖이라 호가가 오래됨 · 가까운 계약 없음) 확률 대신 "판단 불가(이유)"를 적는다.
 // "질문도 붙이기"는 글 맨 앞에 Claude 에게 물을 말을 더할 뿐, 이 화면이 Claude 를 부르지는 않는다. 커넥터 호출 0, 저장하는 값 0.
@@ -151,6 +152,28 @@ function sycBriefLines(M, P, usd, kst) {
   if (M.now != null) L.push("지금 가격으로 보면 브리핑 기준가 대비 " + P(M.now * 100) + " (" + kst(M.nowAt) + " 한국시간, " + (M.nowLive ? "실시간 참고 호가" : "15분 늦은 체결가") + ")" + (Math.abs(M.now) >= 0.5 ? " · 50% 넘게 달라 주식 분할 여부 확인 필요" : ""));
   return L;
 }
+// 2026-12-28 14:50 개발 작업: "내 브리핑" 칸 끝에 그 종목 테마의 ETF(보고서 탭 "테마 ETF 움직임 받기"로 이미 받은 값) 브리핑 기준일 뒤 등락 한 줄.
+// 새로 부르는 일 없음 — rptetf.js 의 window.rteGot() 값과 window.RTE(rteEtfOf · rteMove · rteBench · rtePct · rtePp)를 그대로 씀(보고서 탭 파란 줄과 같은 셈).
+// b: report.json 종목, themes: report.json themes, got: rteGot() 값({rows, day, at} | null), E: RTE | null, sym, now(ms), M: sycBriefMove 결과 | null
+// → 줄 배열(테마 · ETF 를 못 찾음 · ETF 가 그 종목 자신 · E 없음 → [])
+const SYC_TE_KEEP = 6 * 3600000;
+function sycThemeEtf(b, themes, got, E, sym, now, M) {
+  if (!b || !b.theme || !Array.isArray(themes) || !E || typeof E.rteEtfOf !== "function") return [];
+  const t = themes.find(x => x && x.name === b.theme); if (!t) return [];
+  const etf = E.rteEtfOf(t.detail); if (!etf || etf === sym) return [];
+  const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10), head = "같은 테마 ETF " + etf + "(테마 순위 " + (t.rank != null ? t.rank : "–") + "위)";
+  if (!got || !got.rows || !got.day) return [head + ": 보고서 탭 \"테마 ETF 움직임 받기\"를 누른 뒤 다시 복사하면 들어감(아직 받지 않음)"];
+  const X = E.rteMove(got.rows[etf], got.day);
+  if (!X.ok) return [head + ": " + (X.why === "rows" ? "받은 일봉에 이 ETF 가 없음" : "브리핑 기준일(" + md(got.day) + ") 일봉이 없어 셈하지 않음")];
+  const k = new Date(got.at + 9 * 3600000), p2 = n => String(n).padStart(2, "0"), when = p2(k.getUTCMonth() + 1) + "/" + p2(k.getUTCDate()) + " " + p2(k.getUTCHours()) + ":" + p2(k.getUTCMinutes());
+  let L = head + ": " + md(got.day) + " 종가 → " + md(X.lastDay) + " 종가 " + E.rtePct(X.chg) + " · 기준일 뒤 " + X.n + "거래일";
+  if (X.n > 0) { const q = E.rteBench(got.rows.QQQ, got.day, X.lastDay); if (q != null) L += " · 같은 구간 QQQ " + E.rtePct(q); }
+  const out = [L];
+  if (M && !M.early && M.n > 0 && M.day === got.day && M.lastDay === X.lastDay) out.push("   같은 구간 " + sym + " " + E.rtePct(M.chg) + " · ETF 와 차이 " + E.rtePp(M.chg - X.chg) + "(두 등락률을 뺀 값)");
+  else if (M && M.n > 0) out.push("   " + sym + " 줄과 마지막 날이 달라(" + sym + " " + md(M.lastDay) + " · ETF " + md(X.lastDay) + ") 차이는 셈하지 않음");
+  out.push("   보고서 탭에서 받은 값(" + when + " 한국시간, Stock Relay 일봉 · 분할 반영 · 20분 넘게 늦은 값)" + (now > 0 && now - got.at > SYC_TE_KEEP ? " · " + Math.floor((now - got.at) / 3600000) + "시간 전에 받은 값이라 그 뒤 움직임은 빠짐" : ""));
+  return out;
+}
 function sycText(o) {
   const R = sycRows(o.rows); if (R.length < 2) return "";
   const n = R.length, z = R[n - 1], C = R.map(r => r.c), S = flpState(C), P = (v, k = 1) => cxpPct(v, k), L = [], head = t => L.push("", "[" + t + "]"), gap = p => P((z.c / p - 1) * 100);
@@ -197,7 +220,9 @@ function sycText(o) {
   }
   head("옵션 시장"); L.push(...sycOpt(o.odds && o.odds.op)); head("뉴스 분위기"); L.push(...sycMood(o.odds && o.odds.mood, o.etf));
   const b = o.brief; if (b) { head("내 브리핑(" + (o.briefDay || "날짜 없음") + ")"); [[null, [b.role, b.theme].filter(Boolean).join(" · ")], ["촉매", b.catalyst], ["다음 일정", typeof glBriefDue === "function" && typeof window !== "undefined" ? glBriefDue(b.next_event, o.briefDay, o.today, window.RPD) : b.next_event]].forEach(([k, t]) => { if (t) L.push((k ? k + ": " : "") + t); });
-    L.push(...sycBriefLines(sycBriefMove(b, R, o.live, o.q ? sycRows(o.q) : null, o.sym), P, sycUsd, o.kst || (ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ")))); }
+    const BM = sycBriefMove(b, R, o.live, o.q ? sycRows(o.q) : null, o.sym);
+    L.push(...sycBriefLines(BM, P, sycUsd, o.kst || (ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " "))));
+    if (o.te) L.push(...sycThemeEtf(b, o.te.themes, o.te.got, o.te.E, o.sym, o.te.now, BM)); }
 
   L.push("", "일봉 " + n + "개 · 분할 조정, 배당 미반영 · 지표는 정규장 종가로 셈" + (qn ? " · QQQ 차이는 두 등락률을 뺀 값" : ""));
   const w = cxpFill([{ sym: o.sym, base: o.base || null }]); if (w) L.push(w);
@@ -205,7 +230,7 @@ function sycText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, sycBriefMove, sycBriefLines, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, sycBriefMove, sycBriefLines, sycThemeEtf, SYC_TE_KEEP, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
@@ -218,6 +243,8 @@ if (typeof document !== "undefined") (() => {
   let ask = false, now = null;
   [[false, "값만"], [true, "질문도 붙이기"]].forEach(([v, w]) => { const b = mk("button", "", "", w); b.setAttribute("aria-pressed", String(v === ask)); b.addEventListener("click", () => { ask = v; [...seg.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); fill(); }); seg.appendChild(b); });
   acts.append(copy, say); panel.append(seg, ta, acts, note); box.append(btn, panel);
+  // report.js 의 전역 R(브리핑). fill 안에서는 R 이 저장 일봉 이름이라 밖에서 읽는다.
+  const sycRepThemes = () => (typeof R !== "undefined" && R && R.state === "ok" && R.data && Array.isArray(R.data.themes) ? R.data.themes : null);
   const kst = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ");
   function fill() {
     if (panel.hidden || !now) return;
@@ -228,6 +255,7 @@ if (typeof document !== "undefined") (() => {
     let fee = null, feeState = ""; if (now.etf) { feeState = typeof EKF !== "undefined" && EKF ? EKF.state : "failed"; try { fee = typeof xFeeOf === "function" ? xFeeOf(now.sym) : null; } catch (e) { fee = null; } sycFeeEnsure(); }
     let od = null; try { od = window.odds && window.odds.give ? window.odds.give(now.sym) : null; } catch (e) { od = null; }
     const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, kind, rows: R, q: books.QQQ ? books.QQQ.rows : null, today: now.today, live, kst, fin: now.fin, fee, feeState, next: now.next, brief: now.brief, briefDay: now.briefDay,
+      te: now.brief ? (() => { try { return { themes: sycRepThemes(), got: typeof window.rteGot === "function" ? window.rteGot() : null, E: window.RTE || null, now: Date.now() }; } catch (e) { return null; } })() : null,
       base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(now.sym) : null, source: cxpSource(metas, [now.sym]), ask });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
     note.textContent = (ask ? "맨 앞에 Claude 에게 물을 말이 붙습니다. 대화에 붙여 넣으면 됩니다. " : "") + "내 평균 단가 · 주식 수 · 손익 · 메모는 들어가지 않습니다" + (now.brief ? "(내 브리핑 내용은 들어감)" : "") + ". 기준일과 출처가 글에 함께 들어갑니다.";
