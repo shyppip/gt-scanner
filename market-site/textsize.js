@@ -44,7 +44,9 @@ if (typeof document !== "undefined") (() => {
     // 비교 탭 표는 휴대폰 폭에 숫자가 꽉 차 있다 → 글자가 커진 만큼 표를 넓혀 옆으로 밀어 보게 하고, 종목 칸은 왼쪽에 붙여 둔다
     + "@media (max-width:480px){" + TSZ_STEPS.map((x, i) => i ? "html[data-tsz=\"" + i + "\"] #view-compare .tbl{overflow-x:auto}html[data-tsz=\"" + i + "\"] #view-compare .tbl>table{min-width:" + Math.round(x[1] * 100) + "%}" : "").join("")
     + "html[data-tsz] .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}"   // 고르는 단추가 많은 줄이 360px 에서 화면 밖으로 나가지 않게
-    + "html[data-tsz] #view-compare .tbl>table tr>:first-child{position:sticky;left:0;z-index:1;background:var(--panel)}}";
+    + "html[data-tsz] #view-compare .tbl>table tr>:first-child{position:sticky;left:0;z-index:1;background:var(--panel)}}"
+    // 2026-12-29 06:10 개발 작업: 글자 "크게 · 더 크게"일 때 차트 탭 표 숫자(ADX 관심종목 표 · 평소 칸 시장 몫 표 · 거래량 많았던 날 날짜 · 날마다 등락 달력 · 들고 있었다면 표)가 340~419px 휴대폰에서 칸 밖으로 나가던 것 — 자간만 좁힌다(글자 크기 · 값 · 보통 크기 화면은 그대로)
+    + "@media (max-width:419.98px){html[data-tsz] #chartAdx table.adzw td{letter-spacing:-.08em}html[data-tsz] #chartMv table td{letter-spacing:-.07em}html[data-tsz] #chartVsp .vsl tbody th{letter-spacing:-.05em}html[data-tsz] #chartDcl .dkc b{letter-spacing:-.05em}}@media (max-width:359.98px){html[data-tsz] #chartAdx table.adzw td{letter-spacing:-.12em}html[data-tsz] #chartMv table td{letter-spacing:-.11em}html[data-tsz] #chartVsp .vsl tbody th{letter-spacing:-.08em}html[data-tsz] #chartDcl .dkc b{letter-spacing:-.1em}html[data-tsz] #chartHold table td{letter-spacing:-.1em}}";
   document.head.appendChild(css);
   const btn = document.createElement("button"); btn.type = "button"; btn.id = "tszBtn";
   const lab = document.createElement("span"), now = document.createElement("b"); lab.textContent = "글자"; btn.append(lab, now);
