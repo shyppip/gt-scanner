@@ -164,8 +164,8 @@ if (typeof document !== "undefined") (function () {
   const head = el("div", "plhead"), title = el("b"); title.appendChild(el("i")); const ttext = document.createTextNode("내 가격선"); title.appendChild(ttext); head.appendChild(title);
   const tog = el("button", "tog", "차트에 보이기"); tog.type = "button"; tog.id = "plShow"; head.appendChild(tog); box.appendChild(head);
   const form = el("form", "plform"); form.autocomplete = "off";
-  const lp = el("label", "", "가격(달러)"), ip = el("input"); ip.id = "plPrice"; ip.type = "text"; ip.inputMode = "decimal"; ip.placeholder = "예: 120.5"; ip.title = "달러 가격, 예: 120.50"; ip.maxLength = 14; lp.appendChild(ip); form.appendChild(lp);
-  const ln = el("label", "", "이름(안 써도 됨)"), iname = el("input"); iname.id = "plName"; iname.type = "text"; iname.placeholder = "예: 평단가"; iname.maxLength = 24; ln.appendChild(iname); form.appendChild(ln);
+  const lp = el("label", "", "가격(달러)"), ip = el("input"); ip.id = "plPrice"; ip.type = "text"; ip.inputMode = "decimal"; ip.placeholder = "예: 120"; ip.title = "달러 가격, 예: 120.50"; ip.maxLength = 14; lp.appendChild(ip); form.appendChild(lp);
+  const ln = el("label", "", "이름(안 써도 됨)"), iname = el("input"); iname.id = "plName"; iname.type = "text"; iname.placeholder = "예: 평단"; iname.title = "선 이름, 예: 평단가 · 목표가"; iname.maxLength = 24; ln.appendChild(iname); form.appendChild(ln);
   const add = el("button", "wbtn on", "추가"); add.type = "submit"; form.appendChild(add); box.appendChild(form);
   const msg = el("p", "plmsg"); msg.setAttribute("role", "status"); box.appendChild(msg);
   const nowP = el("p", "plnowb"); nowP.id = "plNowBasis"; box.appendChild(nowP);

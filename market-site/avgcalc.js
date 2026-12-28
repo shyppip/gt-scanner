@@ -80,7 +80,10 @@ function avcClean(text) {
     const o = {}; AVC_F.forEach(k => { if (typeof v[k] === "string" && v[k].trim()) o[k] = v[k].slice(0, 20); }); if (Object.keys(o).length) out[s] = o; });
   return out;
 }
-if (typeof module !== "undefined") module.exports = { avcNum, avcCalc, avcNeed, avcFee, avcBud, avcCash, avcKeep, avcMate, avcClean };
+// "더 살 가격 ($)" 칸의 안내 글(2026-12-28 22:31 개발 작업). 칸 이름에 ($)가 있어 $ 는 빼고, $1,000 이상이면 센트를 버려 좁은 휴대폰 · 큰 글자에서도 칸 안에 들어가게 한다.
+// 정확한 지금 가격은 title("비우면 지금 가격 $X 로 셈")에 그대로 남는다. 계산에는 쓰지 않는다(빈 칸이면 계산은 원래대로 P.px).
+function avcNowPh(px) { if (!(px > 0) || !isFinite(px)) return ""; const c = Math.round(px * 100) / 100; return "지금 " + (c >= 1000 ? String(Math.round(c)) : c.toFixed(2)); }
+if (typeof module !== "undefined") module.exports = { avcNowPh, avcNum, avcCalc, avcNeed, avcFee, avcBud, avcCash, avcKeep, avcMate, avcClean };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   let map = {}, saveOk = true, shown = "", key = "", fx = null, fee = false, cash = avcCash("");
@@ -154,7 +157,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   function results(box) {
     const sym = shown, P = ref(sym), big = box.querySelector(".avbig"), out = box.querySelector(".avout"), foot = box.querySelector(".avfoot"), v = {}, bad = []; if (!P) { box.hidden = true; return; }
     key = keyOf(P); const rt = fee ? rates() : null; box.querySelector(".avfee").hidden = typeof window.slpRates !== "function";
-    box.querySelectorAll("[data-avc]").forEach(i => { const k = i.dataset.avc, n = avcNum(i.value); v[k] = n; const no = n !== null && !(n > 0); if (no) bad.push(NAME[k]); i.setAttribute("aria-invalid", String(no)); if (k === "buy") { i.placeholder = "지금 " + usd(P.px); i.title = "비우면 지금 가격 " + usd(P.px) + " 로 셈"; } });
+    box.querySelectorAll("[data-avc]").forEach(i => { const k = i.dataset.avc, n = avcNum(i.value); v[k] = n; const no = n !== null && !(n > 0); if (no) bad.push(NAME[k]); i.setAttribute("aria-invalid", String(no)); if (k === "buy") { i.placeholder = avcNowPh(P.px); i.title = "비우면 지금 가격 " + usd(P.px) + " 로 셈"; } });
     box.querySelector("[data-avclr]").disabled = !map[sym]; bud(box);
     out.textContent = ""; big.textContent = "";
     foot.textContent = "셈에 쓴 가격: " + P.name + " " + usd(P.px) + " (" + P.from + "). " + (fx ? "원화는 " + fx[0] + " 환율 " + fx[1].toLocaleString("en-US") + "원으로 바꾼 값. " : "") + (rt && !rt.none && !rt.bad ? "수수료와 환전 비용은 \"비용까지 넣으면\"에만 넣었고, 최소 수수료·세금·배당은 넣지 않았습니다. 적은" : "수수료·환전 비용·세금·배당은 넣지 않았습니다. 적은") + " 값은 " + (saveOk ? "이 기기에만 저장되며 다른 기기에서는 보이지 않습니다. " : "이 기기에 저장하지 못했습니다(화면을 닫으면 사라짐). ") + "계좌와 이어지지 않으며, 적은 숫자로 셈만 할 뿐 매수·매도 추천이 아닙니다.";
