@@ -595,7 +595,8 @@ a.ntitle:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}
 .lhead b{font-size:16px;font-weight:600}
 .lcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
 .lcard h3{margin:0;font-size:15px;font-weight:600}
-.lcard h3[role=button]{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;-webkit-tap-highlight-color:transparent}
+.lcard h3[role=button]{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;position:relative;-webkit-tap-highlight-color:transparent}
+.lcard h3[role=button]::before{content:"";position:absolute;left:0;right:0;top:-5px;bottom:-5px}
 .lcard h3[role=button]::after{content:"접기";font-size:12px;font-weight:400;color:var(--muted);flex:0 0 auto;border:1px solid var(--line);border-radius:999px;padding:3px 10px}
 .lcard.shut h3[role=button]::after{content:"펼치기"}
 .lcard.shut>:not(h3):not(.lsum){display:none}
