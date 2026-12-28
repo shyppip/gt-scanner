@@ -152,6 +152,15 @@ function uiJumpCur(list, line, atEnd) {
   if (atEnd && past.length) return ok[ok.length - 1].name;
   return past.length ? past[past.length - 1].name : "";
 }
+/* ⑪ 옆으로 밀리는 버튼 줄의 가장자리 흐림(2026-12-28 20:31 개발 작업, 후보 9 화면·모바일 사용성).
+   휴대폰(390px)에서 차트 탭 봉 간격 줄(5분 · 15분 · 5일 · 1개월 · 3개월 · 1년 · 5년)과 차트 아래 줄(확대 · 처음으로 · 평균선 · VWAP), 맨 위 종목 줄은
+   스크롤 막대를 숨겨 두어 오른쪽에 버튼이 더 있는지 알기 어려웠다. 더 밀 수 있는 쪽 가장자리 24px 를 흐리게 해서 "더 있음"을 보여 준다.
+   판정(전역, node 로 시험): left = scrollLeft, client = 보이는 폭, total = 전체 폭. 4px 넘게 남은 쪽만 true. */
+function uiEdgeSides(left, client, total) {
+  const L = Number(left), C = Number(client), T = Number(total);
+  if (![L, C, T].every(isFinite) || C <= 0 || T <= C + 4) return { l: false, r: false };
+  return { l: L > 4, r: L + C < T - 4 };
+}
 (function () {
   "use strict";
   const $ = s => document.querySelector(s);
@@ -162,6 +171,10 @@ function uiJumpCur(list, line, atEnd) {
     ".rtbar.uirow::-webkit-scrollbar{display:none}",
     ".rtbar.uirow>*{flex:0 0 auto}",
     ".rtbar.uirow .tog{min-height:36px}",
+    /* ⑪ 가장자리 흐림(맨 위 ⑪ 설명). 글자 · 버튼만 흐려지고 누르는 자리는 그대로. */
+    ".uiefR{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}",
+    ".uiefL{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px);mask-image:linear-gradient(to right,transparent,#000 24px)}",
+    ".uiefL.uiefR{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent)}",
     ".uisep{width:1px;align-self:stretch;background:var(--line);margin:4px 2px}",
     "#rtBox #rtCv{height:330px}",
     /* ② 접는 문단 */
@@ -498,11 +511,25 @@ function uiJumpCur(list, line, atEnd) {
   }
   setInterval(() => { if (!document.hidden) { try { loadTick(); } catch (e) {} } }, 2000);
 
+  /* ⑪ 가장자리 흐림 붙이기(맨 위 ⑪ 설명). 처음 본 줄에만 scroll 듣기를 한 번 단다. class 만 바꾸므로 아래 MutationObserver(hidden 속성만 봄)를 다시 부르지 않는다. */
+  const EDGE_SEL = "#list, #rtBox .rtbar.uirow, #rtCv ~ .rtbar.uirow";
+  function edgeOne(e) {
+    const s = uiEdgeSides(e.scrollLeft, e.clientWidth, e.scrollWidth);
+    if (e.classList.contains("uiefL") !== s.l) e.classList.toggle("uiefL", s.l);
+    if (e.classList.contains("uiefR") !== s.r) e.classList.toggle("uiefR", s.r);
+  }
+  function edges() {
+    document.querySelectorAll(EDGE_SEL).forEach(e => {
+      if (!e.dataset.uief) { e.dataset.uief = "1"; let q = 0; e.addEventListener("scroll", () => { if (!q) q = requestAnimationFrame(() => { q = 0; edgeOne(e); }); }, { passive: true }); }
+      edgeOne(e);
+    });
+  }
+
   let t = 0;
-  function pass() { clearTimeout(t); t = setTimeout(() => { try { rtLayout(); jumpBar(); cards(); foldAll(); topBtn(); wide(); jumpFloat(); jumpSpy(); loadMark(); } catch (e) { console.log("ui.js", e); } }, 250); }
+  function pass() { clearTimeout(t); t = setTimeout(() => { try { rtLayout(); jumpBar(); cards(); foldAll(); topBtn(); wide(); jumpFloat(); jumpSpy(); loadMark(); edges(); } catch (e) { console.log("ui.js", e); } }, 250); }
   new MutationObserver(m => { if (m.some(r => !(r.target.classList && (r.target.classList.contains("uimore"))))) pass(); }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
   addEventListener("resize", pass);
   document.addEventListener("click", e => { if (e.target.closest("[data-tab]")) pass(); });
   pass();
-  if (typeof module === "object") module.exports = { KEEP, uiWideWant, uiJumpFixWant, uiJumpAim, uiJumpCur, uiLoadMatch, uiLoadKind, uiLoadSlow };
+  if (typeof module === "object") module.exports = { KEEP, uiWideWant, uiJumpFixWant, uiJumpAim, uiJumpCur, uiLoadMatch, uiLoadKind, uiLoadSlow, uiEdgeSides };
 })();
