@@ -61,7 +61,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + T + " thead th button span," + T + " thead th button small{display:block}" + T + " thead th button small{font-size:10.5px;font-weight:400;color:var(--muted)}" + T + " thead th[aria-sort] button span{color:var(--ink);font-weight:600}"
         + T + " tbody th .go{padding:9px 2px 9px 12px;flex-wrap:wrap;row-gap:0}" + T + " tbody th .go small{flex-basis:100%;padding-left:17px;text-align:left;font-size:10.5px;font-weight:400;color:var(--muted)}"
         + T + " td{padding:9px 8px 9px 2px;font-size:13px;vertical-align:top}" + T + " td small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.35}" + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:12px;white-space:normal}"
-        + "#cmpEmBox .emcg{display:flex;flex-wrap:wrap;gap:8px}#cmpEmBox .emcg[hidden]{display:none}#cmpEmBox .emcg .seg button{min-height:40px;padding:6px 12px}";
+        + "#cmpEmBox .emcg{display:flex;flex-wrap:wrap;gap:8px}#cmpEmBox .emcg[hidden]{display:none}#cmpEmBox .emcg .seg button{min-height:40px;padding:6px 12px}"
+        + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px}" + T + " tbody th .go small{padding-left:14px}" + T + " thead th:first-child button{padding-left:8px}}";
       b.appendChild(st);
       b.appendChild(make("h2", "실적 발표 때 움직임 (지난 발표)", "dsh"));
       b.appendChild(cmpScopeSeg("cmpEmScope", "실적 발표 때 움직임"));
