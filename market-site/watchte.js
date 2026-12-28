@@ -17,6 +17,7 @@ function wteLine(T, sym, shortFn, briefDay) {
   return { kind: "ok", parts, tail: " · 종가 기준 · 보고서 탭에서 받은 Stock Relay 일봉" };
 }
 // 2026-12-28 17:10 개발 작업: "간단히" 보기용 아주 짧은 한 줄(.wtes, 간단히로 접힌 줄에서만 보임).
+// 2026-12-28 17:31 개발 작업: T.oldH(받은 지 몇 시간, 6시간 이하면 0)가 있으면 괄호 안에 " · n시간 전 값". 새로 셈하지 않고 glThemeEtf 값을 옮길 뿐.
 // T: glThemeEtf 값 → null(브리핑 종목 아님 · why — 셈할 수 없으면 간단히 보기에서는 아무것도 안 보임) | {kind:"need", text} | {kind:"ok", parts:[[글, 숫자|null], …]}
 function wteMini(T, sym) {
   if (!T || !T.etf || T.why) return null;
@@ -24,7 +25,7 @@ function wteMini(T, sym) {
   if (!isFinite(T.chg)) return null;
   const parts = [["브리핑 뒤 테마 ETF " + T.etf + " ", null], [T.chg, T.chg]];
   if (T.own != null && isFinite(T.own)) parts.push([" · " + sym + " ", null], [T.own, T.own]);
-  parts.push([" (" + T.n + "거래일)", null]);
+  parts.push([" (" + T.n + "거래일" + (T.oldH > 0 ? " · " + T.oldH + "시간 전 값" : "") + ")", null]);   // 17:31 개발 작업: 받은 지 6시간 넘은 값(glance.js GL_TE_OLD)이면 짧은 줄에도 "n시간 전 값" — glTeShort 와 같은 표시
   return { kind: "ok", parts };
 }
 // 브리핑 종목 찾기: R.data.stocks 에서 ticker 가 같은 것
