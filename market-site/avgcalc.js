@@ -7,6 +7,7 @@
 // 2026-12-24 23:13: "더 사면 보유 전체의 흔들림은"(avcKeep · shake). 셈은 holdsell.js 의 slpShake 를 그대로 쓴다(판 뒤 자리에 더 산 뒤 금액을 넣음). 보유는 holdsum.js 의 hsmGet 을 읽기만 한다.
 // 2026-12-24 23:31: 아직 안 가진 종목 — 평균 단가와 가진 주식 수를 비우고 더 살 주식 수만 적으면 fresh 가 새로 살 때의 셈과 흔들림을 보인다.
 // 2026-12-24 23:50: "지금 보유와 얼마나 함께 움직였나"(avcMate · mate) — 살 종목과 나머지 보유의 상관계수, 보유가 내린 날 같이 내린 횟수.
+// 2026-12-28 22:1x: 360px 휴대폰에서 잘리던 입력칸 안내 글을 짧게 — "더 살 가격" 칸 안내 글 "비우면 $137.77" → "지금 $137.77"(뜻은 title), 쓸 돈 칸은 "예: 100"(만 원 뜻은 옆 단위 단추 · title).
 // 2026-12-25 00:2x: "쓸 돈으로 몇 주?"(avcBud · bud) — 쓸 돈(만 원 또는 달러)을 적으면 살 수 있는 주식 수를 셈하고 단추로 "더 살 주식 수"에 넣는다. 금액은 모든 종목이 같이 쓴다("avg-calc-cash", 예 "won|100").
 // holdview.js 다음에 불러온다. avcNum·avcCalc·avcNeed·avcFee·avcBud·avcCash·avcKeep·avcMate·avcClean 은 node 로 테스트할 수 있다.
 const AVC_KEY = "avg-calc-v1", AVC_F = ["avg", "qty", "buy", "add", "goal"], AVC_MOVES = [-20, -10, 0, 10, 20], AVC_NOW = 6 * 3600000, AVC_FEE = "avg-calc-fee", AVC_CASH = "avg-calc-cash";
@@ -153,7 +154,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   function results(box) {
     const sym = shown, P = ref(sym), big = box.querySelector(".avbig"), out = box.querySelector(".avout"), foot = box.querySelector(".avfoot"), v = {}, bad = []; if (!P) { box.hidden = true; return; }
     key = keyOf(P); const rt = fee ? rates() : null; box.querySelector(".avfee").hidden = typeof window.slpRates !== "function";
-    box.querySelectorAll("[data-avc]").forEach(i => { const k = i.dataset.avc, n = avcNum(i.value); v[k] = n; const no = n !== null && !(n > 0); if (no) bad.push(NAME[k]); i.setAttribute("aria-invalid", String(no)); if (k === "buy") i.placeholder = "비우면 " + usd(P.px); });
+    box.querySelectorAll("[data-avc]").forEach(i => { const k = i.dataset.avc, n = avcNum(i.value); v[k] = n; const no = n !== null && !(n > 0); if (no) bad.push(NAME[k]); i.setAttribute("aria-invalid", String(no)); if (k === "buy") { i.placeholder = "지금 " + usd(P.px); i.title = "비우면 지금 가격 " + usd(P.px) + " 로 셈"; } });
     box.querySelector("[data-avclr]").disabled = !map[sym]; bud(box);
     out.textContent = ""; big.textContent = "";
     foot.textContent = "셈에 쓴 가격: " + P.name + " " + usd(P.px) + " (" + P.from + "). " + (fx ? "원화는 " + fx[0] + " 환율 " + fx[1].toLocaleString("en-US") + "원으로 바꾼 값. " : "") + (rt && !rt.none && !rt.bad ? "수수료와 환전 비용은 \"비용까지 넣으면\"에만 넣었고, 최소 수수료·세금·배당은 넣지 않았습니다. 적은" : "수수료·환전 비용·세금·배당은 넣지 않았습니다. 적은") + " 값은 " + (saveOk ? "이 기기에만 저장되며 다른 기기에서는 보이지 않습니다. " : "이 기기에 저장하지 못했습니다(화면을 닫으면 사라짐). ") + "계좌와 이어지지 않으며, 적은 숫자로 셈만 할 뿐 매수·매도 추천이 아닙니다.";
@@ -185,7 +186,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   function bud(box) {
     const P = ref(shown), out = box.querySelector(".avbo"), i = box.querySelector("#avcCash"); if (!P || !out || !i) return;
     const won1 = cash.unit === "won", n = avcNum(cash.text), bad = n !== null && !(n > 0), bt = box.querySelector('[data-avc="buy"]'), b = avcNum(bt ? bt.value : ""), F = fee ? rates() : null, c = F && !F.none && !F.bad ? F.c : null;
-    out.textContent = ""; i.placeholder = won1 ? "예: 100 (100만 원)" : "예: 500"; i.setAttribute("aria-invalid", String(bad)); box.querySelectorAll("[data-avu]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.avu === cash.unit)));
+    out.textContent = ""; i.placeholder = won1 ? "예: 100" : "예: 500"; i.title = won1 ? "만 원 단위 — 100 이면 100만 원" : "달러 단위 — 500 이면 500달러"; i.setAttribute("aria-invalid", String(bad)); box.querySelectorAll("[data-avu]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.avu === cash.unit)));
     if (n === null) return;
     if (bad) { add(out, "p", "쓸 돈은 0보다 큰 숫자만 적을 수 있습니다.", "cddw"); return; }
     if (b !== null && !(b > 0)) { add(out, "p", "더 살 가격 칸의 숫자를 먼저 확인해 주세요.", "cddw"); return; }
