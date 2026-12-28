@@ -260,6 +260,11 @@ function lsSumPick(id, rows) {
 }
 // 2026-12-27 10:10 개발 작업: 커넥터로 봉을 받지 못할 때(웹사이트 · Claude 앱 밖 · 커넥터 실패) 저장된 일봉(app.js 의 books[종목].rows = data/<종목>.csv, 분할 조정 · 배당 미조정)으로 대신 계산할 봉을 만든다.
 // rows = [{d:"YYYY-MM-DD",o,h,l,c,v}] → null(30일 미만 · 형식 오류) 또는 { daily:[{t,o,h,l,c,v}], weekly:[…], first, last, n }. t 는 Alpaca 봉과 같은 "YYYY-MM-DD 00:00:00"(뉴욕 날짜), 주봉 t 는 그 주 월요일(Alpaca 1Week 와 같은 기준).
+// 2026-12-29 07:31 개발 작업: data/SPY.csv("date,open,high,low,close,volume", 새 날이 위) → lsFromSaved 가 받는 [{d,o,h,l,c,v}]. 못 읽는 줄은 건너뜀
+function lsSpyCsv(text) {
+  const out = []; String(text == null ? "" : text).split(/\r?\n/).forEach((ln, i) => { const f = ln.split(","); if (!i || f.length < 6 || !/^\d{4}-\d{2}-\d{2}$/.test(f[0])) return; const o = +f[1], h = +f[2], l = +f[3], c = +f[4], v = +f[5]; if ([o, h, l, c].every(n => isFinite(n) && n > 0)) out.push({ d: f[0], o, h, l, c, v: isFinite(v) ? v : 0 }); });
+  return out;
+}
 function lsFromSaved(rows) {
   if (!Array.isArray(rows)) return null;
   const ok = rows.filter(r => r && /^\d{4}-\d{2}-\d{2}$/.test(r.d) && [r.o, r.h, r.l, r.c].every(n => isFinite(n) && +n > 0)).slice().sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
@@ -289,7 +294,7 @@ function lsFundSaved(fin) {
   ["ocf", "capex", "shares", "equity", "sbc"].forEach(k => { F[k] = null; });
   return any ? { F, filed: fin.latest_filed || "", at: fin.collected_at_kst || "", missing: ["ROE", "희석률", "FCF 전환율"] } : null;
 }
-if (typeof module !== "undefined") module.exports = { lsFundSaved, lsFromSaved, lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro };
+if (typeof module !== "undefined") module.exports = { lsFundSaved, lsFromSaved, lsSpyCsv, lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro };
 
 if (typeof document !== "undefined") (function () {
   const box = document.getElementById("lensBody"); if (!box || typeof onShow === "undefined") return;
@@ -330,9 +335,20 @@ if (typeof document !== "undefined") (function () {
     try {
       const b = typeof books !== "undefined" && books ? books[sym] : null, s = b ? lsFromSaved(b.rows) : null; if (!s) return;
       L.saved = { why: L.err, first: s.first, last: s.last, n: s.n }; L.daily = s.daily; L.weekly = s.weekly; L.mkt = null; L.err = ""; L.at = Date.now();
+      L.mktSaved = null; if (sym === "SPY") { L.mkt = s.weekly; L.mktSaved = { last: s.last, n: s.n }; } else savedMkt(sym);   // 2026-12-29 07:31 개발 작업: 저장된 SPY 일봉으로 0단계(시장)
       if (!L.ev) fetch("data/events.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j && !L.ev) { L.ev = j.items || []; if (L.saved && state.sym === sym) render(); } }).catch(() => {});
       if (!L.fundState) savedFund(sym);
     } catch (e) { /* 저장 일봉도 못 쓰면 예전처럼 안내만 */ }
+  }
+  // 2026-12-29 07:31 개발 작업: 저장 모드의 시장(SPY) 단계 — data/SPY.csv(저장 일봉, 분할 조정 · 배당 미조정)를 주봉으로 묶어 L.mkt 에 넣는다.
+  // 셈은 커넥터로 받은 SPY 주봉과 똑같이 lsStage 를 탄다(lens2.js 의 상대강도 l2Rs 도 같은 L.mkt 를 씀). 파일이 없거나 못 읽으면 예전처럼 "SPY 주봉 자료 없음".
+  // 종목 저장 일봉의 마지막 날보다 뒤의 SPY 날은 버린다(종목과 같은 날까지만 견줌). 그 사이 커넥터로 받았으면(L.saved 가 비면) 아무것도 안 함.
+  async function savedMkt(sym) {
+    let rows = null;
+    try { const r = await fetch("data/SPY.csv", { cache: "no-store" }); if (r.ok) rows = lsSpyCsv(await r.text()); } catch (e) {}
+    if (state.sym !== sym || !L.saved || L.sym !== sym) return;
+    const m = rows ? lsFromSaved(rows.filter(x => x.d <= L.saved.last)) : null;
+    if (!m) return; L.mkt = m.weekly; L.mktSaved = { last: m.last, n: m.n }; render();
   }
   // 저장 모드의 재무: data/company/<티커>_fin.json 이 있으면 L.fundState = "saved"(커넥터로 받은 "ok" 와 구분 — lens2.js 의 ⑪ 은 "ok" 일 때만 원자료 EPS 를 기대한다).
   // 파일이 없으면 index.json 에 등록번호가 있는 회사는 "savednone"(재무는 커넥터 필요), 없으면 "nocik"(ETF · 목록 밖)
@@ -380,7 +396,7 @@ if (typeof document !== "undefined") (function () {
     const head = el("div", "lhead"); head.appendChild(el("b", "", sym + " · 다섯 렌즈 점검")); const again = el("button", "wbtn", L.busy ? "계산 중…" : "다시 계산"); again.type = "button"; again.id = "lensAgain"; again.disabled = L.busy; const allB = el("button", "wbtn", "모두 펼치기"); allB.type = "button"; allB.id = "lensAll"; head.appendChild(allB); head.appendChild(again); box.appendChild(head);
     box.appendChild(el("p", "foot", "받은 개념서의 계산식과 기준값을 그대로 계산한 결과입니다. '문서 기준 충족·미달'은 그 문서의 숫자와 비교한 것일 뿐이며, 매수·매도 추천이나 예측이 아닙니다. 봉 자료는 마지막 정규장 종가까지입니다(분할 조정)." + (L.at ? " " + kst(L.at) + " 한국시간에 계산." : "")));
     { const why = L.err || (L.saved && L.saved.why) || ""; if (why) box.appendChild(typeof tpbLine === "function" ? tpbLine("lens", why, "", "", anew) : el("p", "notice", why)); }   // 짧은 안내 + "까닭 보기"(topbar.js)
-    if (L.saved) { const n = el("p", "notice lsaved"); n.id = "lensSaved"; n.textContent = "저장된 일봉으로 계산했습니다 — " + L.saved.first + " ~ " + L.saved.last + " 종가 " + L.saved.n + "거래일(분할 조정 · 지금 시세 아님). 시장(SPY) 단계 · 옵션 칸은 커넥터로 받아야 채워지고, 재무는 저장된 SEC 값이 있는 종목만 일부(매출 · 순이익 · EPS) 채웁니다. 커넥터가 되면 '다시 계산'으로 최신 봉을 받습니다."; box.appendChild(n); }   // 짧은 안내 + "까닭 보기"(topbar.js)
+    if (L.saved) { const n = el("p", "notice lsaved"); n.id = "lensSaved"; n.textContent = "저장된 일봉으로 계산했습니다 — " + L.saved.first + " ~ " + L.saved.last + " 종가 " + L.saved.n + "거래일(분할 조정 · 지금 시세 아님). " + (L.mktSaved ? "시장(SPY) 단계는 저장된 SPY 일봉(" + L.mktSaved.last + " 까지)을 주봉으로 묶어 셈했고, 옵션 칸은 커넥터로 받아야 채워지고, 재무는" : "시장(SPY) 단계 · 옵션 칸은 커넥터로 받아야 채워지고, 재무는") + " 저장된 SEC 값이 있는 종목만 일부(매출 · 순이익 · EPS) 채웁니다. 커넥터가 되면 '다시 계산'으로 최신 봉을 받습니다."; box.appendChild(n); }   // 짧은 안내 + "까닭 보기"(topbar.js)
     if (!L.daily) { if (!L.err) box.appendChild(el("p", "foot", "일봉·주봉을 받아 계산하는 중입니다…")); return; }
     const d = L.daily, w = L.weekly || [], pre = lsPreRun(d), st = lsStage(w), vol = lsVolume(d), prof = lsProfile(d, 120, 36), zn = lsZones(d, prof), rsi = lsRsi(d, 14), atr = lsAtr(d, 14), px = d[d.length - 1].c, mst = L.mkt ? lsStage(L.mkt) : null, sell = lsSell(st, d, vol), lay = lsLayers(d), cdl = lsCandle(d, zn ? zn.all : []), fm = (L.fundState === "ok" || L.fundState === "saved") && L.fund ? lsFundMore(L.fund.F, L.fund, px) : null, mac = lsMacro(L.macro, L.ratio);
     const gateBox = el("section", "lcard"); box.appendChild(gateBox);
@@ -396,7 +412,7 @@ if (typeof document !== "undefined") (function () {
     // ② 타이밍
     c = card("② 타이밍 — 지금 어느 국면인가", "문서 제6장: 주봉 30주 이동평균선의 방향과 주가의 위치로 1~4단계를 나눈다.");
     if (st) { row(c, "주봉 국면", st.stage + "단계 (" + ["", "바닥", "상승", "천장", "하락"][st.stage] + ")", st.why + " · '평평'은 4주 기울기 0.6% 미만(문서의 주당 0.15%)" + ((st.stage === 3 && st.slopePct > 0 && !st.flat) || (st.stage === 1 && st.slopePct < 0 && !st.flat) ? " · 선의 방향과 주가 위치가 엇갈린 경우는 문서에 식이 없어 이 화면이 정한 해석" : "")); row(c, "30주선", f2(st.ma30), "4주 기울기 " + pc(st.slopePct)); row(c, "30주선 대비 이격", pc(st.extPct), st.pos ? "2단계 " + st.pos + " (문서: 9% 미만 초반 · 9~15% 중반 · 15% 초과 후반)" : ""); row(c, "고점·저점이 함께 높아짐", st.hhhl == null ? "판정 불가" : st.hhhl ? "예" : "아니오", "최근 스윙 고점 3개와 저점 3개 기준"); }
-    if (st) { row(c, "시장(SPY) 주봉 국면", mst ? mst.stage + "단계" + (mst.pos ? " " + mst.pos : "") : "자료 없음", mst ? "문서 규칙서 0단계: 지수가 2단계가 아니면 신규 진입 중단 · " + ok(mst.stage === 2, "2단계", "2단계 아님") + " · 상승-하락선·팔로스루 데이는 ⑬ 칸" : "", mst && mst.stage !== 2 ? "warn" : "");
+    if (st) { row(c, "시장(SPY) 주봉 국면", mst ? mst.stage + "단계" + (mst.pos ? " " + mst.pos : "") : "자료 없음", mst ? "문서 규칙서 0단계: 지수가 2단계가 아니면 신규 진입 중단 · " + ok(mst.stage === 2, "2단계", "2단계 아님") + " · 상승-하락선·팔로스루 데이는 ⑬ 칸" + (L.mktSaved && L.saved ? " · 저장된 SPY 일봉 " + L.mktSaved.last + " 까지(지금 시세 아님)" : "") : "", mst && mst.stage !== 2 ? "warn" : "");
       if (sell) row(c, "매도 단계(문서 제8장)", sell.level, "경고① 30주선 평탄 " + (sell.w1 ? "예" : "아니오") + " · 경고② 고점 갱신 실패 " + (sell.w2 ? "예(" + f2(sell.prevHigh) + " → " + f2(sell.lastHigh) + ")" : "아니오") + " · 확정③ 대량 거래 하락 " + (sell.c3 ? "예" : "아니오") + " · 확정④ 30주선 하향 이탈 " + (sell.c4 ? "예" : "아니오"), sell.level !== "정상" ? "warn" : ""); }
     else row(c, "주봉 국면", "판정 불가", "주봉이 36개보다 적습니다(상장한 지 얼마 안 됐거나 자료 부족). 받은 주봉 " + w.length + "개");
     // ③ 거래량
@@ -425,7 +441,7 @@ if (typeof document !== "undefined") (function () {
     paintSize(px);
     { const dte = ev ? Math.round((Date.parse(ev.date) - Date.parse(today)) / 86400000) : null, best = zn ? zn.below.concat(zn.above).filter(z => Math.abs(z.dist) <= 8).sort((a, b) => b.count - a.count)[0] : null, isEtf = L.fundState === "nocik";
       L.gate = { box: gateBox, rows: [
-        ["0. 시장", mst ? mst.stage === 2 : null, mst ? "SPY 주봉 " + mst.stage + "단계" : "SPY 주봉 자료 없음"],
+        ["0. 시장", mst ? mst.stage === 2 : null, mst ? "SPY 주봉 " + mst.stage + "단계" + (L.mktSaved && L.saved ? " (저장 일봉 " + L.mktSaved.last + " 까지)" : "") : "SPY 주봉 자료 없음"],
         ["1. 뉴스", pre ? !(pre.pre >= 20) && !(dte != null && dte <= 7) : null, pre ? "최근 30일 " + pc(pre.pre) + " (+20% 이상이면 보류)" + (dte != null ? " · 실적 D−" + dte + (dte <= 7 ? " (7일 이내)" : "") : L.earnSince != null ? " · 다음 실적일 회사 미확정(최근 발표 " + L.earnSince + "일 전)" : " · 실적 예정일 자료 없음") + " · 출처·숫자 확인은 사람이 할 일" : "자료 없음"],
         ["2. 기업", fm ? fm.pass : null, isEtf ? "ETF·목록 밖 종목 — 재무 기준 대상 아님" : fm ? (fm.pass == null ? "확인된 항목이 4개 미만" : fm.fails.length ? "미달: " + fm.fails.join(", ") : "확인한 " + fm.checked + "개 항목 모두 충족") : L.fundState === "savednone" ? "저장된 재무 자료 없음 — 재무는 커넥터 필요" : L.fundState === "loading" ? "재무 자료 불러오는 중" : "재무 자료 없음"].map((v, i) => (i === 2 && fm && L.fundState === "saved" ? v + " (저장된 SEC 값 · ROE · 희석률 · FCF 전환율 빠짐)" : v)),
         ["3. 타이밍", st ? st.stage === 2 && st.pos !== "후반" : null, st ? st.stage + "단계" + (st.pos ? " " + st.pos : "") + " (2단계 초·중반 기준) · 몇 번째 바닥인지는 자동으로 세지 않음" : "주봉 부족"],
