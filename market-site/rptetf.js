@@ -3,7 +3,8 @@
 //   (테마 ETF SMH · ITB · IGV · XLE 는 관심종목 · 저장 종목이 아니라 watchnow.js 의 지금 가격에도 들어 있지 않다).
 // 하는 일: "테마 ETF 움직임 받기" 단추를 누를 때만 Stock Relay 를 한 번 부른다 — /v2/stocks/bars(일봉, sip, 분할 반영, 20분 전까지)로
 //   테마 ETF 들 + QQQ 를 한 번에. 줄마다 "SMH 12/17 종가 $X → 12/24 종가 $Y ±Z% · 기준일 뒤 N거래일 · 같은 구간 QQQ ±W% · 차이 ±V%p".
-//   자동으로 부르지 않는다(누를 때만, 10초 안 다시 누름은 막음). 받은 값은 이 화면을 연 동안만 기억한다.
+//   자동으로 부르지 않는다(누를 때만, 10초 안 다시 누름은 막음). 받은 값은 이 화면을 연 동안 기억하고,
+//   15:10 개발 작업부터 이 기기(localStorage "rte-saved")에도 남겨 72시간 안 · 같은 브리핑 기준일이면 다시 열어도 보인다(새로 부르지 않음).
 // 기준일 = 브리핑 종목 기준가 날짜(report.json stocks 의 baseline_time 에서 가장 많이 나온 날짜). 브리핑에는 ETF 기준가가 없으므로
 //   기준일 종가를 받은 일봉에서 찾는다(그날 일봉이 없으면 셈하지 않음).
 // report.js · rptmove.js · rptnow.js 는 고치지 않는다: #reportBody 가 다시 그려질 때(MutationObserver) li.rtheme 마다 .rteline 을 붙인다. 글은 모두 textContent.
@@ -105,13 +106,31 @@
     out.push("본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
     return out.join("\n");
   }
-  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk, rteText };
+  // 15:10 개발 작업: 받은 일봉을 이 기기(localStorage "rte-saved")에 남겨, 화면을 새로 열어도 다시 부르지 않고 보이게.
+  //   rtePack(rows, day, at) → 저장할 글 | "" , rteUnpack(글, day, now) → {rows, at} | null
+  //   되살리는 조건: 형식 v1 · 브리핑 기준일이 지금과 같음 · 받은 때가 미래가 아니고 RTE_KEEP_H(72시간) 안 · 일봉을 rteRows 와 같은 규칙으로 다시 거름.
+  const RTE_KEEP_H = 72;
+  function rtePack(rows, day, at) {
+    if (!rows || typeof rows !== "object" || !/^\d{4}-\d{2}-\d{2}$/.test(String(day || "")) || !(at > 0)) return "";
+    const bars = {};
+    Object.keys(rows).forEach(s => { if (Array.isArray(rows[s])) bars[s] = rows[s].map(r => ({ t: r.d, c: r.c })); });
+    const t = JSON.stringify({ v: 1, day, at, bars });
+    return t.length > 200000 ? "" : t;
+  }
+  function rteUnpack(txt, day, now) {
+    let o; try { o = JSON.parse(String(txt || "")); } catch (e) { return null; }
+    if (!o || o.v !== 1 || o.day !== day || !(o.at > 0) || o.at > now + 60000 || now - o.at > RTE_KEEP_H * 3600000) return null;
+    const rows = rteRows({ bars: o.bars }); if (!rows || !Object.keys(rows).length) return null;
+    return { rows, at: o.at };
+  }
+  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk, rteText, rtePack, rteUnpack, RTE_KEEP_H };
   if (typeof module !== "undefined" && module.exports) module.exports = RTE;
   if (typeof document === "undefined") return;
 
   // ── 화면 ──
   const SERVER = "Stock Relay", BENCH = "QQQ";
-  const S = { rows: null, at: 0, tryAt: 0, busy: false, msg: "", day: null };
+  const S = { rows: null, at: 0, tryAt: 0, busy: false, msg: "", day: null, saved: false, restored: null };
+  const RTE_KEY = "rte-saved"; // 15:10 개발 작업: 받은 테마 ETF 일봉을 이 기기에 남김
   window.RTE = RTE; window.rteGot = () => (S.rows && S.day ? { rows: S.rows, day: S.day, at: S.at } : null); // 14:10 개발 작업: rptcopy.js 가 받은 값을 읽음
   const css = document.createElement("style");
   css.textContent = ".rtebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 4px}.rtebar button{min-height:40px}"
@@ -163,9 +182,25 @@
     if (!S.day) { btn.hidden = true; msg.textContent = "브리핑 종목 기준가 날짜를 읽지 못해 테마 ETF 움직임을 셈하지 않습니다."; return; }
     btn.hidden = false;
     msg.textContent = S.busy ? "테마 ETF 일봉을 받는 중…"
-      : S.rows ? "아래 파란 줄 = 브리핑 기준일(" + md(S.day) + ") 종가 → 받은 마지막 일봉 종가(" + hm(S.at) + " 한국시간에 받음 · Stock Relay · 분할 반영 · 20분 넘게 늦은 값, 장중이면 마지막 봉은 덜 끝난 봉)." + (S.msg ? " 마지막 시도는 실패: " + S.msg : "")
+      : S.rows ? (S.saved ? "이 기기에 저장해 둔 값(" + ago(S.at) + " 전에 받음) · " : "") + "아래 파란 줄 = 브리핑 기준일(" + md(S.day) + ") 종가 → 받은 마지막 일봉 종가(" + hm(S.at) + " 한국시간에 받음 · Stock Relay · 분할 반영 · 20분 넘게 늦은 값, 장중이면 마지막 봉은 덜 끝난 봉)."
+        + (S.saved ? " 저장해 둔 값은 " + RTE_KEEP_H + "시간 지나거나 브리핑 기준일이 바뀌면 버립니다 — 새 값은 단추를 다시 누르면 받습니다." : "")
+        + (S.msg ? " 마지막 시도는 실패: " + S.msg : "")
       : S.msg ? "테마 ETF 일봉을 받지 못했습니다: " + S.msg
       : "\"테마 ETF 움직임 받기\"를 누르면 " + list.join(" · ") + " 가 브리핑 기준일(" + md(S.day) + ") 뒤 얼마나 움직였는지 줄마다 더합니다(Stock Relay 한 번 부름).";
+  }
+
+  // 15:10 개발 작업: 저장해 둔 값 되살리기(브리핑 기준일마다 한 번만 시도) · 받은 뒤 저장. 저장이 막혀도 화면은 그대로.
+  function ago(at) { const h = (Date.now() - at) / 3600000; return h < 1 ? Math.max(1, Math.round(h * 60)) + "분" : (h < 10 ? h.toFixed(1) : Math.round(h)) + "시간"; }
+  function restore() {
+    if (S.rows || !S.day || S.restored === S.day) return;
+    S.restored = S.day;
+    let t = null; try { t = localStorage.getItem(RTE_KEY); } catch (e) { return; }
+    const g = rteUnpack(t, S.day, Date.now());
+    if (g) { S.rows = g.rows; S.at = g.at; S.saved = true; }
+  }
+  function keep() {
+    const t = rtePack(S.rows, S.day, S.at); if (!t) return;
+    try { localStorage.setItem(RTE_KEY, t); } catch (e) { /* 저장만 못 함 — 이 화면을 연 동안은 그대로 보임 */ }
   }
 
   function paint() {
@@ -174,6 +209,7 @@
     const items = host.querySelectorAll("li.rtheme"); if (!items.length) return;
     try {
       S.day = rteBaseDay(d.stocks);
+      restore();
       if (!etfs(d).length) return;
       const ol = items[0].parentNode;
       let bar = host.querySelector(".rtebar");
@@ -207,7 +243,7 @@
       const g = typeof connRelay === "function" ? connRelay(r, "bars") : null;
       const rows = g && g.ok ? rteRows(g.body) : null;
       if (!rows) { S.msg = typeof connRelayWhy === "function" ? connRelayWhy(SERVER, g, { what: "테마 ETF 일봉", again: "단추를 다시 누르면" }) : "테마 ETF 일봉을 받았지만 읽지 못했습니다."; return; }
-      S.rows = rows; S.at = Date.now(); S.msg = ""; const ow = document.querySelector("#reportBody .rtecopy"); if (ow) ow.hidden = true;
+      S.rows = rows; S.at = Date.now(); S.msg = ""; S.saved = false; keep(); const ow = document.querySelector("#reportBody .rtecopy"); if (ow) ow.hidden = true;
     } catch (e) {
       S.msg = typeof connWhy === "function" ? connWhy(SERVER, e, { again: "단추를 다시 누르면" }) : "받지 못했습니다(" + (e && e.code ? String(e.code) : "코드 없음") + ").";
     } finally { S.busy = false; paint(); }
