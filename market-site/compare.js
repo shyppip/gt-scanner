@@ -159,6 +159,8 @@ function cmpEtfKindCss() {
   if (document.getElementById("cmpKindCss")) return;
   const st = document.createElement("style"); st.id = "cmpKindCss";
   st.textContent = "#cmpTable th small.cmpkind{display:block;margin:-6px 0 4px 30px;font-size:11px;font-weight:400;color:var(--soft);white-space:normal;line-height:1.2;text-align:left}#cmpTable th small.cmpkind>span{white-space:nowrap}@media (max-width:379px){#cmpTable th small.cmpkind{margin-left:22px}}";
+  // 2026-12-29 06:50 개발 작업: 339px 이하에서 등락률 숫자(+20.58% 등)가 칸 오른쪽을 2~4px 넘던 것 — 숫자 칸 좌우 여백 · 글자(13 → 12px, 자간 조금 좁게)만 줄임(머리 줄 단추 여백도 같이 맞춤), ETF 표시 조금 작게. 340px 이상 그대로
+  st.textContent += "@media (max-width:339.98px){#cmpTable td{padding-left:1px;padding-right:3px;font-size:12px;letter-spacing:-.04em}#cmpTable thead th:not(:first-child) button{padding-left:1px;padding-right:3px}#cmpTable .go em{font-size:9.5px;padding:1px 3px}}";
   document.head.appendChild(st);
 }
 // ── 기간 등락률 표의 ETF 총보수 (2026-12-27 03:31 개발 작업, 03:10 메모의 다음 후보 "비교 탭 ETF 줄에 총보수") ──
