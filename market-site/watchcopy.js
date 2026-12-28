@@ -46,6 +46,10 @@ function wacTe(T, sym) {
   if (!T || !T.etf) return "";
   if (T.need) return { ok: false, long: "같은 테마 ETF " + T.etf + " 움직임은 아직 받지 않음 — 보고서 탭 '테마 ETF 움직임 받기'를 누른 뒤 다시 복사" };
   if (T.why) return { ok: false, long: "같은 테마 ETF " + T.etf + (T.why === "rows" ? ": 받은 일봉에 없음" : ": 브리핑 기준일 일봉이 없어 셈하지 않음") };
+  // 2026-12-28 19:31 개발 작업: 기준일 뒤 일봉이 아직 없으면(T.none, glance.js glThemeEtf) "0.0% (0거래일)" 대신 등락 없이 한 줄(symcopy.js sycThemeEtf · 보고서 탭 파란 줄과 같은 뜻)
+  if (T.none) return { ok: false, none: true, long: "같은 테마 ETF " + T.etf + (T.rank ? "(테마 순위 " + T.rank + "위)" : "") + ": "
+    + (typeof T.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(T.day) ? +T.day.slice(5, 7) + "/" + +T.day.slice(8, 10) + " 종가" + (typeof T.base === "number" && isFinite(T.base) ? " " + sycUsd(T.base) : "") + " · " : "")
+    + "기준일 뒤 일봉 아직 없음(등락 셈하지 않음)" + (T.oldH ? " · " + T.oldH + "시간 전에 받은 값" : "") };
   if (typeof T.chg !== "number" || !isFinite(T.chg)) return "";
   const p = v => cxpPct(v * 100, 1), md = d => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? +d.slice(5, 7) + "/" + +d.slice(8, 10) : "");
   const q = typeof T.q === "number" && isFinite(T.q), own = typeof T.own === "number" && isFinite(T.own);
@@ -57,8 +61,9 @@ function wacTeNote(A, briefDay) {
   const t = (A || []).filter(a => a && a.x && a.x.te);
   if (!t.length) return "";
   const md = typeof briefDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(briefDay) ? " " + +briefDay.slice(5, 7) + "/" + +briefDay.slice(8, 10) : "";
-  const wait = t.filter(a => !wacTe(a.x.te, a.x.sym).ok).length;
-  return "테마 ETF = 내 브리핑" + md + "에서 그 종목이 속한 테마의 ETF. 브리핑 기준일 종가 → 보고서 탭에서 받은 Stock Relay 일봉 마지막 종가(종가 기준 · 실시간 아님 · 지난 움직임일 뿐)" + (wait ? ". " + wait + "개 종목은 아직 셈하지 못함(보고서 탭 '테마 ETF 움직임 받기' 뒤 다시 복사)" : "");
+  const R = t.map(a => wacTe(a.x.te, a.x.sym)), wait = R.filter(r => !r.ok && !r.none).length, nd = R.filter(r => r.none).length;   // nd: 19:31 — 기준일 뒤 일봉 없음은 따로 셈
+  return "테마 ETF = 내 브리핑" + md + "에서 그 종목이 속한 테마의 ETF. 브리핑 기준일 종가 → 보고서 탭에서 받은 Stock Relay 일봉 마지막 종가(종가 기준 · 실시간 아님 · 지난 움직임일 뿐)" + (wait ? ". " + wait + "개 종목은 아직 셈하지 못함(보고서 탭 '테마 ETF 움직임 받기' 뒤 다시 복사)" : "")
+    + (nd ? ". " + nd + "개 종목은 테마 ETF 의 기준일 뒤 일봉이 아직 없음(다음 거래일이 끝난 뒤 다시 받으면 셈함)" : "");
 }
 const wacSide = (c, m) => (m == null ? "–" : c > m ? "위" : c < m ? "아래" : "같음");
 // o = {list [{sym, name, etf, rows, te(glThemeEtf 값 | null), fee(xFeeOf 결과 | null), live(trlLiveOf 결과 | null), next(glNext 결과 | null), base}] (내 순서), none [일봉이 없는 티커], group(묶음 이름 | ""), q(QQQ 일봉 | null), today(미국 동부 날짜), kst(ms → 글자), fed(날짜 | ""), evOk, divOk, source, long, ask, feeState(EKF.state), briefDay(report.json date_kst)}
