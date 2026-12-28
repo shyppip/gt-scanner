@@ -46,7 +46,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     st.textContent = B + "{align-items:stretch}" + B + " .seg{align-self:flex-start;background:var(--bg);flex-wrap:wrap}" + B + " .seg button{min-height:40px}" + B + " .hlbig{font-size:15px;color:var(--ink);font-weight:500;margin:0}"
       + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top}"
       + B + " thead th{font-size:11.5px;color:var(--soft);font-weight:500}" + B + " th:first-child{text-align:left;width:19%}" + B + " td small," + B + " th small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.35}"
-      + B + " td.hlm{font-weight:600}" + B + " .hlbar{position:relative;height:6px;border-radius:3px;background:var(--bg);margin:2px 0 0;width:100%}" + B + " .hlbar i{position:absolute;top:-3px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--ink)}"
+      + B + " table.hlrec th:first-child{width:27%}" + B + " td.hlm{font-weight:600}" + B + " .hlbar{position:relative;height:6px;border-radius:3px;background:var(--bg);margin:2px 0 0;width:100%}" + B + " .hlbar i{position:absolute;top:-3px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--ink)}"
       + B + " .hlends{display:flex;justify-content:space-between;width:100%;font-size:11px;color:var(--muted)}"
       + B + " details summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var(--soft)}" + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}";
     document.head.appendChild(st);
@@ -88,7 +88,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (few.length) add(box, "p", few.join("·") + "은 서로 겹치지 않는 날이 " + HIL_NMIN + "번이 안 돼 95% 구간을 계산하지 않았습니다(표본 부족). 차이는 우연일 수 있습니다.", "cddw");
     if (D.length) {
       const dt = add(box, "details"); add(dt, "summary", "최근 신고가·신저가 날 (" + Math.min(HIL_LIST, D.length) + "일)");
-      const t2 = add(dt, "table"); t2.setAttribute("aria-label", "최근 신고가·신저가 날");
+      const t2 = add(dt, "table", null, "hlrec"); t2.setAttribute("aria-label", "최근 신고가·신저가 날");   // 2026-12-29 04:31: 날짜 첫 칸 19% → 27%(360px 에서 "26/11/05" 가 칸 밖으로 5px 나가던 것)
       const h2 = add(add(t2, "thead"), "tr"); ["날", "종류", "종가", "5거래일 뒤"].forEach(a => { add(h2, "th", a).scope = "col"; });
       const tb2 = add(t2, "tbody");
       D.slice(-HIL_LIST).reverse().forEach(x => { const tr = add(tb2, "tr"); add(tr, "th", ymd(x.d), "num").scope = "row"; add(tr, "td", x.k > 0 ? "신고가" : "신저가", x.k > 0 ? "up" : "down"); add(tr, "td", "$" + x.c.toFixed(2), "num");
