@@ -103,6 +103,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + "#cmpRkrPair p{margin:0;font-size:13px;line-height:1.55;overflow-wrap:anywhere}#cmpRkrPair p.rkcpw{color:var(--ma5)}#cmpRkrPair p.rkcpn{font-size:12px;color:var(--muted)}"
         + "@media (min-width:380px) and (max-width:439px){" + T + " tbody th .go{padding-left:8px;gap:4px}" + T + " tbody th small{padding-left:22px}" + T + " thead th:first-child button{padding-left:8px}}"   // 2026-12-29 03:11: 390px 에서 첫 칸 종목 단추 글 넘침(CRWD 67/64px)
         + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " tbody th small{padding-left:22px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:4px;font-size:11.5px}" + T + " td small{font-size:10px}" + T + " thead th button{padding-right:4px}}";
+      st.textContent += "@media (max-width:359.98px){" + T + " tbody th .go{padding-left:5px}" + T + " tbody th small{padding-left:19px}" + T + " thead th:first-child button{padding-left:5px}}"   // 2026-12-29 05:10: 340px 에서 CRWD 단추 글이 첫 칸보다 1.8px(320px 5.4px) 넓던 것
+        + "@media (max-width:339.98px){" + T + " tbody th .go{font-size:11.5px;letter-spacing:-.03em;gap:3px}" + T + " tbody th small{padding-left:16px}}";
       b.appendChild(st);
       b.appendChild(make("h2", "수익과 흔들림 (지난 기록)", "rkch"));
       const g1 = make("div", null, "seg"); g1.id = "cmpRkrSpan"; g1.setAttribute("role", "group"); g1.setAttribute("aria-label", "센 기간");
