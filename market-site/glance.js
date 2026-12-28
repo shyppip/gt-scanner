@@ -48,6 +48,25 @@ function glBriefDue(text, baseDay, today, rpd) {
   if (!ps.some(p => p.day && p.diff != null)) return t;
   return ps.map(p => p.day && p.diff != null ? p.text + " [" + rpd.rpdSay(p).say + "]" : p.text).join(" · ");
 }
+// 같은 테마 ETF 의 브리핑 뒤 움직임(2026-12-28 15:31 개발 작업): "내 브리핑" 줄 아래에 그 종목 테마의 ETF(보고서 탭 "테마 ETF 움직임 받기"로 이미 받은 값,
+//   rptetf.js 의 window.rteGot · window.RTE)가 브리핑 기준일 종가 → 받은 마지막 일봉 종가 몇 % · 같은 구간 QQQ · 같은 구간 이 종목(저장 일봉 종가끼리)을 한 줄로.
+//   새로 부르는 일 없음. 셈은 보고서 탭 파란 줄과 같은 rteMove · rteBench. 이 종목 등락은 저장 일봉에 기준일 · ETF 마지막 날 종가가 둘 다 있을 때만.
+// b: report.json 종목, themes: report.json themes, got: rteGot() 값 | null, E: RTE | null, sym, rows: 이 종목 저장 일봉([{d,c}]), now(ms)
+// → null(테마 · ETF 못 찾음 · ETF 가 이 종목 자신 · E 없음) | {etf, rank, need:true} | {etf, rank, why:"rows"|"day", day} | {etf, rank, day, lastDay, n, chg, q, own, at, oldH}
+const GL_TE_OLD = 6 * 3600000;
+function glThemeEtf(b, themes, got, E, sym, rows, now) {
+  if (!b || !b.theme || !Array.isArray(themes) || !E || typeof E.rteEtfOf !== "function" || typeof E.rteMove !== "function") return null;
+  const t = themes.find(x => x && x.name === b.theme); if (!t) return null;
+  const etf = E.rteEtfOf(t.detail); if (!etf || etf === sym) return null;
+  const rank = t.rank != null ? t.rank : null;
+  if (!got || !got.rows || !got.day) return { etf, rank, need: true };
+  const X = E.rteMove(got.rows[etf], got.day);
+  if (!X.ok) return { etf, rank, why: X.why, day: got.day };
+  const q = X.n > 0 && etf !== "QQQ" && typeof E.rteBench === "function" ? E.rteBench(got.rows.QQQ, got.day, X.lastDay) : null;
+  const own = X.n > 0 && sym !== "QQQ" && typeof E.rteBench === "function" && Array.isArray(rows) ? E.rteBench(rows, got.day, X.lastDay) : null;
+  const oldH = now > 0 && got.at > 0 && now - got.at > GL_TE_OLD ? Math.floor((now - got.at) / 3600000) : 0;
+  return { etf, rank, day: got.day, lastDay: X.lastDay, n: X.n, chg: X.chg, q, own, at: got.at, oldH };
+}
 // 다음 일정: 이 종목의 실적 발표(events.json kind earn), 다음 배당락(dividends.json, 회사가 발표한 것만), 다음 FOMC(kind fed). today = 미국 동부 날짜
 function glNext(events, div, sym, today) {
   const items = events && Array.isArray(events.items) ? events.items : [];
@@ -137,7 +156,7 @@ function glFee(f, state) {
   const cost = typeof f.cost === "number" && isFinite(f.cost) ? f.cost : Math.round(f.er * 10000) / 100, p = glFeePct(f.er);
   return { main: "총보수(1년) " + p + "% · 1만 달러당 1년 약 " + (cost >= 10 || Number.isInteger(cost) ? String(Math.round(cost)) : cost.toFixed(1)) + "달러", note: GL_FEE_SRC, short: " · 보수 " + p + "%" };
 }
-if (typeof module !== "undefined") module.exports = { glBriefDue, glEtfKind, glFee, glFeePct, GL_FEE_SRC, glShort, glShutOf, glSegs, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow };
+if (typeof module !== "undefined") module.exports = { glBriefDue, glEtfKind, glFee, glFeePct, GL_FEE_SRC, glShort, glShutOf, glSegs, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow, glThemeEtf, GL_TE_OLD };
 
 if (typeof document !== "undefined") (function () {
   const hero = document.querySelector("#view-chart .hero"); if (!hero || typeof books === "undefined") return;
@@ -217,6 +236,22 @@ if (typeof document !== "undefined") (function () {
     const d = el("div", "glrow"); d.appendChild(el("dt", "", name)); const dd = el("dd");
     lines.forEach(l => { if (!l) return; const p = el("span", l.cls || "gll"); if (l.parts) glPut(p, l.parts, c => c); else p.appendChild(document.createTextNode(l.text)); dd.appendChild(p); });
     d.appendChild(dd); dl.appendChild(d);
+  }
+  // 15:31 개발 작업: "내 브리핑" 칸의 같은 테마 ETF 한 줄(glThemeEtf). 받기 전이면 받는 곳 안내.
+  function glTeLine(s, sym, rows) {
+    let T = null;
+    try { T = glThemeEtf(s, R.data.themes, typeof window.rteGot === "function" ? window.rteGot() : null, window.RTE || null, sym, rows, Date.now()); } catch (e) { return null; }
+    if (!T) return null;
+    const head = "같은 테마 ETF " + T.etf + (T.rank != null ? "(테마 순위 " + T.rank + "위)" : "") + ": ";
+    if (T.need) return { cls: "gls", text: head + "보고서 탭 \"테마 ETF 움직임 받기\"를 누르면 브리핑 뒤 움직임이 여기에도 보입니다(아직 받지 않음)" };
+    if (T.why) return { cls: "gls", text: head + (T.why === "rows" ? "받은 일봉에 이 ETF 가 없음" : "브리핑 기준일(" + md(T.day) + ") 일봉이 없어 셈하지 않음") };
+    const k = new Date(T.at + 9 * 3600000), p2 = n => String(n).padStart(2, "0"), when = p2(k.getUTCMonth() + 1) + "/" + p2(k.getUTCDate()) + " " + p2(k.getUTCHours()) + ":" + p2(k.getUTCMinutes());
+    const parts = [[head + md(T.day) + " 종가 → " + md(T.lastDay) + " 종가 ", ""], [pct(T.chg * 100), tone(T.chg)], [" · 기준일 뒤 " + T.n + "거래일", ""]];
+    if (T.q != null) parts.push([" · 같은 구간 QQQ ", ""], [pct(T.q * 100), tone(T.q)]);
+    if (T.own != null) parts.push([" · " + sym + " ", ""], [pct(T.own * 100), tone(T.own)], [" (저장 종가끼리 · ETF 와 차이 " + (Math.abs(T.own - T.chg) < 0.0005 ? "0.0" : (T.own > T.chg ? "+" : "\u2212") + Math.abs((T.own - T.chg) * 100).toFixed(1)) + "%p)", ""]);
+    else if (T.n > 0) parts.push([" · " + sym + " 저장 일봉에 " + md(T.lastDay) + " 종가가 없어 견주지 않음", ""]);
+    parts.push([" · 보고서 탭에서 받은 값(" + when + " 한국시간, Stock Relay 일봉 · 20분 넘게 늦은 값)" + (T.oldH ? " · " + T.oldH + "시간 전 값" : ""), ""]);
+    return { cls: "gls", parts };
   }
   function paint() {
     const sym = typeof state !== "undefined" ? state.sym : null, b = sym ? books[sym] : null;
@@ -308,6 +343,7 @@ if (typeof document !== "undefined") (function () {
         { parts: [[String(s.role || "–"), ""], [s.theme ? " · " + s.theme : "", ""]] },
         s.catalyst ? { cls: "gls", text: "촉매: " + s.catalyst } : null,
         s.next_event ? { cls: "gls", text: "다음 일정: " + glBriefDue(s.next_event, R.data.date_kst, today, window.RPD) } : null,
+        glTeLine(s, sym, b.rows),
         { cls: "gls", text: "내 브리핑(" + R.data.date_kst + ") 내용을 옮김 · 전체는 보고서 탭" }]); } catch (e) {}
 
     const go = el("button", "wbtn glgo", "기업 정보에서 재무·회사 소개 더 보기"); go.type = "button"; go.dataset.glgo = "1"; body.appendChild(go);
