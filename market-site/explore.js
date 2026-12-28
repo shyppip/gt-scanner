@@ -463,7 +463,10 @@ function xQuoteSegs(text) {
 (function () {   // 토막 안에서는 줄을 바꾸지 않는다(토막은 20자 안팎이라 360px 에서도 한 줄에 든다)
   if (typeof document === "undefined" || !document.head) return;
   const st = document.createElement("style"); st.id = "xqsCss";
-  st.textContent = "#xList .wname small.xcls .xqs{white-space:nowrap}";
+  // 시세 줄(.xquote)은 2026-12-28 20:10 개발 작업부터 이름 칸(.wname) 밖, .xhead 격자의 둘째 줄 전체 폭(오른쪽 시가총액 칸 밑까지)에 놓는다.
+  // 390px 에서 이름 칸 폭(236px)에 갇혀 한 줄에 한 토막씩 4~5줄로 끊기던 것을 줄인다. 글자·색·크기는 예전 .wname small.xcls 와 같게.
+  st.textContent = "#xList .wname small.xcls .xqs,#xList .xquote .xqs{white-space:nowrap}"
+    + "#xList .xhead>.xquote{grid-column:1/-1;display:block;margin-top:-4px;font-size:11.5px;color:var(--muted);white-space:normal;overflow:visible;overflow-wrap:anywhere;min-width:0}";
   document.head.appendChild(st);
 })();
 function xQuoteHtml(text) {
@@ -601,8 +604,8 @@ function exploreRow(x, inWatch) {
       + (r.r5 != null ? " · 5거래일 " + snapPct(r.r5) : "") + (r.r21 != null ? " · 21거래일 " + snapPct(r.r21) : "") + " · 거래대금 " + snapDv(r.dv_m)
       + (r.vr != null ? " · 거래량 평균의 " + r.vr.toFixed(2) + "배" : "") + (r.check ? " · 큰 변동이라 확인 중" : "")
     : X.snapState === "ok" ? "시세 요약 없음" : "";
-  return `<li class="xitem"><div class="xhead"><span class="wname"><b>${s}</b>${kind}<small>${esc(x.name || "")}</small><small class="xcls">${cls}</small>${idx ? `<small class="xcls">${esc(idx)}</small>` : ""}${etf && X.data ? xSameHtml(xSameIdx(X.data.items)[x.sym]) : ""}${etf ? xFeeHtml(x.sym) : ""}${quote ? `<small class="xcls num" style="white-space:normal;overflow:visible">${xQuoteHtml(quote)}</small>` : ""}</span>
-    <span class="xcap num"><b>${capText(x.cap_b)}</b><small>${etf ? "운용자산" : "시가총액"}${day}</small></span></div>
+  return `<li class="xitem"><div class="xhead"><span class="wname"><b>${s}</b>${kind}<small>${esc(x.name || "")}</small><small class="xcls">${cls}</small>${idx ? `<small class="xcls">${esc(idx)}</small>` : ""}${etf && X.data ? xSameHtml(xSameIdx(X.data.items)[x.sym]) : ""}${etf ? xFeeHtml(x.sym) : ""}</span>
+    <span class="xcap num"><b>${capText(x.cap_b)}</b><small>${etf ? "운용자산" : "시가총액"}${day}</small></span>${quote ? `<small class="xcls num xquote">${xQuoteHtml(quote)}</small>` : ""}</div>
     <div class="xacts"><button type="button" class="wbtn" data-xco="${s}">${etf ? "종목 정보" : "기업 정보"}</button>${open}${act}</div></li>`;
 }
 function paintExplore() {
