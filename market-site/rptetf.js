@@ -11,6 +11,7 @@
 //   마지막 종가가 그 최고보다 얼마나 아래인지 한 줄(.rtesub). 계산은 rteRange.
 // 13:10 개발 작업: 그 아래에 같은 구간 QQQ 종가 최고와 같은 마지막 날 QQQ 종가가 그 최고보다 얼마나 아래인지 한 줄(.rtesub 둘째 줄). 계산은 rteBenchHi.
 // 13:31 개발 작업: 받은 뒤 단추 줄에 "글로 복사" — 테마마다 위 파란 줄과 같은 값을 글로 묶어 복사(블로그 · 메모에 붙여 넣기용). 글은 rteText, 새로 부르는 일 없음.
+// 14:10 개발 작업: window.RTE · window.rteGot() 만 더함 — rptcopy.js "보고서 글 한 번에 복사"가 받은 일봉으로 rteText 를 부름.
 // 단순 종가 등락률(배당 미포함)이며 지나간 움직임일 뿐 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않는다.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -111,6 +112,7 @@
   // ── 화면 ──
   const SERVER = "Stock Relay", BENCH = "QQQ";
   const S = { rows: null, at: 0, tryAt: 0, busy: false, msg: "", day: null };
+  window.RTE = RTE; window.rteGot = () => (S.rows && S.day ? { rows: S.rows, day: S.day, at: S.at } : null); // 14:10 개발 작업: rptcopy.js 가 받은 값을 읽음
   const css = document.createElement("style");
   css.textContent = ".rtebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 4px}.rtebar button{min-height:40px}"
     + ".rtemsg{margin:0;font-size:12.5px;color:var(--soft);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}"
