@@ -212,6 +212,10 @@ function l2AdLine(bars) {
   const byDay = {}; Object.keys(bars || {}).forEach(s => { const b = bars[s] || []; for (let i = 1; i < b.length; i++) { const d = String(b[i].t).slice(0, 10), o = byDay[d] = byDay[d] || { adv: 0, dec: 0 }; if (b[i].c > b[i - 1].c) o.adv++; else if (b[i].c < b[i - 1].c) o.dec++; } });
   let cum = 0; return Object.keys(byDay).sort().map(d => { cum += byDay[d].adv - byDay[d].dec; return { d, adv: byDay[d].adv, dec: byDay[d].dec, line: cum }; });
 }
+// 2026-12-29 07:50 개발 작업: 저장 모드(커넥터로 봉을 못 받음)용 상승-하락선 — data/breadth.json 의 rows([날짜, 오른 수, 내린 수, …])에서 cut 날짜 이하만 누적. l2AdLine 과 같은 {d, adv, dec, line} 모양. 못 읽는 줄은 건너뜀
+function l2AdFromBreadth(rows, cut) {
+  let cum = 0; return (Array.isArray(rows) ? rows : []).filter(r => Array.isArray(r) && /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && isFinite(r[1]) && isFinite(r[2]) && (!cut || r[0] <= cut)).slice().sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(r => { cum += +r[1] - +r[2]; return { d: r[0], adv: +r[1], dec: +r[2], line: cum }; });
+}
 // 지수와 A/D 선의 괴리: 지수는 최근 20일 최고 부근인데 A/D 선은 그렇지 못하면 문서의 '소수 대형주만 끌고 가는 후반부'
 function l2AdDiverge(ad, idx) { if (!ad || ad.length < 25 || !idx || idx.length < 25) return null; const a = ad.slice(-20), i = idx.slice(-20), aHi = Math.max(...a.map(x => x.line)), iHi = Math.max(...i.map(x => x.h)), aNow = a[a.length - 1].line, iNow = i[i.length - 1].c, aLo = Math.min(...a.map(x => x.line));
   const idxNear = iNow >= iHi * 0.99, adNear = aHi > aLo ? (aNow - aLo) / (aHi - aLo) >= 0.8 : true; return { idxNear, adNear, diverge: idxNear && !adNear, chg20: aNow - ad[ad.length - 21].line }; }
@@ -366,7 +370,7 @@ function l2FxParse(payload) {
   if (o && typeof o === "object" && (o.status === "error" || o.code >= 400)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(o.message || "") } };
   return { err: { ok: false, why: !t.trim() ? "shape" : o ? "shape" : "json", raw } };
 }
-if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
+if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdFromBreadth, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
 
 // ───────────────────────── 화면 ─────────────────────────
 (function () {
@@ -402,6 +406,12 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
       // 4′) 저장 모드(lens.js useSaved — 커넥터로 봉을 못 받음)에서는 동종업계 PER 을 저장 파일로(l2PeersSaved). 커넥터 경로의 4) 는 peersState 가 차 있어 건너뜀
       if (L.saved && !M.peersState) { M.peersState = "loading"; try { if (!M.uni) { const r = await fetch("data/universe.json"); if (r.ok) M.uni = (await r.json()).items || []; } if (!M.peerEps) { const r = await fetch("data/peers_eps.json"); if (r.ok) M.peerEps = await r.json(); } if (!M.snapSaved) { const r = await fetch("data/market_snapshot.json"); if (r.ok) M.snapSaved = await r.json(); }
           if (M.sym !== sym) return; M.peers = M.peerEps && M.snapSaved ? l2PeersSaved(M.uni, M.peerEps, M.snapSaved, sym) : null; } catch (e) { M.peers = null; } M.peersState = "ok"; soft(); }
+      // 4″) 저장 모드의 시장 폭(⑬): 커넥터 대신 data/SPY.csv(lens.js lsSpyCsv · lsFromSaved) + data/breadth.json(점검 작업이 모은 518종목 상승 · 하락 수). 종목 저장 일봉의 마지막 날까지만 — 07:50 개발 작업
+      if (L.saved && !(M.adSaved && M.adSaved.cut === L.saved.last) && typeof lsSpyCsv === "function" && typeof lsFromSaved === "function") { M.step = "시장 폭(저장본)"; soft(); const cut = L.saved.last; let d = null, b = null;
+        try { const r = await fetch("data/SPY.csv", { cache: "no-store" }); if (r.ok) { const s = lsFromSaved(lsSpyCsv(await r.text()).filter(x => x.d <= cut)); if (s) d = s.daily.slice(-130); } } catch (e) {}
+        try { const r = await fetch("data/breadth.json", { cache: "no-store" }); if (r.ok) b = await r.json(); } catch (e) {}
+        if (!fresh()) return; const dLast = d && d.length ? d[d.length - 1].t.slice(0, 10) : "", ad = b ? l2AdFromBreadth(b.rows, dLast || cut).slice(-45) : [];
+        M.mktD = d; M.ad = ad.length ? ad : null; M.adN = b && b.total ? b.total : null; M.adSaved = { cut, spyLast: dLast, adLast: M.ad ? M.ad[M.ad.length - 1].d : "", asOf: b && b.as_of ? String(b.as_of) : "", src: b && b.source ? String(b.source) : "" }; delete M.cerr.ad; M.adState = "ok"; }
       if (!m) { M.step = ""; return; }
       const d = L.daily.map(r => ({ t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v })), px = d[d.length - 1].c;
       // 1) IV 이력
@@ -546,7 +556,8 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
     // ⑬ 시장 폭
     c = card("⑬ 시장 폭 — 지수만 오르는가", "문서 제6장: 상승-하락선(A/D)이 지수를 못 따라오면 소수 대형주만 끄는 후반부. 팔로스루 데이 = 저점 뒤 4~7일째 지수 +1.5% 이상 + 거래량 증가.");
     { const ft = M.mktD ? l2FollowThrough(M.mktD) : null, dvg = M.ad && M.mktD ? l2AdDiverge(M.ad, M.mktD) : null, last = M.ad && M.ad.length ? M.ad[M.ad.length - 1] : null;
-      if (last) { row(c, "마지막 거래일 상승 · 하락", last.adv + " · " + last.dec, last.d + " · S&P 500 종목 " + (M.adN || "") + "개 기준"); row(c, "상승-하락선 20일 변화", (dvg && dvg.chg20 >= 0 ? "+" : "") + (dvg ? dvg.chg20 : "–"), dvg ? "SPY 는 20일 최고 부근 " + (dvg.idxNear ? "예" : "아니오") + " · A/D 선은 20일 범위 상단 " + (dvg.adNear ? "예" : "아니오") + (dvg.diverge ? " · 문서: 지수만 오르는 괴리" : "") : "", dvg && dvg.diverge ? "warn" : ""); }
+      const sv = M.adSaved && L.saved ? M.adSaved : null; if (sv) row(c, "저장본으로 셈", sv.adLast || "자료 없음", "커넥터로 받지 못해 저장 파일로 셉니다 — 상승 · 하락 수 data/breadth.json(" + (sv.src || "출처 표시 없음") + ", 자료 끝 " + (sv.asOf || "–") + ") · SPY data/SPY.csv(" + (sv.spyLast || "없음") + " 까지). 종목 저장 일봉 마지막 날(" + sv.cut + ") 뒤는 뺌");
+      if (last) { row(c, "마지막 거래일 상승 · 하락", last.adv + " · " + last.dec, last.d + (sv ? " · S&P 500 + 나스닥 100 종목 " + (M.adN || "") + "개 기준(지금 구성 종목)" : " · S&P 500 종목 " + (M.adN || "") + "개 기준")); row(c, "상승-하락선 20일 변화", (dvg && dvg.chg20 >= 0 ? "+" : "") + (dvg ? dvg.chg20 : "–"), dvg ? "SPY 는 20일 최고 부근 " + (dvg.idxNear ? "예" : "아니오") + " · A/D 선은 20일 범위 상단 " + (dvg.adNear ? "예" : "아니오") + (dvg.diverge ? " · 문서: 지수만 오르는 괴리" : "") : "", dvg && dvg.diverge ? "warn" : ""); }
       else row(c, "상승-하락선", M.adState === "ok" ? "받지 못함" : "불러오는 중…", M.adState === "ok" ? "" : "S&P 500 종목 일봉을 받는 중입니다(하루 한 번, 수십 초).");
       if (ft) row(c, "팔로스루 데이", ft.ft ? ft.ft.day + " (+" + ft.ft.chg.toFixed(1) + "%, " + ft.ft.n + "일째)" : "없음", "SPY 최근 60일 저점 " + ft.lowDay + " (고점 대비 " + pc(ft.drop) + ") · 그 뒤 " + ft.daysSince + "거래일 · 문서: 실패율이 있는 빠른 신호");
       L.mktMore = { diverge: dvg ? dvg.diverge : null, ft: ft && ft.ft ? ft.ft.day : null }; }
