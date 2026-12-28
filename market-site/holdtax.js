@@ -1,4 +1,5 @@
 // holdtax.js — 관심종목 탭 "내 보유를 지금 판다면 세금은" 카드 (2026-12-22 개발 작업).
+// 2026-12-28 21:56 개발 작업: "올해 이미 확정한 …" 칸 안내 글(placeholder)이 390px 에서 잘려 "없으면 비움"을 칸 이름으로 옮기고 안내 글은 "예: -50 (손실)"로(원래 글은 title).
 // 적어 둔 보유(평균 단가·주식 수)를 지금 가격에 모두 팔았다고 놓고 한국의 해외주식 양도소득세를 어림한다: (올해 이미 확정한 손익 + 이번 차익 − 연 250만 원) × 22%.
 // 차익은 원화로 셈한다(판 값 × 지금 환율 − 산 값 × 살 때 환율). 살 때 환율을 안 적으면 지금 환율로 대신하고 그렇게 적는다.
 // 셈만 한다 — 팔라거나 공제를 채우라는 말, 절세 방법 추천은 만들지 않는다(고정 규칙 1-6). 세무 자문이 아니다. 커넥터는 부르지 않는다. 글자는 textContent 로만.
@@ -86,8 +87,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const won = n => (Math.round(n) < 0 ? "\u2212" : "") + Math.abs(Math.round(n)).toLocaleString("en-US") + "원", gain = n => (Math.round(n) > 0 ? "+" : "") + won(n), tone = n => (Math.round(n) > 0 ? "up" : Math.round(n) < 0 ? "down" : "");
   const box = document.createElement("section"); box.id = "htx"; box.setAttribute("aria-label", "내 보유를 지금 판다면 세금은"); box.hidden = true; form.before(box);
   const head = el(box, "button", "hxh", "지금 모두 판다면 세금은"), arrow = el(head, "i"), top = el(box, "div", "hxout"), inp = el(box, "div", "hxin"), feeL = el(box, "label", "hxfee"), feeI = el(feeL, "input"), out = el(box, "div", "hxout"), oldB = el(box, "div", "hxold"); head.type = "button"; top.setAttribute("aria-live", "polite");
-  const field = (k, label, ph) => { const l = el(inp, "label", "", label), i = el(l, "input"); i.type = "text"; i.inputMode = k === "fx" ? "decimal" : "text"; i.autocomplete = "off"; i.maxLength = k === "fx" ? 12 : 14; i.placeholder = ph; i.dataset.htx = k; i.value = v[k]; return i; };
-  const iDone = field("done", "올해 이미 확정한 해외주식 손익 (만 원)", "없으면 비움, 손실은 -50"), iFx = field("fx", "살 때 평균 환율 (원, 모르면 비움)", ""), lenB = document.createElement("div"); lenB.className = "hxlog"; lenB.id = "htxLens"; inp.after(lenB);
+  const field = (k, label, ph) => { const l = el(inp, "label", "", label), i = el(l, "input"); i.type = "text"; i.inputMode = k === "fx" ? "decimal" : "text"; i.autocomplete = "off"; i.maxLength = k === "fx" ? 12 : 14; i.placeholder = ph; if (k === "done") i.title = "없으면 비움, 손실은 -50 처럼 앞에 -"; i.dataset.htx = k; i.value = v[k]; return i; };
+  const iDone = field("done", "올해 이미 확정한 해외주식 손익 (만 원, 없으면 비움)", "예: -50 (손실)"), iFx = field("fx", "살 때 평균 환율 (원, 모르면 비움)", ""), lenB = document.createElement("div"); lenB.className = "hxlog"; lenB.id = "htxLens"; inp.after(lenB);
   let lenBack = null;   // 렌즈 값을 넣기 전 "올해" 칸 {was, put}. 화면을 닫으면 잊는다
   feeI.type = "checkbox"; feeI.id = "htxFee"; feeI.checked = fee; el(feeL, "span", "", "수수료 · 환전 비용까지 빼 보기");
   feeI.addEventListener("change", () => { fee = feeI.checked; try { localStorage.setItem(FEE, fee ? "1" : "0"); } catch (e) { /* 기억만 못 함 */ } safe(); });
@@ -169,7 +170,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     oldB.hidden = !open || state !== "ok" || !want.length; if (oldB.hidden) return; const LG = fromLog();
     if (!oldB.firstChild || want.join() !== shownY.join()) {
       shownY = want; oldB.textContent = ""; el(oldB, "h3", "", "지난해 확정 손익");
-      want.forEach(y => { const l = el(oldB, "label", "", y + "년에 확정한 해외주식 손익 (만 원)"), i = el(l, "input"); i.type = "text"; i.inputMode = "text"; i.autocomplete = "off"; i.maxLength = 14; i.placeholder = "없으면 비움, 손실은 -50"; i.dataset.htxy = y; i.value = old[y] || ""; el(oldB, "p").dataset.htxr = y; el(oldB, "div", "hxlog").dataset.htxl = y; });
+      want.forEach(y => { const l = el(oldB, "label", "", y + "년에 확정한 해외주식 손익 (만 원, 없으면 비움)"), i = el(l, "input"); i.type = "text"; i.inputMode = "text"; i.autocomplete = "off"; i.maxLength = 14; i.placeholder = "예: -50 (손실)"; i.title = "없으면 비움, 손실은 -50 처럼 앞에 -"; i.dataset.htxy = y; i.value = old[y] || ""; el(oldB, "p").dataset.htxr = y; el(oldB, "div", "hxlog").dataset.htxl = y; });
       el(oldB, "p", "hxf").dataset.htxn = "1";
     }
     want.forEach(y => {

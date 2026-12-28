@@ -1,4 +1,5 @@
 // holdwhat.js — 관심종목 탭 "주가와 환율이 바뀐다면" 카드 (2026-12-24 08:51 개발 작업).
+// 2026-12-28 21:56 개발 작업: "그때 환율" 칸 안내 글(placeholder)이 360px 에서 잘려 "비우면 지금 환율"을 칸 이름으로 옮기고 안내 글은 "예: 1500"으로(원래 뜻은 title).
 // 지금 보유(평가 금액)에 사용자가 적은 주가 변화(%)와 환율(원)을 넣어, 달러 · 원화 값이 얼마나 달라지는지 셈한다. 원화는 주가 몫과 환율 몫으로 나눈다.
 // 가정을 넣어 보는 계산기일 뿐 — 그렇게 될 가능성이나 예측이 아니고, 사고팔라는 말을 만들지 않는다(고정 규칙 1-6). 커넥터는 부르지 않는다. 글자는 textContent 로만.
 // 보유 값은 holdsum.js 의 hsmGet, 환율은 krwview.js 의 krwFxFile · krwFxRows 만 읽는다. holdrisk.js 다음에 불러온다. hwiNum · hwiCalc · hwiRead 는 node 로 테스트할 수 있다.
@@ -88,7 +89,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const lab = t => el(inp, "label", "", t), sel = el(lab("바뀌는 종목"), "select"), field = (k, t, len) => { const i = el(lab(t), "input"); i.type = "text"; i.autocomplete = "off"; i.maxLength = len; i.inputMode = k === "fx" ? "decimal" : "text"; i.value = v[k]; i.addEventListener("input", () => { v[k] = i.value; save(); safe(); }); return i; };
   const bs = el(lab("움직인다고 놓을 기준"), "select"); bs.id = "hwiBase"; bs.addEventListener("change", () => pickBase(bs.value));
   const lQ = lab("QQQ 가 움직인다면 (%)"), iQ = el(lQ, "input"); iQ.type = "text"; iQ.autocomplete = "off"; iQ.maxLength = 8; iQ.placeholder = "예: -10"; iQ.value = ev.q; iQ.addEventListener("input", () => { ev.q = iQ.value; saveEach(); safe(); });
-  const iR = field("r", "주가 변화 (%)", 8), iFx = field("fx", "그때 환율 (원)", 10); iR.placeholder = "예: -20"; iFx.placeholder = "비우면 지금 환율"; sel.id = "hwiSym";
+  const iR = field("r", "주가 변화 (%)", 8), iFx = field("fx", "그때 환율 (원, 비우면 지금 환율)", 10); iR.placeholder = "예: -20"; iFx.placeholder = "예: 1500"; iFx.title = "비우면 지금 환율로 셈"; sel.id = "hwiSym";
   sel.addEventListener("change", () => { v.sym = sel.value; save(); safe(); });
   // 기준으로 고를 수 있는 것: QQQ · SOXX · 하루 등락이 1년 넘게 쌓인 저장 종목(레버리지 ETF 는 뺌). 적어 둔 기준이 목록에 없으면 QQQ
   const stock = s => (typeof books === "undefined" ? [] : (books[s] || {}).rows || []), bases = () => [HWI.base, HWI.chip, ...(typeof books === "undefined" ? [] : Object.keys(books).filter(s => s !== HWI.base && s !== HWI.chip && !HWI.lev.includes(s) && stock(s).length > HWI.days))], baseNow = () => (bases().includes(ev.b) ? ev.b : HWI.base);
