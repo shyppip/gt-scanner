@@ -10,6 +10,7 @@
 // 12:50 개발 작업: 기준일 뒤 거래일이 2일 이상이면 줄 아래에 "그 사이 종가 최고 · 최저"(rptmove.js 의 rpmsub 와 같은 규칙 — 기준일 뒤 종가 가운데)와
 //   마지막 종가가 그 최고보다 얼마나 아래인지 한 줄(.rtesub). 계산은 rteRange.
 // 13:10 개발 작업: 그 아래에 같은 구간 QQQ 종가 최고와 같은 마지막 날 QQQ 종가가 그 최고보다 얼마나 아래인지 한 줄(.rtesub 둘째 줄). 계산은 rteBenchHi.
+// 13:31 개발 작업: 받은 뒤 단추 줄에 "글로 복사" — 테마마다 위 파란 줄과 같은 값을 글로 묶어 복사(블로그 · 메모에 붙여 넣기용). 글은 rteText, 새로 부르는 일 없음.
 // 단순 종가 등락률(배당 미포함)이며 지나간 움직임일 뿐 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않는다.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -72,7 +73,38 @@
     const end = new Date(now - 20 * 60000).toISOString().slice(0, 19) + "Z";
     return "/v2/stocks/bars?symbols=" + syms.map(encodeURIComponent).join(",") + "&timeframe=1Day&adjustment=split&feed=sip&limit=1000&sort=asc&start=" + day + "&end=" + end;
   }
-  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk };
+  // 받은 일봉으로 테마 ETF 움직임 글(13:31 개발 작업). d = report.json, rows = rteRows 결과, day = 기준일, at = 받은 때(ms) → 글 | ""
+  //   글의 값은 화면 파란 줄(lineFor)과 같은 계산(rteMove · rteBench · rteRange · rteBenchHi)으로 만든다.
+  function rteText(d, rows, day, at) {
+    if (!d || !Array.isArray(d.themes) || !rows || !day) return "";
+    const usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const md = x => +x.slice(5, 7) + "/" + +x.slice(8, 10);
+    const k = new Date(at + 9 * 3600000), p2 = n => String(n).padStart(2, "0");
+    const when = k.getUTCFullYear() + "-" + p2(k.getUTCMonth() + 1) + "-" + p2(k.getUTCDate()) + " " + p2(k.getUTCHours()) + ":" + p2(k.getUTCMinutes());
+    const B = "QQQ", out = [];
+    out.push("[테마 ETF 브리핑 뒤 움직임] 브리핑 기준일 " + day + (d.date_kst ? " · 브리핑 " + String(d.date_kst) : ""));
+    out.push("받은 때 " + when + " 한국시간 · Stock Relay 일봉(분할 반영, 20분 넘게 늦은 값, 장중이면 마지막 봉은 덜 끝난 봉)");
+    let n = 0;
+    d.themes.forEach((t, i) => {
+      const sym = rteEtfOf(t && t.detail); if (!sym) return;
+      const head = (t.rank != null ? t.rank : i + 1) + ". " + String(t.name || "(이름 없음)") + " — " + sym + " ";
+      const M = rteMove(rows[sym], day);
+      if (!M.ok) { out.push(head + (M.why === "rows" ? "받은 일봉에 이 ETF 가 없음" : "기준일(" + md(day) + ") 일봉이 없어 셈하지 않음")); return; }
+      n++;
+      let L = head + md(day) + " 종가 " + usd(M.base) + " → " + md(M.lastDay) + " 종가 " + usd(M.last) + " " + rtePct(M.chg) + " · 기준일 뒤 " + M.n + "거래일";
+      if (sym !== B && M.n > 0) { const q = rteBench(rows[B], day, M.lastDay); L += q == null ? " · 같은 구간 " + B + " 값 없음" : " · 같은 구간 " + B + " " + rtePct(q) + " · 차이 " + rtePp(M.chg - q); }
+      if (Math.abs(M.chg) >= 0.5) L += " · 50% 넘게 움직임(값 확인 필요)";
+      out.push(L);
+      const H = rteRange(rows[sym], day);
+      if (H) out.push("   그 사이 종가 최고 " + usd(H.hi) + "(" + md(H.hiDay) + ", 기준일 대비 " + rtePct(H.hi / H.base - 1) + ") · 최저 " + usd(H.lo) + "(" + md(H.loDay) + ", " + rtePct(H.lo / H.base - 1) + ") · 마지막 종가는 최고보다 " + (H.fromHi > -0.00005 ? "아래 아님(마지막 날이 최고)" : rtePct(H.fromHi)));
+      if (H && sym !== B) { const Q = rteBenchHi(rows[B], day, M.lastDay); if (Q) out.push("   같은 때 " + B + " 종가 최고 " + usd(Q.hi) + "(" + md(Q.hiDay) + ") · " + md(M.lastDay) + " 종가는 그 최고보다 " + (Q.fromHi > -0.00005 ? "아래 아님(마지막 날이 최고)" : rtePct(Q.fromHi))); }
+    });
+    if (!n) return "";
+    out.push("단순 종가 등락률(배당 미포함)이며 지난 움직임일 뿐 앞으로의 움직임을 뜻하지 않습니다.");
+    out.push("본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
+    return out.join("\n");
+  }
+  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk, rteText };
   if (typeof module !== "undefined" && module.exports) module.exports = RTE;
   if (typeof document === "undefined") return;
 
@@ -84,7 +116,9 @@
     + ".rtemsg{margin:0;font-size:12.5px;color:var(--soft);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}"
     + ".rteline{margin-top:6px;font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;border-left:3px solid var(--ma20);padding-left:7px}"
     + ".rteline b{font-weight:600;color:var(--ink)}.rteline b.up{color:var(--up)}.rteline b.dn{color:var(--down)}.rteline .rtewarn{color:var(--warn,#e0a83a)}"
-    + ".rtesub{display:block;margin-top:2px;font-size:12px;color:var(--soft)}";
+    + ".rtesub{display:block;margin-top:2px;font-size:12px;color:var(--soft)}"
+    + ".rtecopy{display:flex;flex-direction:column;gap:4px;flex:1 1 100%;min-width:0}.rtecopy textarea{width:100%;box-sizing:border-box;min-height:120px;font-size:12px;white-space:pre-wrap}"
+    + ".rtecopy .rtesay{margin:0;font-size:12px;color:var(--soft)}";
   document.head.appendChild(css);
   const usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10);
@@ -144,9 +178,15 @@
       if (!bar) {
         bar = mk("div", "rtebar");
         const b = mk("button", "wbtn", "테마 ETF 움직임 받기"); b.type = "button"; b.dataset.rte = "load";
-        bar.appendChild(b); bar.appendChild(mk("p", "rtemsg"));
+        const c = mk("button", "wbtn", "글로 복사"); c.type = "button"; c.dataset.rte = "copy"; c.hidden = true;
+        c.title = "아래 테마 ETF 움직임을 글로 묶어 복사합니다(블로그 · 메모에 붙여 넣기)";
+        const cw = mk("div", "rtecopy"); cw.hidden = true;
+        const ta = mk("textarea"); ta.readOnly = true; ta.rows = 8; ta.setAttribute("aria-label", "테마 ETF 움직임 글");
+        cw.appendChild(ta); cw.appendChild(mk("p", "rtesay"));
+        bar.appendChild(b); bar.appendChild(c); bar.appendChild(mk("p", "rtemsg")); bar.appendChild(cw);
         ol.before(bar);
       }
+      const cb = bar.querySelector('button[data-rte="copy"]'); if (cb) cb.hidden = !S.rows;
       say(bar, d);
       const themes = d.themes || [];
       items.forEach((li, i) => { if (themes[i]) lineFor(li, themes[i]); });
@@ -165,13 +205,26 @@
       const g = typeof connRelay === "function" ? connRelay(r, "bars") : null;
       const rows = g && g.ok ? rteRows(g.body) : null;
       if (!rows) { S.msg = typeof connRelayWhy === "function" ? connRelayWhy(SERVER, g, { what: "테마 ETF 일봉", again: "단추를 다시 누르면" }) : "테마 ETF 일봉을 받았지만 읽지 못했습니다."; return; }
-      S.rows = rows; S.at = Date.now(); S.msg = "";
+      S.rows = rows; S.at = Date.now(); S.msg = ""; const ow = document.querySelector("#reportBody .rtecopy"); if (ow) ow.hidden = true;
     } catch (e) {
       S.msg = typeof connWhy === "function" ? connWhy(SERVER, e, { again: "단추를 다시 누르면" }) : "받지 못했습니다(" + (e && e.code ? String(e.code) : "코드 없음") + ").";
     } finally { S.busy = false; paint(); }
   }
 
-  document.addEventListener("click", e => { const b = e.target.closest && e.target.closest('button[data-rte="load"]'); if (b) load(); });
+  async function copyText(bar) {
+    const d = data(), cw = bar && bar.querySelector(".rtecopy"); if (!cw || !S.rows) return;
+    const ta = cw.querySelector("textarea"), say = cw.querySelector(".rtesay"), t = rteText(d, S.rows, S.day, S.at);
+    cw.hidden = false; ta.value = t; ta.scrollTop = 0;
+    if (!t) { say.textContent = "글로 만들 테마 ETF 값이 없습니다."; return; }
+    let ok = false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
+    if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
+  }
+  document.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest('button[data-rte]'); if (!b) return;
+    if (b.dataset.rte === "load") load(); else if (b.dataset.rte === "copy") copyText(b.closest(".rtebar"));
+  });
   const host = document.getElementById("reportBody");
   if (host && typeof MutationObserver === "function") new MutationObserver(() => setTimeout(paint, 0)).observe(host, { childList: true });
   if (typeof onShow !== "undefined") { const prev = onShow.report; onShow.report = function () { if (typeof prev === "function") prev(); setTimeout(paint, 0); }; }
