@@ -7,7 +7,8 @@
 // 가는 법: "j:이름|선택자" 차트 탭 바로가기 줄 버튼, "c:이름|id" 비교 탭 줄, "w:이름|id" 관심종목 탭 줄, "o:이름" 차트 탭 분석 카드, "l:기호" 렌즈 카드, "x:이름" 아래 QF_ACT, "s:선택자" 그 자리로만, "" 탭 맨 위.
 // 2026-12-28 01:50: "캔들 표 내보내기" 칸(x:cdlexport — 비교 탭 "캔들 모양 견주기" 표 아래 cmpexport.js 단추를 펼친다).
 // 2026-12-27 21:51: "ETF 종류별 비교" 칸(x:etfkind — 시장 탐색 → 섹터 비교 → ETF 종류별 단추를 눌러 #ekBox 로 간다).
-// qfNorm·qfSyms·qfFeats·qfAsk·qfRecent 는 node 로 테스트할 수 있다.
+// 2026-12-28 10:50: "실적 발표 앞뒤 흐름"으로 가면 칸 맨 위가 아니라 그 안 "발표 앞뒤 흐름"까지 내려간다(QF_AFTER → earncmp.js emcLandFlow).
+// qfNorm·qfSyms·qfFeats·qfAsk·qfRecent·qfAfterCheck 는 node 로 테스트할 수 있다.
 const QF_TABS = { chart: "차트", compare: "비교", watch: "관심종목", explore: "시장 탐색", news: "뉴스", lens: "렌즈", calendar: "일정", report: "보고서" };
 const QF_HOLD = "평균 단가와 주식 수를 적은 종목이 있어야 보이는 칸입니다. 차트 탭 '평균 단가 계산기'나 관심종목 탭 '내 보유'에 적어 주세요.";
 const QF_LIST = [
@@ -73,7 +74,14 @@ function qfAsk(all, list, q) {
 }
 // 최근 간 곳: 맨 앞에 넣고 겹침은 없애고 6개까지
 function qfRecent(list, id) { return [id].concat((Array.isArray(list) ? list : []).filter(x => typeof x === "string" && x !== id)).slice(0, 6); }
-if (typeof module !== "undefined") module.exports = { QF_LIST, QF_KO, QF_TABS, qfNorm, qfSyms, qfFeats, qfAsk, qfRecent };
+// 2026-12-28 10:50: 바로가기 줄 버튼을 누른 뒤 그 칸 안 아래쪽 부분까지 더 내려가야 하는 칸 → 그 일을 맡는 window 함수 이름(sym 을 받아 자리 맞춤 · 테두리를 하고, 그 부분이 없으면 false).
+// 함수가 없거나 false 면 예전처럼 칸 맨 위 + 칸 테두리. 지금은 "실적 발표 앞뒤 흐름" → earncmp.js emcLandFlow(칸 #chartEm 안 #chartEpa)
+const QF_AFTER = { "chart:실적 발표 앞뒤 흐름": "emcLandFlow" };
+// 시험용: QF_AFTER 의 id 가 QF_LIST 에 있고 바로가기 줄("j:") 칸인지 → 문제 목록(빈 배열이면 통과)
+function qfAfterCheck(list, after) {
+  return Object.keys(after || {}).filter(id => { const f = (list || []).find(x => x.id === id); return !f || f.go.slice(0, 2) !== "j:" || typeof after[id] !== "string" || !after[id]; });
+}
+if (typeof module !== "undefined") module.exports = { QF_LIST, QF_KO, QF_TABS, QF_AFTER, qfNorm, qfSyms, qfFeats, qfAsk, qfRecent, qfAfterCheck };
 
 if (typeof document !== "undefined" && typeof showTab === "function") (function () {
   const KEY = "quick-find-recent", MAXS = 6, $id = id => document.getElementById(id);
@@ -180,7 +188,11 @@ if (typeof document !== "undefined" && typeof showTab === "function") (function 
       if (kind === "x:" && arg === "gloss") return;
       // 바로가기 줄이 있는 칸은 그 버튼을 대신 누른다 → 접힌 칸 펼치기·자리 맞춤·표시를 그 줄이 하던 대로 한다
       const bar = kind === "j:" ? "#uiJump [data-jump=\"" : kind === "c:" ? "#cmpJump [data-cjump=\"" : kind === "w:" ? "#watchJump [data-wjump=\"" : "";
-      if (bar && press(document.querySelector(bar + arg + "\"]"))) { flash(find); return; }
+      if (bar && press(document.querySelector(bar + arg + "\"]"))) {
+        const af = QF_AFTER[f.id] && window[QF_AFTER[f.id]]; let landed = false;
+        if (typeof af === "function") { try { landed = af(state.sym) === true; } catch (e) { /* 맡은 파일이 실패하면 칸 맨 위 그대로 */ } }
+        if (!landed) flash(find); return;
+      }
       if (kind === "l:") unfoldLens(find, me);
       if (kind === "x:" && arg === "textsize") { scrollTo({ top: 0 }); return flash(() => el); }
       if (kind === "x:") { const top = arg === "status" || arg === "mktclock" ? () => box : null; if (top || !el) { scrollTo({ top: 0 }); return flash(() => el); } }

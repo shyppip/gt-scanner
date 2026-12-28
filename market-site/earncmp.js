@@ -4,6 +4,7 @@
 // 지난 일을 적기만 한다 — 다음 발표의 방향·폭 예측, 점수, 매수·매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
 // compare.js(cmpScope*·cmpDdPct·cddGoTo)·earnmove.js 다음에 불러온다. emcRow·emcSort·emcFlow·emcFlowSort 는 node 로 테스트할 수 있다.
 // "앞뒤 흐름" 보기(2026-12-25): 발표 앞 N거래일 · 직후 하루 · 뒤 N거래일을 종목마다 한 줄로. 셈은 차트 탭 "발표 앞뒤 흐름"과 같은 epaEvents·epaMed(earnpath.js)를 그대로 부른다.
+// 2026-12-28 10:50: 찾기(quickfind.js QF_AFTER)의 "실적 발표 앞뒤 흐름"도 같은 자리로 — window.emcLandFlow(sym). 새 계산 없음.
 // 2026-12-28 10:31: "앞뒤 흐름" 보기에서 종목 이름을 누르면 차트 탭 칸 맨 위가 아니라 그 안 "발표 앞뒤 흐름"(#chartEpa)으로 내려가 2초 테두리(emcLandAt · emcLand). 새 계산 없음.
 // moves = emvMoves 결과(최신이 앞), sum = emvSummary 결과
 function emcRow(sym, moves, sum) {
@@ -173,6 +174,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   document.addEventListener("books-ready", () => setTimeout(later, 0));
   // 2026-12-28 10:12: 종목 이름 → 차트 탭 "실적 발표 때 움직임" 칸. "앞뒤 흐름" 보기일 때만 그 칸 "발표 앞뒤 흐름"의 거래일 · QQQ 빼기를 표와 같게(cmpgo.js CGO_PRE). "직후 하루" 보기는 N 을 쓰지 않아 그대로 둔다
   window.emcGoPre = sym => { if (S.view !== "flow") return; if (typeof window.epaSetPick === "function") window.epaSetPick(S.n, !!S.net); emcLand(String(sym || "").trim().toUpperCase()); };
+  // 2026-12-28 10:50: 찾기 창 "실적 발표 앞뒤 흐름"(quickfind.js QF_AFTER)이 바로가기 줄 "실적"을 누른 뒤 부른다 — 같은 emcLand 로 "발표 앞뒤 흐름"까지 내려간다. 그 부분이 지금 없으면 false(찾기 창이 칸 테두리를 대신 둔다)
+  window.emcLandFlow = sym => { const s = String(sym || "").trim().toUpperCase(); if (!s) return false; emcLand(s); return !!$id("chartEpa"); };
   // 2026-12-28 10:31: qfGo 가 칸(#chartEm)을 화면 위로 맞춘 뒤(칸 윗변이 0.9초 그대로이거나 3.5초가 지나면 — ui.js jumpAim 이 0.6초 제자리 · 3초에 끝나므로 그 뒤) 그 안 "발표 앞뒤 흐름 · 종목"(#chartEpa)을 따라오는 줄 바로 아래로 한 번 옮기고 2초 테두리.
   // 칸은 자료가 올 때 다시 그려지므로 100ms 마다 다시 찾는다. 사람이 화면을 만지거나(wheel · touchstart · keydown · pointerdown) 7초가 지나면 그만둔다. 그 종목 "발표 앞뒤 흐름"이 없으면(발표일 · 시세 부족) 칸 맨 위 그대로
   let landRun = 0;
