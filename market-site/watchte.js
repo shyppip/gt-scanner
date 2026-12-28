@@ -43,6 +43,7 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf, wteMi
     + "li.wfon .wte{display:none}"   // 16:51 개발 작업: "간단히" 보기(watchfold.js 가 li 에 wfon)에서는 숨김 — 줄마다 "자세히"로 펼치면 보임
     + ".wtes{display:none;padding:0 14px 9px;font-size:12px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;line-height:1.4}li.wfon .wtes{display:block}"
     + ".wtes b{font-weight:600;color:var(--ink)}.wtes b.up{color:var(--up)}.wtes b.down{color:var(--down)}"
+    + ".wtes button{margin-left:6px;min-height:32px;padding:2px 10px;font-size:12px}"   // 17:50 개발 작업: 간단히 줄 "받으러 가기" 단추
     + ".wtes i{font-style:normal;font-size:10.5px;font-weight:600;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-right:6px}";   // 17:10 개발 작업: 간단히 보기에서만 보이는 짧은 줄(wteMini)
   document.head.appendChild(css);
   const pct = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v * 100).toFixed(1) + "%";
@@ -73,7 +74,11 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf, wteMi
     const d = document.createElement("div"); d.className = "wtes"; d.dataset.wtes = sym;
     const k = document.createElement("i"); k.textContent = "내 브리핑"; d.appendChild(k);
     if (M.kind === "ok") M.parts.forEach(([t, v]) => { if (typeof t === "number") { const e = document.createElement("b"); e.className = tone(v); e.textContent = pct(t); d.appendChild(e); } else d.appendChild(document.createTextNode(t)); });
-    else d.appendChild(document.createTextNode(M.text));
+    else {
+      d.appendChild(document.createTextNode(M.text));
+      // 17:50 개발 작업: 간단히 보기의 "아직 안 받음" 안내에도 단추 — 누르면 보고서 탭으로 가서 "테마 ETF 움직임 받기" 단추로 바로 내려 줌(누르는 것은 사람이 — 여기서 부르지 않음)
+      if (typeof showTab === "function") { const bt = document.createElement("button"); bt.type = "button"; bt.className = "wbtn"; bt.dataset.wtego = "1"; bt.textContent = "받으러 가기"; d.appendChild(bt); }
+    }
     return d;
   }
   let busy = false;
@@ -94,7 +99,18 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf, wteMi
   }
   window.paintWte = paintWte;
   new MutationObserver(() => paintWte()).observe(list, { childList: true });   // 줄(li) 안에 끼우는 것은 바로 아래 자식이 아니라 다시 불리지 않음
-  list.addEventListener("click", e => { if (e.target.closest("button[data-wtego]")) { e.stopPropagation(); showTab("report"); } }, true);
+  // 17:50 개발 작업: 보고서 탭으로 간 뒤 "테마 ETF 움직임 받기" 단추(rptetf.js data-rte="load")가 그려지면 화면 가운데로 내리고 초점만 줌 — 누르지는 않음(Stock Relay 는 사람이 누를 때만)
+  function wteGoLoad() {
+    showTab("report");
+    let n = 0;
+    const look = () => {
+      const b = document.querySelector('#view-report button[data-rte="load"]');
+      if (b && b.offsetParent !== null) { try { b.scrollIntoView({ block: "center" }); } catch (x) { b.scrollIntoView(); } try { b.focus({ preventScroll: true }); } catch (x) {} return; }
+      if (++n < 20) setTimeout(look, 150); else scrollTo({ top: 0 });   // 3초 안에 없으면(브리핑 없음 · 이미 받음 등) 보고서 탭 맨 위
+    };
+    look();
+  }
+  list.addEventListener("click", e => { if (e.target.closest("button[data-wtego]")) { e.stopPropagation(); wteGoLoad(); } }, true);
   // 브리핑(report.json)이 관심종목 줄보다 늦게 읽히면 한 번 더 그림(최대 60초 기다림)
   let tries = 0; const t = setInterval(() => { tries++; if (typeof R !== "undefined" && R.state !== "loading") { clearInterval(t); paintWte(); } else if (tries > 60) clearInterval(t); }, 1000);
 })();
