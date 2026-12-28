@@ -120,6 +120,41 @@ function cmpGoHitCss() {
   st.textContent = "#view-compare table tbody th>.go{position:relative}#view-compare table tbody th>.go::before{content:\"\";position:absolute;left:0;right:0;top:-4px;bottom:-4px}#view-compare table tbody th>.go:has(+small)::before{bottom:-12px}";
   document.head.appendChild(st);
 }
+// ── 비교 탭 표 5글자 이상 티커가 첫 칸 밖으로 나가지 않게 (2026-12-29 04:10 개발 작업, 로드맵 J · 후보 9, 03:50 메모의 다음 후보) ──
+// 표 첫 칸 너비는 4글자 티커(CRWD 등)에 맞춰져 있어, GOOGL 같은 5글자 티커는 390px 에서 15개 표 첫 칸을 1~5px 넘었다.
+// 표마다 CSS 를 고치지 않고 한 곳에서: 비교 탭 tbody th>.go 단추의 티커 글(자식 글 노드, <em>ETF</em> 제외) 길이를 보고
+// 5글자면 class "golong", 6글자 이상이면 "golong6" 을 붙여 글자를 조금 작게 · 촘촘하게, 점과 글 사이를 7 → 4(3)px 로 줄인다(왼쪽 여백 · 아래 작은 글 위치는 그대로).
+// 표는 각 js 가 따로 다시 그리므로 #view-compare 의 바뀜을 지켜보다가(MutationObserver, 화면 한 번에 한 번만) 새 단추에 붙인다.
+function cmpGoLongClass(tick) {
+  const n = String(tick == null ? "" : tick).trim().length;
+  return n >= 6 ? "golong6" : n === 5 ? "golong" : "";
+}
+function cmpGoTick(go) {   // 단추 바로 아래 글 노드만 이어 붙임(<i> 점 · <em>ETF</em> 제외)
+  let t = ""; for (const n of go.childNodes) if (n.nodeType === 3) t += n.textContent; return t.trim();
+}
+function cmpGoLongFit() {
+  const view = document.getElementById("view-compare"); if (!view) return;
+  if (!document.getElementById("cmpGoLongCss")) {
+    const st = document.createElement("style"); st.id = "cmpGoLongCss";
+    st.textContent = "#view-compare table tbody th>.go.golong{font-size:12px;letter-spacing:-.03em;gap:4px}#view-compare table tbody th>.go.golong6{font-size:11px;letter-spacing:-.04em;gap:3px}@media (max-width:379px){#view-compare table tbody th>.go.golong{font-size:11.5px;letter-spacing:-.04em}#view-compare table tbody th>.go.golong6{font-size:10.5px}#view-compare #cmpZonTable tbody th>.go.golong{letter-spacing:-.07em}}";
+    document.head.appendChild(st);
+  }
+  const tag = () => {
+    view.querySelectorAll("table tbody th>.go").forEach(go => {
+      const c = cmpGoLongClass(cmpGoTick(go));
+      if (go.classList.contains("golong") !== (c === "golong")) go.classList.toggle("golong", c === "golong");
+      if (go.classList.contains("golong6") !== (c === "golong6")) go.classList.toggle("golong6", c === "golong6");
+    });
+  };
+  tag();
+  if (cmpGoLongFit.mo || typeof MutationObserver !== "function") return;
+  let wait = false;
+  cmpGoLongFit.mo = new MutationObserver(() => {   // class 바꿈(attributes)은 지켜보지 않으므로 스스로 다시 부르지 않음
+    if (wait) return; wait = true;
+    (window.requestAnimationFrame || setTimeout)(() => { wait = false; try { tag(); } catch (e) {} });
+  });
+  cmpGoLongFit.mo.observe(view, { childList: true, subtree: true, characterData: true });
+}
 function cmpEtfKindCss() {
   if (document.getElementById("cmpKindCss")) return;
   const st = document.createElement("style"); st.id = "cmpKindCss";
@@ -163,6 +198,7 @@ function cmpFeeEnsure(syms, bookMap) {
   })();
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { cmpFeeNote, cmpFeeShort });
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { cmpGoLongClass });
 
 function renderCompare() {
   if (!cmp.ready) return;
@@ -200,6 +236,7 @@ function renderCompare() {
   $("cmpFoot").textContent = "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비." + (short ? " 3개월 칸은 시세가 64거래일 이상 쌓이면 표시됩니다(지금 가장 짧은 종목 " + least + "거래일)." : "") + " 표의 등락률은 종목마다 자기 마지막 시세일 기준입니다(기준일은 맨 위 \"데이터 상태\"에서 확인)." + cmpEtfKindNote(rowsOf.map(r => r.s), books) + (() => { try { return cmpFeeNote(rowsOf.map(r => r.s), books, null, typeof EKF !== "undefined" ? EKF.state : "none"); } catch (e) { return ""; } })() + " 과거 시세의 단순 비교이며, 과거 수익률이 미래 성과를 보장하지 않습니다.";
   try { cmpEtfKindCss(); } catch (e) {}
   try { cmpGoHitCss(); } catch (e) {}
+  try { cmpGoLongFit(); } catch (e) { /* 5글자 티커 글만 그대로 */ }
   try { cmpFeeEnsure(rowsOf.map(r => r.s), books); } catch (e) { /* 총보수 글만 빠짐 */ }
   try {   // 표 내보내기(cmpexport.js) — 방금 그린 줄을 그대로 넘긴다
     if (typeof cmpExpGive === "function") cmpExpGive("ret", { scope: "관심종목", sort: k === "order" ? "내 순서" : ({ d1: "1일", d5: "5일", m1: "1개월", m3: "3개월" })[k] + " 등락률 " + (cmp.sortDir < 0 ? "높은" : "낮은") + " 순",
