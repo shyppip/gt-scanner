@@ -100,10 +100,19 @@ function cmpEtfKindNote(syms, bookMap) {
   return parts.length ? " ETF 종류(펀드 이름 기준, 운용사 공식 분류 아님): " + parts.join(" / ") + "." : "";
 }
 function cmpKEsc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+// 기간 등락률 표 첫 칸의 작은 글 "미국 주식 · 보수 0.18%" (2026-12-28 23:50 개발 작업, 로드맵 J).
+// 예전에는 한 줄(nowrap)이라 390px 에서도 칸(약 97px)보다 길어(약 137px) 옆 등락률 칸 밑으로 삐져나갔다.
+// 이제 종류 · 보수를 따로 끊기지 않는 덩어리로 감싸, 칸이 좁으면 두 덩어리 사이에서만 줄을 바꾼다(넓으면 예전처럼 한 줄). 글자는 그대로.
+function cmpKindHtml(kind, fee) {
+  const k = String(kind || "").trim(), f = String(fee || "").trim();
+  if (!k && !f) return "";
+  if (!k || !f) return "<span>" + cmpKEsc(k || f) + "</span>";
+  return "<span>" + cmpKEsc(k) + " ·</span> <span>" + cmpKEsc(f) + "</span>";
+}
 function cmpEtfKindCss() {
   if (document.getElementById("cmpKindCss")) return;
   const st = document.createElement("style"); st.id = "cmpKindCss";
-  st.textContent = "#cmpTable th small.cmpkind{display:block;margin:-6px 0 4px 30px;font-size:11px;font-weight:400;color:var(--soft);white-space:nowrap;line-height:1.2;text-align:left}@media (max-width:379px){#cmpTable th small.cmpkind{margin-left:22px}}";
+  st.textContent = "#cmpTable th small.cmpkind{display:block;margin:-6px 0 4px 30px;font-size:11px;font-weight:400;color:var(--soft);white-space:normal;line-height:1.2;text-align:left}#cmpTable th small.cmpkind>span{white-space:nowrap}@media (max-width:379px){#cmpTable th small.cmpkind{margin-left:22px}}";
   document.head.appendChild(st);
 }
 // ── 기간 등락률 표의 ETF 총보수 (2026-12-27 03:31 개발 작업, 03:10 메모의 다음 후보 "비교 탭 ETF 줄에 총보수") ──
@@ -174,7 +183,7 @@ function renderCompare() {
   });
   const head = (key, label) => `<th scope="col" aria-sort="${k === key ? (cmp.sortDir < 0 ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${key}">${label}${k === key ? (cmp.sortDir < 0 ? " ▼" : " ▲") : ""}</button></th>`;
   $("cmpTable").innerHTML = `<thead><tr><th scope="col"><button type="button" data-sort="order">종목</button></th>${head("d1", "1일")}${head("d5", "5일")}${head("m1", "1개월")}${head("m3", "3개월")}</tr></thead><tbody>` +
-    rowsOf.map(r => `<tr><th scope="row"><button type="button" class="go" data-open="${r.s}"><i style="background:${cmpColor(r.s)}"></i>${r.s}${books[r.s].type === "etf" ? "<em>ETF</em>" : ""}</button>${((k2, fs) => k2 || fs ? `<small class="cmpkind" title="${cmpKEsc((k2 ? k2.full + " (펀드 이름 기준, 운용사 공식 분류 아님)" : "") + (k2 && fs ? " · " : "") + (fs ? "총보수(1년) — Bigdata.com ETF 요약(원자료 FMP), 운용사 공시와 대조 전, 등락률에 이미 들어 있음" : ""))}">${cmpKEsc((k2 ? k2.short : "") + (k2 && fs ? " · " : "") + fs)}</small>` : "")(cmpEtfKind(r.s, books[r.s]), books[r.s].type === "etf" ? cmpFeeShort(r.s) : "")}</th>` +
+    rowsOf.map(r => `<tr><th scope="row"><button type="button" class="go" data-open="${r.s}"><i style="background:${cmpColor(r.s)}"></i>${r.s}${books[r.s].type === "etf" ? "<em>ETF</em>" : ""}</button>${((k2, fs) => k2 || fs ? `<small class="cmpkind" title="${cmpKEsc((k2 ? k2.full + " (펀드 이름 기준, 운용사 공식 분류 아님)" : "") + (k2 && fs ? " · " : "") + (fs ? "총보수(1년) — Bigdata.com ETF 요약(원자료 FMP), 운용사 공시와 대조 전, 등락률에 이미 들어 있음" : ""))}">${cmpKindHtml(k2 ? k2.short : "", fs)}</small>` : "")(cmpEtfKind(r.s, books[r.s]), books[r.s].type === "etf" ? cmpFeeShort(r.s) : "")}</th>` +
       ["d1", "d5", "m1", "m3"].map(key => `<td class="num ${pctTone(r[key])}">${pctText(r[key])}</td>`).join("") + `</tr>`).join("") + `</tbody>`;
   const short = rowsOf.filter(r => r.m3 == null).length, least = Math.min(...rowsOf.map(r => r.days));
   $("cmpFoot").textContent = "1개월 = 22거래일, 3개월 = 63거래일 전 종가 대비." + (short ? " 3개월 칸은 시세가 64거래일 이상 쌓이면 표시됩니다(지금 가장 짧은 종목 " + least + "거래일)." : "") + " 표의 등락률은 종목마다 자기 마지막 시세일 기준입니다(기준일은 맨 위 \"데이터 상태\"에서 확인)." + cmpEtfKindNote(rowsOf.map(r => r.s), books) + (() => { try { return cmpFeeNote(rowsOf.map(r => r.s), books, null, typeof EKF !== "undefined" ? EKF.state : "none"); } catch (e) { return ""; } })() + " 과거 시세의 단순 비교이며, 과거 수익률이 미래 성과를 보장하지 않습니다.";
