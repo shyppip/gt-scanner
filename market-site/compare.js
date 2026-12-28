@@ -642,7 +642,9 @@ function cmp24Render() {
   stt.className = cmp24.state === "failed" ? "warn" : "";
   if (cmp24.state === "failed" && typeof tpbPut === "function") { const kept = "아래는 앞서 받은 값입니다."; tpbPut(stt, [cmp24.msg.replace(" " + kept, ""), cmp24.rows ? kept : ""], "다시 눌러 주세요"); } else stt.textContent = cmp24.msg;   // 짧은 안내 + "까닭 보기"(topbar.js)
   const base = "프리마켓·정규장·애프터마켓·야간 거래를 모두 넣어, 지금 가격(15분 늦은 마지막 체결가)을 24시간 전 가격과 견줍니다. 위 표의 \"1일\"(저장된 종가끼리 비교)과 다른 값입니다. 누를 때만 받습니다.";
-  if (!cmp24.rows) { wrap.hidden = true; foot.textContent = base + " 매수·매도 추천이 아닙니다."; return; }
+  // "24시간 등락 표 내보내기"(cmpexport.js "h24", 2026-12-29 02:31 개발 작업): 받은 줄을 그대로 넘긴다. 받기 전에는 빈 줄 → 단추가 숨는다
+  const give = rows => { try { if (typeof cmpExpGive === "function") cmpExpGive("h24", { scope: "관심종목", sort: "내 순서", rows: rows || [], h24: { T: cmp24.T, at: cmp24.at, calls: cmp24.calls } }); } catch (e) { /* 내보내기가 실패해도 표는 그대로 */ } };
+  if (!cmp24.rows) { wrap.hidden = true; foot.textContent = base + " 매수·매도 추천이 아닙니다."; give(null); return; }
   wrap.hidden = false; tb.textContent = "";
   const hr = document.createElement("tr");
   [["종목", ""], ["지금", "15분 늦음"], ["24시간 전", "5분봉 종가"], ["등락", "24시간"]].forEach(h => { const th = cell("th", h[0]); th.scope = "col"; if (h[1]) th.appendChild(cell("small", h[1])); hr.appendChild(th); });
@@ -670,6 +672,7 @@ function cmp24Render() {
     + (odd.length ? " ±40% 이상(" + odd.map(r => r.sym).join("·") + ")은 주식 분할이나 자료 오류일 수 있어 확인이 필요합니다(이 표는 분할 미조정 값)." : "")
     + (noNow.length ? " 값이 오지 않은 종목: " + noNow.map(r => r.sym).join("·") + "." : "")
     + " 출처: Stock Relay 커넥터의 Alpaca 무료 자료(SIP, 15분 지연) · " + cmp24Kst(cmp24.at) + " 에 받음 · 호출 " + cmp24.calls + "번. " + base + " 계산값일 뿐 매수·매도 추천이 아닙니다.";
+  give(cmp24.rows.map(r => Object.assign({}, r)));
 }
 async function cmp24Load() {
   if (cmp24.busy || !cmp.ready) return;
