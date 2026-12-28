@@ -31,7 +31,7 @@ function watchItems(baseOrder, docs) {
 }
 // ── 정렬·찾기 (2026-12-19 개발 작업. 계산만 하는 함수 — 테스트에서 따로 돌린다) ──
 // 보이는 순서만 바꾼다. 저장된 "내 순서"(pos)는 건드리지 않는다.
-const WATCH_SORTS = [["manual", "내 순서"], ["now-desc", "지금 등락률 높은 순"], ["now-asc", "지금 등락률 낮은 순"], ["pct-desc", "종가 등락률 높은 순"], ["pct-asc", "종가 등락률 낮은 순"], ["pl-near", "내 가격선 가까운 순"], ["rng-asc", "1년 범위 위치 낮은 순"], ["rng-desc", "1년 범위 위치 높은 순"], ["mv-desc", "평소보다 크게 움직인 순"], ["mv-asc", "평소보다 조용한 순"], ["sym", "티커 ABC 순"]];
+const WATCH_SORTS = [["manual", "내 순서"], ["now-desc", "지금 등락률 높은 순"], ["now-asc", "지금 등락률 낮은 순"], ["pct-desc", "종가 등락률 높은 순"], ["pct-asc", "종가 등락률 낮은 순"], ["r5-desc", "5거래일 등락률 높은 순"], ["r5-asc", "5거래일 등락률 낮은 순"], ["r21-desc", "1개월(21거래일) 등락률 높은 순"], ["r21-asc", "1개월(21거래일) 등락률 낮은 순"], ["pl-near", "내 가격선 가까운 순"], ["rng-asc", "1년 범위 위치 낮은 순"], ["rng-desc", "1년 범위 위치 높은 순"], ["mv-desc", "평소보다 크게 움직인 순"], ["mv-asc", "평소보다 조용한 순"], ["sym", "티커 ABC 순"], ["name", "회사 이름 ABC 순"]];
 // "내 가격선 가까운 순"(2026-12-20 03:12 개발 작업, 02:51 회차 남은 일 ②): 기준가(지금 가격 → 없으면 마지막 종가)에서 가장 가까운 내 가격선까지 거리(절댓값 %)가 작은 순.
 // 거리 값은 pricelines.js 의 window.watchPlDist(sym) 가 준다(선이 없으면 null → 맨 뒤). 보이는 순서만 바꾸고 저장된 내 순서는 그대로.
 const watchSortIsPl = mode => mode === "pl-near";
@@ -69,6 +69,29 @@ function watchNowInfo(syms, getOf) {
   (syms || []).forEach(s => { const g = getOf(s); if (!g || g.pct == null || !isFinite(g.pct)) return; n++; if (g.at > at) at = g.at; if (typeof wnOld === "function" && wnOld(g.at, Date.now())) old++; else if (!g.live) delayed++; bases[String(g.basis || "")] = 1; });
   return { n, miss: (syms || []).length - n, mixed: Object.keys(bases).length > 1, at, delayed, old };
 }
+// "5거래일 · 1개월(21거래일) 등락률" 정렬과 "회사 이름 순"(2026-12-28 23:15 개발 작업, 후보 11 관심종목 정렬): 저장된 확정 일봉 종가로 n 거래일 전 종가 대비 등락률을 세어 줄 세운다.
+// 실시간 줄(live)은 빼고 센다. 저장 일봉이 n+1 일보다 적으면 null(맨 뒤). 보이는 순서만 바꾸고 저장된 내 순서는 그대로. 순위·점수·예측이 아니다.
+const watchSortPer = mode => (mode === "r5-desc" || mode === "r5-asc" ? 5 : mode === "r21-desc" || mode === "r21-asc" ? 21 : 0);
+// rows(오래된 날이 앞) · n → {pct, from(기준 날), to(마지막 날)} 또는 null
+function watchPeriodObj(rows, n) {
+  const R = (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0);
+  if (!(n > 0) || R.length < n + 1) return null;
+  const a = R[R.length - 1], b = R[R.length - 1 - n];
+  return { pct: (a.c / b.c - 1) * 100, from: b.d, to: a.d };
+}
+const watchPeriodPct = (rows, n) => { const o = watchPeriodObj(rows, n); return o ? o.pct : null; };
+// 안내 요약. getOf(sym) → watchPeriodObj 결과 또는 null. n(센 종목 수) · miss(못 센 수) · to(가장 늦은 마지막 날) · mixed(마지막 날이 서로 다른지)
+function watchPerInfo(syms, getOf) {
+  let n = 0, to = "", first = null, mixed = false;
+  (syms || []).forEach(s => { const g = getOf(s); if (!g || g.pct == null || !isFinite(g.pct)) return; n++; if (g.to > to) to = g.to; if (first == null) first = g.to; else if (g.to !== first) mixed = true; });
+  return { n, miss: (syms || []).length - n, to, mixed };
+}
+// 이름 견주기: 대소문자 · 앞뒤 빈칸 무시, 이름이 없으면 맨 뒤
+function watchNameCmp(a, b) {
+  const x = String(a || "").trim().toLowerCase(), y = String(b || "").trim().toLowerCase();
+  if (!x || !y) return x === y ? 0 : x ? -1 : 1;
+  return x < y ? -1 : x > y ? 1 : 0;
+}
 const watchSameOrder = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((s, i) => s === b[i]);
 // 저장된 일봉의 마지막 종가가 그 전 거래일 종가보다 몇 % 움직였는지. 계산할 수 없으면 null
 function watchDayPct(rows) {
@@ -78,11 +101,12 @@ function watchDayPct(rows) {
   return (a.c / p.c - 1) * 100;
 }
 // list(내 순서)를 mode 대로 늘어놓은 새 배열. pctOf(sym) → 숫자 또는 null. 등락률을 모르는 종목은 어느 방향이든 맨 뒤, 같은 값이면 내 순서 그대로
-function watchSortView(list, mode, pctOf) {
+function watchSortView(list, mode, pctOf, nameOf) {
   const byPct = /-(desc|asc)$/.test(String(mode)), desc = /-desc$/.test(String(mode));   // pct-…(저장된 종가) 와 now-…(지금 가격) 둘 다 같은 규칙
   const rows = list.map((x, i) => ({ x, i, p: byPct ? pctOf(x.sym) : null }));
   if (mode === "pl-near") rows.forEach(r => { const d = pctOf(r.x.sym); r.p = d == null || !isFinite(d) ? null : Math.abs(d); });   // 거리는 위·아래 상관없이 절댓값
   if (mode === "sym") rows.sort((a, b) => (a.x.sym < b.x.sym ? -1 : a.x.sym > b.x.sym ? 1 : 0) || a.i - b.i);
+  else if (mode === "name") { const nm = s => { try { return typeof nameOf === "function" ? nameOf(s) : ""; } catch (e) { return ""; } }; rows.forEach(r => { r.nm = nm(r.x.sym); }); rows.sort((a, b) => watchNameCmp(a.nm, b.nm) || a.i - b.i); }
   else if (byPct || mode === "pl-near") rows.sort((a, b) => {
     const an = a.p == null || !isFinite(a.p), bn = b.p == null || !isFinite(b.p);
     if (an || bn) return an === bn ? a.i - b.i : an ? 1 : -1;
@@ -504,6 +528,13 @@ function paintWatchTools(total, shown, plain, now, pl, rng, mv) {
       if (mv.miss) parts.push("계산 못 한 " + mv.miss + "개는 맨 뒤");
       parts.push("점수·예측 아님"); }
   }
+  { const n = watchSortPer(W.sort); if (n) {   // 5 · 21거래일 등락률 정렬(2026-12-28 23:15)
+    const info = watchPerInfo(W.viewSyms, s => (books[s] ? watchPeriodObj(books[s].rows, n) : null)), md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
+    if (!info.n) parts.push("저장 일봉을 아직 읽지 못했거나 " + (n + 1) + "거래일보다 짧아 내 순서 그대로입니다");
+    else { parts.push((n === 5 ? "5거래일" : "1개월(21거래일)") + " 등락률 = 저장된 마지막 종가 ÷ " + n + "거래일 전 종가 − 1(지금 가격 아님 · 배당 미반영) · 마지막 종가 " + md(info.to) + (info.mixed ? "(종목마다 다를 수 있음)" : ""));
+      if (info.miss) parts.push("저장 일봉이 모자란 " + info.miss + "개는 맨 뒤");
+      parts.push("순위·점수·예측 아님"); } } }
+  if (W.sort === "name") parts.push("회사 이름(영문) ABC 순 · 이름을 모르는 종목은 맨 뒤");
   if (W.edit && !plain) parts.push("순서 바꾸기는 ‘내 순서’로 두고 찾는 말을 지우고 묶음을 ‘전체’로 했을 때만 됩니다");
   note.textContent = parts.join(" · ");
 }
@@ -724,7 +755,7 @@ function renderWatch() {
   // 고른 묶음이 없어졌으면 "전체"로. 저장된 목록을 다 읽기 전(db)에는 고른 것을 지우지 않고 잠시 전체를 보인다
   W.grpView = watchGroupValid(list, W.grp); if (W.loaded) W.grp = W.grpView;
   paintWatchGroupBar(list);
-  const found = watchGroupFilter(watchSearch(list, W.q, watchFindText), W.grpView), view = watchSortView(found, W.sort, watchSortIsNow(W.sort) ? s => { const g = nowGet(s); return g && g.pct != null ? g.pct : null; } : watchSortIsPl(W.sort) ? watchPlGet : watchSortIsRng(W.sort) ? watchRngGet : watchSortIsMv(W.sort) ? watchMvGet : s => books[s] ? watchDayPct(books[s].rows) : null);
+  const found = watchGroupFilter(watchSearch(list, W.q, watchFindText), W.grpView), view = watchSortView(found, W.sort, watchSortIsNow(W.sort) ? s => { const g = nowGet(s); return g && g.pct != null ? g.pct : null; } : watchSortIsPl(W.sort) ? watchPlGet : watchSortIsRng(W.sort) ? watchRngGet : watchSortIsMv(W.sort) ? watchMvGet : watchSortPer(W.sort) ? s => books[s] ? watchPeriodPct(books[s].rows, watchSortPer(W.sort)) : null : s => books[s] ? watchDayPct(books[s].rows) : null, s => books[s] && books[s].name ? books[s].name : "");
   W.viewSyms = view.map(x => x.sym);
   const plain = W.sort === "manual" && !W.grpView && found.length === list.length;
   paintWatchTools(list.length, view.length, plain, watchSortIsNow(W.sort) ? watchNowInfo(W.viewSyms, nowGet) : null, watchSortIsPl(W.sort) ? watchPlInfo(W.viewSyms, watchPlGet) : null, watchSortIsRng(W.sort) ? watchRngInfo(W.viewSyms, watchRngObj) : null, watchSortIsMv(W.sort) ? watchMvInfo(W.viewSyms, watchMvObj) : null);
