@@ -35,7 +35,8 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf };
     const s = wteStockOf(R.data.stocks, sym), b = books[sym]; if (!s || !b || !b.rows) return null;
     let T = null;
     try { T = glThemeEtf(s, R.data.themes, typeof window.rteGot === "function" ? window.rteGot() : null, window.RTE || null, sym, b.rows, Date.now()); } catch (e) { return null; }
-    const L = wteLine(T, sym, typeof glTeShort === "function" ? glTeShort : null, "");   // 날짜는 앞 꼬리표에 if (!L) return null;
+    const L = wteLine(T, sym, typeof glTeShort === "function" ? glTeShort : null, "");   // 날짜는 앞 꼬리표에
+    if (!L) return null;   // 2026-12-28 16:31: 이 검사가 주석 안에 들어가 있어 L 이 null 이면 오류로 뒤 종목 줄까지 빠지던 것 고침
     const d = document.createElement("div"); d.className = "wte"; d.dataset.wte = sym;
     const k = document.createElement("i"); k.textContent = "내 브리핑" + (typeof R.data.date_kst === "string" && /^\d{4}-\d{2}-\d{2}$/.test(R.data.date_kst) ? " " + (+R.data.date_kst.slice(5, 7)) + "/" + (+R.data.date_kst.slice(8, 10)) : ""); d.appendChild(k);
     if (L.kind === "ok") {

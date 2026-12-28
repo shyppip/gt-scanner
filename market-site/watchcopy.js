@@ -39,8 +39,29 @@ function wacFeeNote(A, state) {
   if (!k.length) return "총보수: ETF " + etf.length + "개 모두 미수집.";
   return "총보수(1년, 확인된 출처 값만): " + k.map(x => x.sym + " " + wacFeeOne(x.fee)).join(" · ") + " (ETF " + etf.length + "개 가운데 " + k.length + "개 확인" + (k.length < etf.length ? " · 나머지 " + (etf.length - k.length) + "개는 미수집" : "") + "). 출처 Bigdata.com ETF 요약(원자료 FMP) · 운용사 공식 공시와 대조 전 · 기준일 출처에 없음 · 총보수는 위 등락률에 이미 들어 있음(따로 빼지 않음).";
 }
+// 내 브리핑 같은 테마 ETF 글(2026-12-28 16:31 개발 작업): x.te = glance.js glThemeEtf 값(관심종목 탭 종목 줄 watchte.js · 차트 탭 "한눈에 보기"와 같은 값) | null.
+// 값은 보고서 탭 "테마 ETF 움직임 받기"로 이미 받은 것(rptetf.js rteGot)만 — 새로 부르는 일 · 새 셈 없음. chg · q · own 은 비율(0.045 = +4.5%)
+// → "" | {ok:true, short, long} | {ok:false, long}
+function wacTe(T, sym) {
+  if (!T || !T.etf) return "";
+  if (T.need) return { ok: false, long: "같은 테마 ETF " + T.etf + " 움직임은 아직 받지 않음 — 보고서 탭 '테마 ETF 움직임 받기'를 누른 뒤 다시 복사" };
+  if (T.why) return { ok: false, long: "같은 테마 ETF " + T.etf + (T.why === "rows" ? ": 받은 일봉에 없음" : ": 브리핑 기준일 일봉이 없어 셈하지 않음") };
+  if (typeof T.chg !== "number" || !isFinite(T.chg)) return "";
+  const p = v => cxpPct(v * 100, 1), md = d => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? +d.slice(5, 7) + "/" + +d.slice(8, 10) : "");
+  const q = typeof T.q === "number" && isFinite(T.q), own = typeof T.own === "number" && isFinite(T.own);
+  const span = md(T.day) && md(T.lastDay) ? md(T.day) + " 종가 → " + md(T.lastDay) + " 종가 " : "브리핑 뒤 ";
+  return { ok: true, short: "테마 ETF " + T.etf + " 브리핑 뒤 " + p(T.chg),
+    long: "같은 테마 ETF " + T.etf + (T.rank ? "(테마 순위 " + T.rank + "위)" : "") + " " + span + p(T.chg) + " (" + T.n + "거래일" + (T.oldH ? " · " + T.oldH + "시간 전에 받은 값" : "") + ")" + (q ? " · 같은 구간 QQQ " + p(T.q) : "") + (own ? " · " + sym + " " + p(T.own) + " (ETF 와 차이 " + cxpPct((T.own - T.chg) * 100, 1).replace("%", "%p") + ")" : "") };
+}
+function wacTeNote(A, briefDay) {
+  const t = (A || []).filter(a => a && a.x && a.x.te);
+  if (!t.length) return "";
+  const md = typeof briefDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(briefDay) ? " " + +briefDay.slice(5, 7) + "/" + +briefDay.slice(8, 10) : "";
+  const wait = t.filter(a => !wacTe(a.x.te, a.x.sym).ok).length;
+  return "테마 ETF = 내 브리핑" + md + "에서 그 종목이 속한 테마의 ETF. 브리핑 기준일 종가 → 보고서 탭에서 받은 Stock Relay 일봉 마지막 종가(종가 기준 · 실시간 아님 · 지난 움직임일 뿐)" + (wait ? ". " + wait + "개 종목은 아직 셈하지 못함(보고서 탭 '테마 ETF 움직임 받기' 뒤 다시 복사)" : "");
+}
 const wacSide = (c, m) => (m == null ? "–" : c > m ? "위" : c < m ? "아래" : "같음");
-// o = {list [{sym, name, etf, rows, fee(xFeeOf 결과 | null), live(trlLiveOf 결과 | null), next(glNext 결과 | null), base}] (내 순서), none [일봉이 없는 티커], group(묶음 이름 | ""), q(QQQ 일봉 | null), today(미국 동부 날짜), kst(ms → 글자), fed(날짜 | ""), evOk, divOk, source, long, ask, feeState(EKF.state)}
+// o = {list [{sym, name, etf, rows, te(glThemeEtf 값 | null), fee(xFeeOf 결과 | null), live(trlLiveOf 결과 | null), next(glNext 결과 | null), base}] (내 순서), none [일봉이 없는 티커], group(묶음 이름 | ""), q(QQQ 일봉 | null), today(미국 동부 날짜), kst(ms → 글자), fed(날짜 | ""), evOk, divOk, source, long, ask, feeState(EKF.state), briefDay(report.json date_kst)}
 function wacText(o) {
   const P = (v, k = 1) => cxpPct(v, k), L = [], none = (o.none || []).slice(), A = [];
   (o.list || []).forEach(x => { const v = wacOne(x.rows); if (v) A.push(Object.assign({ x }, v)); else none.push(x.sym); });
@@ -56,18 +77,22 @@ function wacText(o) {
   const sch = N => { const s = []; if (N && N.earn) s.push("실적 발표 " + D(N.earn.date)); if (N && N.divUp) s.push("배당락 " + D(N.divUp.ex)); return s; };
   A.forEach(a => {
     const c = a.c, S = a.S, G = a.G, ma = [20, 50, 200].map(k => wacSide(c, S.ma[k])).join("/"), pos = G ? (G.full ? "1년 범위 " : "저장된 " + G.span + "거래일 범위 ") + G.pos.toFixed(0) + "%" : "";
-    if (!o.long) { L.push([a.x.sym + " " + sycUsd(c) + off(a), "하루 " + P(a.day), WAC_SPANS.slice(0, 2).map(([t], i) => t + " " + P(a.back[i])).join(" · "), pos, "20/50/200일선 " + ma, S.rsi == null ? "" : "RSI " + S.rsi.toFixed(0)].concat(sch(a.x.next)).filter(Boolean).join(" · ")); return; }
+    const te = wacTe(a.x.te, a.x.sym);
+    if (!o.long) { L.push([a.x.sym + " " + sycUsd(c) + off(a), "하루 " + P(a.day), WAC_SPANS.slice(0, 2).map(([t], i) => t + " " + P(a.back[i])).join(" · "), pos, "20/50/200일선 " + ma, S.rsi == null ? "" : "RSI " + S.rsi.toFixed(0)].concat(sch(a.x.next), te && te.ok ? [te.short] : []).filter(Boolean).join(" · ")); return; }
     L.push("[" + a.x.sym + "] " + (a.x.name || "") + (a.x.etf ? " (ETF" + (wacKindOf(a.x) ? " · " + wacKindOf(a.x) : "") + (o.feeState === "ok" && wacFeeOne(a.x.fee) ? " · 총보수 " + (Math.round(a.x.fee.er * 100) / 100).toFixed(2) + "%" : "") + ")" : ""), "종가 " + sycUsd(c) + off(a) + " · 하루 " + P(a.day, 2) + (a.vol == null ? "" : " · 거래량은 앞 20거래일 평균의 " + a.vol.toFixed(2) + "배"));
     const v = a.x.live; if (v && !v.why) L.push("지금 가격 " + sycUsd(v.px) + " (" + o.kst(v.at) + " 한국시간, " + (v.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ") · 종가보다 " + P((v.px / c - 1) * 100, 2));
     L.push(spans(a.back)); if (G) L.push(pos + " · 최고가 대비 " + P(G.fromHi) + " · 최저가 대비 " + P(G.fromLo));
     L.push("20/50/200일선 " + ma + (S.rsi == null ? "" : " · RSI 14 " + S.rsi.toFixed(1)) + (S.sig == null ? "" : " · MACD 는 신호선 " + wacSide(S.macd, S.sig) + ", 0선 " + wacSide(S.macd, 0)));
-    const s = sch(a.x.next); if (s.length) L.push(s.join(" · ")); L.push("");
+    const s = sch(a.x.next); if (s.length) L.push(s.join(" · "));
+    if (te) L.push("내 브리핑: " + te.long);
+    L.push("");
   });
   if (!o.long) L.push("");
   if (o.fed) L.push("다음 FOMC 금리 결정 " + D(o.fed));
   L.push(o.evOk ? "일정은 미국 날짜이고 바뀔 수 있음. 실적 발표가 안 적힌 종목은 일정 목록에 없는 것" : "일정 자료를 읽지 못해 실적 발표 · FOMC 는 빠짐"); if (!o.divOk) L.push("배당 자료를 읽지 못해 배당락은 빠짐");
   const kn = wacKindNote(A); if (kn) L.push(kn);
   const fn = wacFeeNote(A, o.feeState); if (fn) L.push(fn);
+  const tn = wacTeNote(A, o.briefDay); if (tn) L.push(tn);
   if (none.length) L.push("저장 일봉이 없어 뺀 종목: " + none.join(", "));
   L.push("범위 % = 장중 최저가 0% ~ 최고가 100% 사이 종가의 자리. 위/아래 = 종가가 그 이동평균선보다 위인지. – = 저장 일봉이 모자람", "1개월 22 · 3개월 63 · 1년 252거래일 전 종가와 견줌. 분할 조정, 배당 미반영");
   const w = cxpFill(A.map(a => ({ sym: a.x.sym, base: a.x.base || null }))); if (w) L.push(w);
@@ -75,7 +100,7 @@ function wacText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacText };
+if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, wacText };
 
 if (typeof document !== "undefined") (() => {
   const after = document.getElementById("watchList"); if (!after || typeof books === "undefined" || typeof watchItems !== "function") return;
@@ -99,15 +124,21 @@ if (typeof document !== "undefined") (() => {
   const feeOf = (sym, b) => { try { return b && b.type === "etf" && typeof xFeeOf === "function" ? xFeeOf(sym) : null; } catch (e) { return null; } };
   const feeSt = () => (typeof EKF !== "undefined" && EKF ? EKF.state : "failed");
   const kindOf = (sym, b) => { try { return typeof glEtfKind === "function" ? glEtfKind(sym, b, typeof X !== "undefined" && X && X.data && Array.isArray(X.data.items) ? X.data.items : null, typeof etfCat === "function" ? etfCat : null) : null; } catch (e) { return null; } };
+  // 내 브리핑 같은 테마 ETF(watchte.js · glance.js 와 같은 값). 브리핑에 없는 종목 · 브리핑을 못 읽음 → null
+  const teOf = (sym, rows) => { try {
+    if (typeof R === "undefined" || R.state !== "ok" || !R.data || !Array.isArray(R.data.stocks) || typeof glThemeEtf !== "function") return null;
+    const s = R.data.stocks.find(x => x && x.ticker === sym); if (!s) return null;
+    return glThemeEtf(s, R.data.themes, typeof window.rteGot === "function" ? window.rteGot() : null, window.RTE || null, sym, rows, Date.now());
+  } catch (e) { return null; } };
   function fill() {
     if (panel.hidden) return;
     if (typeof watchReady !== "undefined" && !watchReady || E.state === "loading") { ta.value = ""; copy.disabled = true; note.textContent = "자료를 불러오는 중…"; return; }
     const g = W.grpView || "", all = watchGroupFilter(watchItems(order, W.docs), g).map(x => x.sym), has = all.filter(s => books[s] && books[s].rows), today = etDay(), metas = (typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers) || [];
     const list = has.map(sym => { const b = books[sym], R = sycRows(b.rows), end = R[R.length - 1]; let live = null; try { live = end ? window.trlLiveOf(sym, end, end.c, 10) : null; } catch (e) { live = null; }
-      return { sym, name: b.name, etf: b.type === "etf", rows: R, live, next: glNext(E.ev, E.div, sym, today), kind: kindOf(sym, b), fee: feeOf(sym, b), base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(sym) : null }; });
+      return { sym, name: b.name, etf: b.type === "etf", rows: R, live, next: glNext(E.ev, E.div, sym, today), kind: kindOf(sym, b), fee: feeOf(sym, b), base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(sym) : null, te: teOf(sym, b.rows) }; });
     try { if (typeof watchFeeEnsure === "function") watchFeeEnsure(has); } catch (e) { /* 총보수 줄만 빠짐 */ }   // 다 읽으면 renderWatch → again → 이 글이 다시 채워짐
     const fed = glNext(E.ev, E.div, "", today).fed;
-    const t = wacText({ list, none: all.filter(s => !has.includes(s)), group: g === WATCH_GROUP_NONE ? "묶음 없음" : g, q: books.QQQ ? books.QQQ.rows : null, today, kst, fed: fed ? fed.date : "", evOk: !!E.ev, divOk: !!E.div, source: cxpSource(metas, has), long: opt.long, ask: opt.ask, feeState: feeSt() });
+    const t = wacText({ list, none: all.filter(s => !has.includes(s)), group: g === WATCH_GROUP_NONE ? "묶음 없음" : g, q: books.QQQ ? books.QQQ.rows : null, today, kst, fed: fed ? fed.date : "", evOk: !!E.ev, divOk: !!E.div, source: cxpSource(metas, has), long: opt.long, ask: opt.ask, feeState: feeSt(), briefDay: typeof R !== "undefined" && R.data ? R.data.date_kst : "" });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
     copy.disabled = !t;
     note.textContent = t ? (opt.ask ? "맨 앞에 Claude 에게 물을 말이 붙습니다. 대화에 붙여 넣으면 됩니다. " : "") + (g ? "지금 고른 묶음만 담았습니다. " : "") + "내 평균 단가 · 주식 수 · 손익 · 메모는 들어가지 않습니다. 종목은 내 순서대로이며 순위가 아닙니다." : "담을 종목이 없습니다. 저장 일봉이 있는 종목만 담을 수 있습니다.";
