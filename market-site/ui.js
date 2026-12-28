@@ -179,6 +179,8 @@ function uiJumpCur(list, line, atEnd) {
     "#view-watch .wrow{padding:9px 14px;gap:5px 12px}",
     "#view-watch .wmeta{padding-top:6px;gap:1px 12px}",
     "#view-watch .wmeta .wsec{flex-basis:auto;min-width:0}",
+    /* ⑤-2 (2026-12-28 19:55 개발 작업, 후보 9) 분류 · 종류 · 총보수 글이 한 줄에 안 들어가면 "…"로 잘려 휴대폰에서 끝을 볼 수 없었다(390px: "Internet Services & Infrastruc…", "더 크게"에서 ETF 종류 글도). 잘지 않고 다음 줄로 넘긴다. */
+    "#view-watch .wmeta .wsec{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}",
     /* ④ 분석 카드 접기 */
     ".odds.uishut>:not(.uikeep):not(.uicardbtn){display:none!important}",
     ".uicardbtn{display:block;width:100%;min-height:40px;margin-top:4px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--ink);font-size:13px;cursor:pointer}",
