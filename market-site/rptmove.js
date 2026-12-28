@@ -5,6 +5,8 @@
 // 2026-12-27 14:51 개발 작업: 종목 줄 머리(티커 · 회사 이름 · 등락률 · "차트 ›")를 눌러 그 종목 차트를 엶(저장 일봉이 있을 때만).
 // 2026-12-27 15:10 개발 작업(로드맵 W): 넓은 화면(820px 이상, 본문 폭 1280px)에서는 종목 줄을 두 칸으로 나란히 놓음 — 한 줄이 1,218px 로 늘어나
 //   티커(왼쪽 끝)와 등락률(오른쪽 끝)이 1,100px 넘게 떨어져 읽기 어려웠다. 순서는 왼쪽→오른쪽, 위→아래(브리핑 순서 그대로). 휴대폰(820px 미만)은 그대로 한 줄씩.
+// 2026-12-28 13:50 개발 작업: 칸 아래 "글로 복사" — 종목마다 위 줄과 같은 값(브리핑 기준가 → 저장 종가 · 그 사이 최고 · 최저 · 같은 구간 QQQ)과
+//   관심종목 탭에서 받은 지금 가격이 있으면 그 값으로 본 등락까지 글로 묶어 복사(블로그 · 메모용). 글은 rpmText, 새로 부르는 일 없음.
 // 과거 기록을 셈한 것일 뿐 새 점수 · 순위 · 앞으로의 움직임이 아니다. 줄 순서는 브리핑에 적힌 순서 그대로.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -39,7 +41,51 @@
     for (const r of rows) { if (r.d === day) a = r.c; if (r.d === end) b = r.c; }
     return a > 0 && b > 0 ? b / a - 1 : null;
   }
-  const RPM = { rpmBaseDay, rpmDaysBetween, rpmMove, rpmBench };
+  // 칸의 값을 글로(13:50 개발 작업). d = report.json, rowsOf(sym) → 저장 일봉 [{d,c}] | null, today = 한국 날짜(YYYY-MM-DD|null),
+  //   liveOf(sym) → 지금 가격 {price, at, live} | null(watchnow.js 값), now = 지금(ms) → 글 | ""(셈한 종목 0개)
+  //   위 화면 줄과 같은 계산(rpmMove · rpmBench). 지금 가격은 6시간 안의 값만(rptnow.js · watchnow.js 와 같은 기준), 기준가 대비 단순 비율.
+  const RPM_KEEP = 6 * 3600000;
+  function rpmText(d, rowsOf, today, liveOf, now) {
+    if (!d || !Array.isArray(d.stocks) || typeof rowsOf !== "function") return "";
+    const usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const md = x => +x.slice(5, 7) + "/" + +x.slice(8, 10);
+    const pc = v => (Math.abs(v) < 0.00005 ? "0.0" : (v > 0 ? "+" : "\u2212") + Math.abs(v * 100).toFixed(1)) + "%";
+    const kst = at => { const k = new Date(at + 9 * 3600000), p = n => String(n).padStart(2, "0"); return (k.getUTCMonth() + 1) + "/" + k.getUTCDate() + " " + p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()); };
+    const liveAt = sym => { try { const g = typeof liveOf === "function" ? liveOf(sym) : null; return g && g.price > 0 && isFinite(g.price) && g.at > 0 && !(now - g.at > RPM_KEEP) ? g : null; } catch (e) { return null; } };
+    const B = "QQQ", bRows = rowsOf(B), out = [];
+    const ago = today && /^\d{4}-\d{2}-\d{2}$/.test(String(d.date_kst || "")) ? rpmDaysBetween(d.date_kst, today) : null;
+    out.push("[브리핑 뒤 움직임] 브리핑 " + (d.date_kst || "날짜 모름") + (ago != null && ago >= 0 ? " (" + (ago === 0 ? "오늘" : ago + "일 지남") + ")" : ""));
+    out.push("브리핑 기준가 → 이 화면에 저장된 마지막 종가(단순 종가 등락률, 배당 미포함)" + (now > 0 ? " · 글 만든 때 " + kst(now) + " 한국시간" : ""));
+    let n = 0, anyLive = false;
+    d.stocks.forEach((s, i) => {
+      const t = s && s.ticker ? String(s.ticker) : "?";
+      const head = (i + 1) + ". " + t + (s && s.name ? " " + String(s.name) : "") + " — ";
+      const day = rpmBaseDay(s && s.baseline_time), rows = s && s.ticker ? rowsOf(s.ticker) : null;
+      const M = rows ? rpmMove(rows, s.baseline_price, day) : { ok: false, why: "rows" };
+      if (!M.ok) { out.push(head + (M.why === "rows" ? "저장 일봉 없음(셈하지 않음)" : M.why === "base" ? "브리핑 기준가 없음(셈하지 않음)" : M.why === "day" ? "기준가 날짜 모름(셈하지 않음)" : "저장 일봉이 기준일 뒤에 시작(셈하지 않음)")); return; }
+      n++;
+      let L = head + usd(s.baseline_price) + "(" + md(day) + " 기준가) → " + usd(M.last) + "(" + md(M.lastDay) + " 저장 종가) " + pc(M.chg) + " · 기준일 뒤 " + M.n + "거래일";
+      if (M.n >= 1 && t !== B) { const q = rpmBench(bRows, day, M.lastDay); L += q == null ? " · 같은 구간 " + B + " 값 없음" : " · 같은 구간 " + B + " " + pc(q); }
+      if (Math.abs(M.chg) >= 0.5) L += " · 50% 넘게 움직임(분할 확인 필요)";
+      out.push(L);
+      if (M.n >= 2) out.push("   그 사이 종가 최고 " + usd(M.hi) + "(" + md(M.hiDay) + ", 기준가 대비 " + pc(M.hi / s.baseline_price - 1) + ") · 최저 " + usd(M.lo) + "(" + md(M.loDay) + ", " + pc(M.lo / s.baseline_price - 1) + ")");
+      const g = liveAt(t);
+      if (g) {
+        anyLive = true;
+        const c = g.price / s.baseline_price - 1;
+        let N = "   지금 가격 " + usd(g.price) + "(" + kst(g.at) + " 한국시간 · " + (g.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ") → 기준가 대비 " + pc(c);
+        if (t !== B) { const qg = liveAt(B), qb = (() => { if (!Array.isArray(bRows)) return null; for (const r of bRows) if (r && r.d === day && r.c > 0) return r.c; return null; })(); N += qg && qb ? " · 같은 때 " + B + "(" + md(day) + " 저장 종가 대비) " + pc(qg.price / qb - 1) : " · " + B + " 은 견줄 값 없음"; }
+        if (Math.abs(c) >= 0.5) N += " · 50% 넘게 움직임(분할 확인 필요)";
+        out.push(N);
+      }
+    });
+    if (!n) return "";
+    if (anyLive) out.push("지금 가격은 관심종목 탭에서 받은 Stock Relay 값(6시간 안의 값만)입니다.");
+    out.push("지난 움직임일 뿐 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않습니다.");
+    out.push("본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
+    return out.join("\n");
+  }
+  const RPM = { rpmBaseDay, rpmDaysBetween, rpmMove, rpmBench, rpmText };
   if (typeof module !== "undefined" && module.exports) module.exports = RPM;
   if (typeof document === "undefined") return;
   window.RPM = RPM;
@@ -59,6 +105,9 @@
     + ".rpmchg{margin-left:auto;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.rpmchg.up{color:var(--up)}.rpmchg.dn{color:var(--down)}"
     + ".rpmsub{font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rpmwarn{font-size:12.5px;color:var(--warn,#e0a83a)}"
     + ".rpmnote{margin:0;font-size:12px;color:var(--muted)}"
+    + ".rpmcp{display:flex;flex-direction:column;gap:6px}.rpmcp button{align-self:flex-start;min-height:40px}"
+    + ".rpmcpw{display:flex;flex-direction:column;gap:4px;min-width:0}.rpmcpw textarea{width:100%;box-sizing:border-box;min-height:120px;font-size:12px;white-space:pre-wrap}"
+    + ".rpmsay{margin:0;font-size:12px;color:var(--soft)}"
     + "@media (min-width:820px){.rpmlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}}";
   document.head.appendChild(css);
 
@@ -116,6 +165,12 @@
     }
     box.appendChild(list);
     if (anyZero) box.appendChild(mk("p", "rpmnote", "기준일 뒤 저장된 종가가 아직 없는 종목은 0거래일로 나옵니다. 화면 위 \"이어 보기\"로 빠진 거래일을 채우면 그 날짜까지 다시 셉니다."));
+    const cp = mk("div", "rpmcp"), cb = mk("button", "wbtn", "글로 복사"); cb.type = "button"; cb.dataset.rpm = "copy";
+    cb.title = "위 종목 줄의 값을 글로 묶어 복사합니다(블로그 · 메모에 붙여 넣기)";
+    const cw = mk("div", "rpmcpw"); cw.hidden = true;
+    const ta = mk("textarea"); ta.readOnly = true; ta.rows = 8; ta.setAttribute("aria-label", "브리핑 뒤 움직임 글");
+    cw.appendChild(ta); cw.appendChild(mk("p", "rpmsay"));
+    cp.appendChild(cb); cp.appendChild(cw); box.appendChild(cp);
     box.appendChild(mk("p", "rpmnote", "단순 종가 등락률(배당 미포함)입니다. 종목 줄 머리를 누르면 그 종목 차트가 열립니다. 브리핑 기준가는 브리핑에 적힌 값, 종가는 이 화면에 저장된 일별 시세" + (!endLo ? "" : endLo === endHi ? "(마지막 날 " + md(endLo) + ")" : "(종목마다 마지막 날이 다름: " + md(endLo) + " ~ " + md(endHi) + ")") + "입니다. 지나간 기록일 뿐이며 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않습니다."));
     return box;
   }
@@ -130,6 +185,23 @@
     try { box = rpmBuild(R.data); } catch (e) { box = mk("section", "rpm"); box.appendChild(mk("h3", "", "브리핑 뒤 움직임")); box.appendChild(mk("p", "rpmnote", "셈하지 못했습니다(" + (e && e.message ? e.message : "알 수 없는 오류") + ").")); }
     banner.after(box);
   }
+
+  async function rpmCopy(box) {
+    const cw = box && box.querySelector(".rpmcpw"); if (!cw || typeof R === "undefined" || !R.data) return;
+    const ta = cw.querySelector("textarea"), say = cw.querySelector(".rpmsay");
+    const getLive = sym => { try { return typeof window.watchNowGet === "function" ? window.watchNowGet(sym) : null; } catch (e) { return null; } };
+    const t = rpmText(R.data, sym => (books[sym] ? books[sym].rows : null), todayKst(), getLive, Date.now());
+    cw.hidden = false; ta.value = t; ta.scrollTop = 0;
+    if (!t) { say.textContent = "글로 만들 종목 값이 없습니다(저장 일봉이 있는 종목이 없음)."; return; }
+    let ok = false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
+    if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
+  }
+  document.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest('button[data-rpm="copy"]'); if (!b) return;
+    rpmCopy(b.closest(".rpm"));
+  });
 
   const host = document.getElementById("reportBody");
   if (host && typeof MutationObserver === "function") new MutationObserver(rpmPaint).observe(host, { childList: true });
