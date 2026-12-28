@@ -161,6 +161,19 @@ function uiEdgeSides(left, client, total) {
   if (![L, C, T].every(isFinite) || C <= 0 || T <= C + 4) return { l: false, r: false };
   return { l: L > 4, r: L + C < T - 4 };
 }
+/* ⑫ 화면 맨 아래 안내 글이 떠 있는 버튼에 가리지 않게(2026-12-29 00:10 개발 작업, 후보 9 화면·모바일 사용성).
+   390px 휴대폰에서 끝까지 내려도 "본 데이터는 실시간이 아닐 수 있으며 …" 안내 줄이 오른쪽 아래 "찾기"·"▲ 탭 목록"(과 차트 탭 왼쪽 "AVGO ▾")
+   버튼 밑에 깔려 읽히지 않았다(8개 탭 모두, 버튼 윗변 784px · 안내 줄 아랫변 812px). 버튼이 보일 때 그 높이만큼 body 아래에 빈칸을 둔다.
+   판정(전역, node 로 시험): tops = 보이는 떠 있는 버튼들의 윗변(px) 목록, vh = 화면 높이, cur = 지금 빈칸.
+   빈칸 = 화면 아래 ~ 가장 높은 버튼 윗변 + 12px(최대 화면의 40%). 줄이지는 않는다(끝에서 버튼이 숨었다 나와도 화면이 튀지 않게). 버튼이 없으면 cur 그대로. */
+const UI_FOOTPAD_GAP = 12;
+function uiFootPad(tops, vh, cur) {
+  const c = Math.max(0, Number(cur) || 0), V = Number(vh);
+  const ts = (Array.isArray(tops) ? tops : []).map(Number).filter(v => isFinite(v) && v > V * 0.5 && v < V);
+  if (!isFinite(V) || V <= 0 || !ts.length) return c;
+  const want = Math.min(Math.ceil(V - Math.min(...ts) + UI_FOOTPAD_GAP), Math.round(V * 0.4));
+  return Math.max(c, want);
+}
 (function () {
   "use strict";
   const $ = s => document.querySelector(s);
@@ -541,11 +554,25 @@ function uiEdgeSides(left, client, total) {
     document.querySelectorAll(JUMP_SEL).forEach(e => edgeWatch(e, jumpEdgeOne));
   }
 
+  /* ⑫ 떠 있는 버튼 높이만큼 body 아래 빈칸(위 uiFootPad). 화면 높이가 바뀌면 다시 0 부터 잰다. */
+  const FLOAT_SEL = "#uiTop,#qfFloat,#symBack,#tabBack";
+  let padNow = 0, padVh = 0, padRaf = 0;
+  function footPad() {
+    padRaf = 0;
+    const vh = innerHeight; if (vh !== padVh) { padVh = vh; padNow = 0; }
+    const tops = [];
+    document.querySelectorAll(FLOAT_SEL).forEach(e => { if (e.hidden) return; const r = e.getBoundingClientRect(); if (r.height > 0 && r.width > 0) tops.push(r.top); });
+    const next = uiFootPad(tops, vh, padNow);
+    if (next !== padNow || (next && document.body.style.paddingBottom !== next + "px")) { padNow = next; document.body.style.paddingBottom = next ? next + "px" : ""; }
+  }
+  const footAsk = () => { if (!padRaf) padRaf = requestAnimationFrame(footPad); };
+  addEventListener("scroll", footAsk, { passive: true }); addEventListener("resize", footAsk);
+
   let t = 0;
-  function pass() { clearTimeout(t); t = setTimeout(() => { try { rtLayout(); jumpBar(); cards(); foldAll(); topBtn(); wide(); jumpFloat(); jumpSpy(); loadMark(); edges(); } catch (e) { console.log("ui.js", e); } }, 250); }
+  function pass() { clearTimeout(t); t = setTimeout(() => { try { rtLayout(); jumpBar(); cards(); foldAll(); topBtn(); wide(); jumpFloat(); jumpSpy(); loadMark(); edges(); footAsk(); } catch (e) { console.log("ui.js", e); } }, 250); }
   new MutationObserver(m => { if (m.some(r => !(r.target.classList && (r.target.classList.contains("uimore"))))) pass(); }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
   addEventListener("resize", pass);
   document.addEventListener("click", e => { if (e.target.closest("[data-tab]")) pass(); });
   pass();
-  if (typeof module === "object") module.exports = { KEEP, uiWideWant, uiJumpFixWant, uiJumpAim, uiJumpCur, uiLoadMatch, uiLoadKind, uiLoadSlow, uiEdgeSides };
+  if (typeof module === "object") module.exports = { KEEP, uiWideWant, uiJumpFixWant, uiJumpAim, uiJumpCur, uiLoadMatch, uiLoadKind, uiLoadSlow, uiEdgeSides, uiFootPad, UI_FOOTPAD_GAP };
 })();
