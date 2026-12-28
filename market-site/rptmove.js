@@ -7,6 +7,9 @@
 //   티커(왼쪽 끝)와 등락률(오른쪽 끝)이 1,100px 넘게 떨어져 읽기 어려웠다. 순서는 왼쪽→오른쪽, 위→아래(브리핑 순서 그대로). 휴대폰(820px 미만)은 그대로 한 줄씩.
 // 2026-12-28 13:50 개발 작업: 칸 아래 "글로 복사" — 종목마다 위 줄과 같은 값(브리핑 기준가 → 저장 종가 · 그 사이 최고 · 최저 · 같은 구간 QQQ)과
 //   관심종목 탭에서 받은 지금 가격이 있으면 그 값으로 본 등락까지 글로 묶어 복사(블로그 · 메모용). 글은 rpmText, 새로 부르는 일 없음.
+// 2026-12-28 18:31 개발 작업: 기준일 뒤 저장 종가가 아직 없는 종목(0거래일)은 "0.0%" 대신 "—"와 한 줄("$66.09(12/17 브리핑 기준가) · 그 뒤 저장 종가 아직 없음").
+//   전에는 저장 일봉이 기준일에서 멈춰 있으면 다섯 종목 모두 "0.0% · 기준일 뒤 0거래일"로 보여 "안 움직였다"로 읽혔다(실은 셀 값이 없음).
+//   글로 복사(rpmText)도 같은 뜻으로 — 판정은 rpmNone(M).
 // 과거 기록을 셈한 것일 뿐 새 점수 · 순위 · 앞으로의 움직임이 아니다. 줄 순서는 브리핑에 적힌 순서 그대로.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -34,6 +37,8 @@
     }
     return out;
   }
+  // 18:31: 기준일 뒤 저장 종가가 하나도 없으면 true — 등락률을 보이지 않는다(마지막 저장 종가가 기준일 것이라 움직임이 아님)
+  function rpmNone(M) { return !!(M && M.ok && M.n === 0); }
   // 같은 날짜 구간(day 종가 → end 종가)의 견줄 종목 등락률. 두 날 모두 저장 종가가 있어야 함.
   function rpmBench(rows, day, end) {
     if (!Array.isArray(rows) || !day || !end) return null;
@@ -64,9 +69,10 @@
       const M = rows ? rpmMove(rows, s.baseline_price, day) : { ok: false, why: "rows" };
       if (!M.ok) { out.push(head + (M.why === "rows" ? "저장 일봉 없음(셈하지 않음)" : M.why === "base" ? "브리핑 기준가 없음(셈하지 않음)" : M.why === "day" ? "기준가 날짜 모름(셈하지 않음)" : "저장 일봉이 기준일 뒤에 시작(셈하지 않음)")); return; }
       n++;
-      let L = head + usd(s.baseline_price) + "(" + md(day) + " 기준가) → " + usd(M.last) + "(" + md(M.lastDay) + " 저장 종가) " + pc(M.chg) + " · 기준일 뒤 " + M.n + "거래일";
+      const none = rpmNone(M);   // 18:31: 기준일 뒤 저장 종가 없음 → 등락률을 적지 않음
+      let L = head + usd(s.baseline_price) + "(" + md(day) + " 기준가) " + (none ? "· 기준일 뒤 저장 종가 아직 없음(등락 셈하지 않음)" : "→ " + usd(M.last) + "(" + md(M.lastDay) + " 저장 종가) " + pc(M.chg) + " · 기준일 뒤 " + M.n + "거래일");
       if (M.n >= 1 && t !== B) { const q = rpmBench(bRows, day, M.lastDay); L += q == null ? " · 같은 구간 " + B + " 값 없음" : " · 같은 구간 " + B + " " + pc(q); }
-      if (Math.abs(M.chg) >= 0.5) L += " · 50% 넘게 움직임(분할 확인 필요)";
+      if (!none && Math.abs(M.chg) >= 0.5) L += " · 50% 넘게 움직임(분할 확인 필요)";
       out.push(L);
       if (M.n >= 2) out.push("   그 사이 종가 최고 " + usd(M.hi) + "(" + md(M.hiDay) + ", 기준가 대비 " + pc(M.hi / s.baseline_price - 1) + ") · 최저 " + usd(M.lo) + "(" + md(M.loDay) + ", " + pc(M.lo / s.baseline_price - 1) + ")");
       const g = liveAt(t);
@@ -85,7 +91,7 @@
     out.push("본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
     return out.join("\n");
   }
-  const RPM = { rpmBaseDay, rpmDaysBetween, rpmMove, rpmBench, rpmText };
+  const RPM = { rpmBaseDay, rpmDaysBetween, rpmMove, rpmNone, rpmBench, rpmText };
   if (typeof module !== "undefined" && module.exports) module.exports = RPM;
   if (typeof document === "undefined") return;
   window.RPM = RPM;
@@ -102,7 +108,7 @@
     + "button.rpmgo{font:inherit;color:inherit;background:none;border:0;padding:6px 0;margin:-6px 0;width:100%;min-height:44px;text-align:left;cursor:pointer;flex-wrap:nowrap;align-items:center;border-radius:8px}"
     + "button.rpmgo:active{background:var(--line)}button.rpmgo:focus-visible{outline:2px solid var(--ma20);outline-offset:2px}"
     + ".rpmgo-i{font-style:normal;font-size:13px;color:var(--ma20);flex:0 0 auto}"
-    + ".rpmchg{margin-left:auto;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.rpmchg.up{color:var(--up)}.rpmchg.dn{color:var(--down)}"
+    + ".rpmchg{margin-left:auto;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.rpmchg.up{color:var(--up)}.rpmchg.dn{color:var(--down)}.rpmchg.rpmnone{color:var(--soft);font-weight:500}"
     + ".rpmsub{font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rpmwarn{font-size:12.5px;color:var(--warn,#e0a83a)}"
     + ".rpmnote{margin:0;font-size:12px;color:var(--muted)}"
     + ".rpmcp{display:flex;flex-direction:column;gap:6px}.rpmcp button{align-self:flex-start;min-height:40px}"
@@ -148,9 +154,12 @@
         li.appendChild(mk("div", "rpmsub", M.why === "rows" ? "이 종목의 일봉이 이 화면에 저장되어 있지 않아 셈하지 않았습니다." : M.why === "base" ? "브리핑에 기준가가 없어 셈하지 않았습니다." : M.why === "day" ? "브리핑 기준가의 날짜를 읽지 못해 셈하지 않았습니다." : "저장 일봉이 브리핑 기준일보다 늦게 시작해 셈하지 않았습니다."));
         list.appendChild(li); continue;
       }
-      const ch = mk("span", "rpmchg " + (M.chg > 0.00005 ? "up" : M.chg < -0.00005 ? "dn" : ""), pc(M.chg));
+      const none = rpmNone(M);   // 18:31: 기준일 뒤 저장 종가 없음 → "0.0%" 대신 "—"(아직 셀 값이 없음)
+      const ch = mk("span", "rpmchg " + (none ? "rpmnone" : M.chg > 0.00005 ? "up" : M.chg < -0.00005 ? "dn" : ""), none ? "\u2014" : pc(M.chg));
+      if (none) { ch.title = "기준일 뒤 저장 종가가 아직 없어 셈하지 않음"; ch.setAttribute("aria-label", "등락률 셈하지 않음(기준일 뒤 저장 종가 없음)"); }
       top.insertBefore(ch, top.querySelector(".rpmgo-i"));
-      li.appendChild(mk("div", "rpmsub", usd(s.baseline_price) + "(" + md(day) + " 브리핑 기준가) → " + usd(M.last) + "(" + md(M.lastDay) + " 저장 종가) · 기준일 뒤 " + M.n + "거래일"));
+      li.appendChild(mk("div", "rpmsub", none ? usd(s.baseline_price) + "(" + md(day) + " 브리핑 기준가) · 그 뒤 저장 종가 아직 없음"
+        : usd(s.baseline_price) + "(" + md(day) + " 브리핑 기준가) → " + usd(M.last) + "(" + md(M.lastDay) + " 저장 종가) · 기준일 뒤 " + M.n + "거래일"));
       if (M.n === 0) anyZero = true;
       if (!endLo || M.lastDay < endLo) endLo = M.lastDay;
       if (!endHi || M.lastDay > endHi) endHi = M.lastDay;
@@ -160,11 +169,11 @@
         li.appendChild(mk("div", "rpmsub", bq == null ? "같은 날짜 구간의 " + BENCH + " 저장 종가가 없어 견주지 않았습니다." : "같은 날짜 구간(" + md(day) + " → " + md(M.lastDay) + " 종가) " + BENCH + " " + pc(bq)));
       }
       if (M.gap != null && Math.abs(M.gap) >= 0.01) li.appendChild(mk("div", "rpmwarn", "브리핑 기준가와 이 화면의 같은 날(" + md(day) + ") 종가 " + usd(M.same) + "가 " + pc(M.gap) + " 다릅니다 — 출처 · 시각 차이일 수 있으니 원문을 확인하세요."));
-      if (Math.abs(M.chg) >= 0.5) li.appendChild(mk("div", "rpmwarn", "움직임이 50% 넘게 큽니다 — 그 사이 주식 분할 등이 있었는지 확인하세요(이 칸은 분할을 따로 맞추지 않습니다)."));
+      if (!none && Math.abs(M.chg) >= 0.5) li.appendChild(mk("div", "rpmwarn", "움직임이 50% 넘게 큽니다 — 그 사이 주식 분할 등이 있었는지 확인하세요(이 칸은 분할을 따로 맞추지 않습니다)."));
       list.appendChild(li);
     }
     box.appendChild(list);
-    if (anyZero) box.appendChild(mk("p", "rpmnote", "기준일 뒤 저장된 종가가 아직 없는 종목은 0거래일로 나옵니다. 화면 위 \"이어 보기\"로 빠진 거래일을 채우면 그 날짜까지 다시 셉니다."));
+    if (anyZero) box.appendChild(mk("p", "rpmnote", "기준일 뒤 저장된 종가가 아직 없는 종목은 등락률 자리에 \"\u2014\"로 나옵니다(0% 가 아니라 아직 셀 값이 없다는 뜻). 화면 위 \"이어 보기\"로 빠진 거래일을 채우면 그 날짜까지 다시 셉니다."));
     const cp = mk("div", "rpmcp"), cb = mk("button", "wbtn", "글로 복사"); cb.type = "button"; cb.dataset.rpm = "copy";
     cb.title = "위 종목 줄의 값을 글로 묶어 복사합니다(블로그 · 메모에 붙여 넣기)";
     const cw = mk("div", "rpmcpw"); cw.hidden = true;
