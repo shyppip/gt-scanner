@@ -63,7 +63,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + T + " td{padding:9px 6px 9px 0;font-size:12.5px;vertical-align:top}"
         + T + " td small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.4;white-space:normal;word-break:keep-all}" + T + " td small.dpcpart{color:var(--ma5)}"
         + T + " td.dpcbig{color:var(--ma5)}" + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:12px;white-space:normal}"
-        + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " tbody th small{padding-left:22px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:4px;font-size:11.5px}" + T + " td small{font-size:10px}" + T + " thead th button{padding-right:4px}}";
+        + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " tbody th small{padding-left:22px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:4px;font-size:11.5px}" + T + " td small{font-size:10px}" + T + " thead th button{padding-right:4px}}"
+        + "@media (min-width:380px) and (max-width:389.98px){" + T + " tbody th .go{padding-left:10px}" + T + " thead th:first-child button{padding-left:10px}" + T + " tbody th small{padding-left:27px}" + "}";   // 2026-12-29 03:50: 380~389px 에서 CRWD 단추 글이 첫 칸(19%)보다 1px 넓던 것 — 그 폭에서만 왼쪽 여백 12 → 10px
       b.appendChild(st);
       b.appendChild(make("h2", "하루 폭 (지난 기록)", "dsh"));
       const g = make("div", null, "seg"); g.id = "cmpDrgSpan"; g.setAttribute("role", "group"); g.setAttribute("aria-label", "셀 기간");
