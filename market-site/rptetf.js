@@ -9,6 +9,7 @@
 // report.js · rptmove.js · rptnow.js 는 고치지 않는다: #reportBody 가 다시 그려질 때(MutationObserver) li.rtheme 마다 .rteline 을 붙인다. 글은 모두 textContent.
 // 12:50 개발 작업: 기준일 뒤 거래일이 2일 이상이면 줄 아래에 "그 사이 종가 최고 · 최저"(rptmove.js 의 rpmsub 와 같은 규칙 — 기준일 뒤 종가 가운데)와
 //   마지막 종가가 그 최고보다 얼마나 아래인지 한 줄(.rtesub). 계산은 rteRange.
+// 13:10 개발 작업: 그 아래에 같은 구간 QQQ 종가 최고와 같은 마지막 날 QQQ 종가가 그 최고보다 얼마나 아래인지 한 줄(.rtesub 둘째 줄). 계산은 rteBenchHi.
 // 단순 종가 등락률(배당 미포함)이며 지나간 움직임일 뿐 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않는다.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -48,6 +49,16 @@
     const L = after[after.length - 1];
     return { hi: hi.c, hiDay: hi.d, lo: lo.c, loDay: lo.d, fromHi: L.c / hi.c - 1, base: rows[i].c };
   }
+  // 같은 구간(기준일 뒤 ~ lastDay) 견줄 종목(QQQ) 종가 최고와, lastDay 종가가 그 최고보다 얼마나 아래인지 (13:10 개발 작업)
+  //   → null(기준일 · lastDay 종가가 없거나 그 사이 거래일 2일 미만) 또는 {hi, hiDay, fromHi}
+  function rteBenchHi(rows, day, lastDay) {
+    if (!Array.isArray(rows)) return null;
+    const i = rows.findIndex(r => r.d === day), j = rows.findIndex(r => r.d === lastDay);
+    if (i < 0 || j < 0 || j - i < 2) return null;
+    let hi = rows[i + 1];
+    for (let k = i + 1; k <= j; k++) if (rows[k].c > hi.c) hi = rows[k];
+    return { hi: hi.c, hiDay: hi.d, fromHi: rows[j].c / hi.c - 1 };
+  }
   // 같은 구간 견줄 종목(QQQ) 등락 → 비율 | null(기준일 · 마지막 날 종가 중 하나라도 없으면)
   function rteBench(rows, day, lastDay) {
     if (!Array.isArray(rows)) return null;
@@ -61,7 +72,7 @@
     const end = new Date(now - 20 * 60000).toISOString().slice(0, 19) + "Z";
     return "/v2/stocks/bars?symbols=" + syms.map(encodeURIComponent).join(",") + "&timeframe=1Day&adjustment=split&feed=sip&limit=1000&sort=asc&start=" + day + "&end=" + end;
   }
-  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteRange, rteBench, rtePct, rtePp, rteAsk };
+  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk };
   if (typeof module !== "undefined" && module.exports) module.exports = RTE;
   if (typeof document === "undefined") return;
 
@@ -102,6 +113,11 @@
     if (Math.abs(M.chg) >= 0.5) x.appendChild(mk("span", "rtewarn", " · 50% 넘게 움직임 — 값을 다시 확인하세요"));
     const H = rteRange(S.rows[sym], S.day);
     if (H) x.appendChild(mk("span", "rtesub", "그 사이 종가 최고 " + usd(H.hi) + "(" + md(H.hiDay) + ", 기준일 종가 대비 " + rtePct(H.hi / H.base - 1) + ") · 최저 " + usd(H.lo) + "(" + md(H.loDay) + ", " + rtePct(H.lo / H.base - 1) + ") · 마지막 종가는 그 최고보다 " + (H.fromHi > -0.00005 ? "아래가 아님(마지막 날이 최고)" : rtePct(H.fromHi))));
+    if (H && sym !== BENCH) {
+      const Q = rteBenchHi(S.rows[BENCH], S.day, M.lastDay);
+      x.appendChild(mk("span", "rtesub", Q ? "같은 때 " + BENCH + " 종가 최고 " + usd(Q.hi) + "(" + md(Q.hiDay) + ") · " + md(M.lastDay) + " 종가는 그 최고보다 " + (Q.fromHi > -0.00005 ? "아래가 아님(마지막 날이 최고)" : rtePct(Q.fromHi)) + " — 두 값을 견주면 " + sym + " 가 시장보다 더 밀렸는지 덜 밀렸는지 보입니다"
+        : "같은 때 " + BENCH + " 최고 대비는 " + BENCH + " 일봉이 모자라 셈하지 않았습니다."));
+    }
     li.appendChild(x);
   }
 
