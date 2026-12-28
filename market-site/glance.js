@@ -67,6 +67,16 @@ function glThemeEtf(b, themes, got, E, sym, rows, now) {
   const oldH = now > 0 && got.at > 0 && now - got.at > GL_TE_OLD ? Math.floor((now - got.at) / 3600000) : 0;
   return { etf, rank, day: got.day, lastDay: X.lastDay, n: X.n, chg: X.chg, q, own, at: got.at, oldH };
 }
+// 접은 한 줄(2026-12-28 15:51 개발 작업): 390px 에서 6줄이던 테마 ETF 줄을 처음엔 짧게. "자세히"를 누르면 지금까지의 긴 줄.
+// T: glThemeEtf 값 → null(T 없음 · need · why — 이때는 원래 안내 글 그대로) | [[글, 숫자(색·부호용) | null], …]
+function glTeShort(T, sym) {
+  if (!T || T.need || T.why || !isFinite(T.chg)) return null;
+  const out = [["같은 테마 ETF " + T.etf + " 브리핑 뒤 ", null], [T.chg, T.chg]];
+  if (T.q != null && isFinite(T.q)) out.push([" · QQQ ", null], [T.q, T.q]);
+  if (T.own != null && isFinite(T.own)) out.push([" · " + sym + " ", null], [T.own, T.own]);
+  out.push([" (" + T.n + "거래일" + (T.oldH ? " · " + T.oldH + "시간 전 값" : "") + ")", null]);
+  return out;
+}
 // 다음 일정: 이 종목의 실적 발표(events.json kind earn), 다음 배당락(dividends.json, 회사가 발표한 것만), 다음 FOMC(kind fed). today = 미국 동부 날짜
 function glNext(events, div, sym, today) {
   const items = events && Array.isArray(events.items) ? events.items : [];
@@ -156,7 +166,7 @@ function glFee(f, state) {
   const cost = typeof f.cost === "number" && isFinite(f.cost) ? f.cost : Math.round(f.er * 10000) / 100, p = glFeePct(f.er);
   return { main: "총보수(1년) " + p + "% · 1만 달러당 1년 약 " + (cost >= 10 || Number.isInteger(cost) ? String(Math.round(cost)) : cost.toFixed(1)) + "달러", note: GL_FEE_SRC, short: " · 보수 " + p + "%" };
 }
-if (typeof module !== "undefined") module.exports = { glBriefDue, glEtfKind, glFee, glFeePct, GL_FEE_SRC, glShort, glShutOf, glSegs, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow, glThemeEtf, GL_TE_OLD };
+if (typeof module !== "undefined") module.exports = { glBriefDue, glEtfKind, glFee, glFeePct, GL_FEE_SRC, glShort, glShutOf, glSegs, GL_N, glPeriods, glTtmYoy, glFinFacts, glDays, glNext, glWeekday, glRange, glRangeNow, glThemeEtf, GL_TE_OLD, glTeShort };
 
 if (typeof document !== "undefined") (function () {
   const hero = document.querySelector("#view-chart .hero"); if (!hero || typeof books === "undefined") return;
@@ -177,7 +187,9 @@ if (typeof document !== "undefined") (function () {
     + ".glrow .glbar i.glnow{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:transparent;border:2.5px solid var(--ma20);box-sizing:border-box}"
     + ".glrow .glnowt{color:var(--ma20)}"
     + ".glance .glkey{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13.5px;line-height:1.5}.glance .glkey dt{color:var(--soft);white-space:nowrap}.glance .glkey dd{margin:0;min-width:0;word-break:keep-all;overflow-wrap:anywhere}.glance .glkey b{font-weight:600}"
-    + ".glance .glnb{display:inline-block;max-width:100%;vertical-align:top}.glrow .glnb{word-break:keep-all}";   // 18:10: 이름+값 한 덩어리(glSegs)
+    + ".glance .glnb{display:inline-block;max-width:100%;vertical-align:top}.glrow .glnb{word-break:keep-all}"
+    + ".glrow .glte b{font-weight:600}.glrow .glte b.up{color:var(--up)}.glrow .glte b.down{color:var(--down)}"
+    + ".glrow .glteb{font:inherit;font-size:12px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:2px 10px;min-height:28px;margin-left:2px;cursor:pointer;white-space:nowrap}";   // 15:51 테마 ETF 줄 접기   // 18:10: 이름+값 한 덩어리(glSegs)
   document.head.appendChild(st);
   const box = document.createElement("section"); box.className = "glance"; box.id = "glance"; box.setAttribute("aria-label", "한눈에 보기");
   hero.parentNode.insertBefore(box, hero.nextSibling);
@@ -205,6 +217,7 @@ if (typeof document !== "undefined") (function () {
   // 휴대폰에서는 처음에 핵심 네 줄만 보여 실시간 차트가 가까이 온다(2026-12-26). 고른 것이 있으면 그대로 따른다
   const narrow = typeof matchMedia === "function" ? matchMedia("(max-width:819.98px)") : null; let saved = null, visit = false; try { saved = localStorage.getItem("glance-shut"); } catch (e) {}
   const isShut = () => glShutOf(visit, saved, narrow && narrow.matches);
+  let teOpen = false; try { teOpen = localStorage.getItem("glance-te-open") === "1"; } catch (e) {}
 
   async function getJson(path, key) {
     if (GL[key + "State"] !== "idle") return;
@@ -234,7 +247,7 @@ if (typeof document !== "undefined") (function () {
   }
   function row(dl, name, lines) {
     const d = el("div", "glrow"); d.appendChild(el("dt", "", name)); const dd = el("dd");
-    lines.forEach(l => { if (!l) return; const p = el("span", l.cls || "gll"); if (l.parts) glPut(p, l.parts, c => c); else p.appendChild(document.createTextNode(l.text)); dd.appendChild(p); });
+    lines.forEach(l => { if (!l) return; if (l.node) { dd.appendChild(l.node); return; } const p = el("span", l.cls || "gll"); if (l.parts) glPut(p, l.parts, c => c); else p.appendChild(document.createTextNode(l.text)); dd.appendChild(p); });
     d.appendChild(dd); dl.appendChild(d);
   }
   // 15:31 개발 작업: "내 브리핑" 칸의 같은 테마 ETF 한 줄(glThemeEtf). 받기 전이면 받는 곳 안내.
@@ -251,7 +264,14 @@ if (typeof document !== "undefined") (function () {
     if (T.own != null) parts.push([" · " + sym + " ", ""], [pct(T.own * 100), tone(T.own)], [" (저장 종가끼리 · ETF 와 차이 " + (Math.abs(T.own - T.chg) < 0.0005 ? "0.0" : (T.own > T.chg ? "+" : "\u2212") + Math.abs((T.own - T.chg) * 100).toFixed(1)) + "%p)", ""]);
     else if (T.n > 0) parts.push([" · " + sym + " 저장 일봉에 " + md(T.lastDay) + " 종가가 없어 견주지 않음", ""]);
     parts.push([" · 보고서 탭에서 받은 값(" + when + " 한국시간, Stock Relay 일봉 · 20분 넘게 늦은 값)" + (T.oldH ? " · " + T.oldH + "시간 전 값" : ""), ""]);
-    return { cls: "gls", parts };
+    // 15:51: 처음엔 짧은 한 줄 + "자세히" 단추. 연 상태는 이 기기에 기억(glance-te-open)
+    const S = glTeShort(T, sym); if (!S) return { cls: "gls", parts };
+    const wrap = el("span", "gls glte"), line = el("span", "gltes");
+    if (teOpen) glPut(line, parts, c => c);
+    else S.forEach(([t, v]) => { if (typeof t === "number") line.appendChild(el("b", tone(v), pct(t * 100))); else line.appendChild(document.createTextNode(t)); });
+    const btn = el("button", "glteb", teOpen ? "접기 \u25b4" : "자세히 \u25be"); btn.type = "button"; btn.dataset.glte = "1"; btn.setAttribute("aria-expanded", teOpen ? "true" : "false");
+    wrap.appendChild(line); wrap.appendChild(document.createTextNode(" ")); wrap.appendChild(btn);
+    return { node: wrap };
   }
   function paint() {
     const sym = typeof state !== "undefined" ? state.sym : null, b = sym ? books[sym] : null;
@@ -365,6 +385,7 @@ if (typeof document !== "undefined") (function () {
   }
   box.addEventListener("click", e => {
     if (e.target.closest(".glhead")) { saved = isShut() ? "0" : "1"; visit = false; try { localStorage.setItem("glance-shut", saved); } catch (x) {} paint(); const h = box.querySelector(".glhead"); if (h) h.focus({ preventScroll: true }); return; }
+    if (e.target.closest("[data-glte]")) { teOpen = !teOpen; try { localStorage.setItem("glance-te-open", teOpen ? "1" : "0"); } catch (x) {} paint(); const t = box.querySelector("[data-glte]"); if (t) t.focus({ preventScroll: true }); return; }
     if (e.target.closest("[data-glgo]") && state.sym && typeof openCompany === "function") { if (typeof X !== "undefined") X.msg = ""; openCompany(state.sym); }
   });
   window.paintGlance = paint;
