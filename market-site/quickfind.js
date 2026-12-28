@@ -9,6 +9,7 @@
 // 2026-12-27 21:51: "ETF 종류별 비교" 칸(x:etfkind — 시장 탐색 → 섹터 비교 → ETF 종류별 단추를 눌러 #ekBox 로 간다).
 // 2026-12-28 10:50: "실적 발표 앞뒤 흐름"으로 가면 칸 맨 위가 아니라 그 안 "발표 앞뒤 흐름"까지 내려간다(QF_AFTER → earncmp.js emcLandFlow).
 // 2026-12-28 11:10: 칸 안 아래쪽 부분이 따로 있는 찾기 항목 5개(시장 몫과 종목 몫 · 쓸 돈으로 몇 주 · 더 사면/새로 사면 흔들림 · 함께 움직인 정도)도 그 부분까지 내려간다(QF_INNER). 그 부분이 아직 없으면 칸 테두리 + 안내 글.
+// 2026-12-28 11:31: 관심종목 탭 "받고 싶은 돈으로 몇 주 팔까" · "판 돈으로 다른 종목을 산다면"도 "일부만 판다면" 카드 안 그 부분까지 내려간다(QF_INNER 를 "w:" · "c:" 칸에도, "안<바깥" 선택자 → qfPart).
 // qfNorm·qfSyms·qfFeats·qfAsk·qfRecent·qfAfterCheck·qfInnerCheck·qfLandAt 는 node 로 테스트할 수 있다.
 const QF_TABS = { chart: "차트", compare: "비교", watch: "관심종목", explore: "시장 탐색", news: "뉴스", lens: "렌즈", calendar: "일정", report: "보고서" };
 const QF_HOLD = "평균 단가와 주식 수를 적은 종목이 있어야 보이는 칸입니다. 차트 탭 '평균 단가 계산기'나 관심종목 탭 '내 보유'에 적어 주세요.";
@@ -88,12 +89,33 @@ const QF_INNER = {
   "chart:쓸 돈으로 몇 주 살 수 있나": ".avbud",            // avgcalc.js "쓸 돈으로 몇 주?" 상자
   "chart:더 사면 보유 전체의 흔들림은": "#avcShake",        // avgcalc.js 흔들림 부분(더 살 주식 수를 적었을 때만)
   "chart:새로 사면 보유 전체의 흔들림은": "#avcShake",
-  "chart:살 종목이 지금 보유와 함께 움직인 정도": "#avcMate" // avgcalc.js "…와 얼마나 함께 움직였나"
+  "chart:살 종목이 지금 보유와 함께 움직인 정도": "#avcMate", // avgcalc.js "…와 얼마나 함께 움직였나"
+  // 2026-12-28 11:31: 관심종목 탭 "일부만 판다면"(#hsell, holdsell.js) 안 두 부분. "안<바깥" = 안 선택자를 찾아 그것을 감싼 바깥 선택자(qfPart)
+  "watch:받고 싶은 돈으로 몇 주 팔까": "#slpWant<.slwt",     // "받고 싶은 돈으로 몇 주?" 입력칸과 결과(div.slwt)
+  "watch:판 돈으로 다른 종목을 산다면": "#slpSwap<.slwt"      // "판 돈으로 다른 종목을 산다면?" 고르기와 결과 — 팔 주 수를 적어야 보인다
 };
 // 시험용: QF_INNER 의 id 가 QF_LIST 의 "j:" 칸이고, 선택자가 비지 않았고 그 칸 자신과 다르고, QF_AFTER 와 겹치지 않는지 → 문제 목록(빈 배열이면 통과)
+// 2026-12-28 11:31: "j:" 말고 비교 탭 "c:" · 관심종목 탭 "w:" 칸도 된다(그 칸 선택자는 "#" + id). "안<바깥" 은 양쪽이 다 비지 않아야 한다
 function qfInnerCheck(list, inner, after) {
-  return Object.keys(inner || {}).filter(id => { const f = (list || []).find(x => x.id === id), v = (inner || {})[id];
-    return !f || f.go.slice(0, 2) !== "j:" || typeof v !== "string" || !v.trim() || v.trim() === f.go.split("|")[1] || Object.prototype.hasOwnProperty.call(after || {}, id); });
+  return Object.keys(inner || {}).filter(id => { const f = (list || []).find(x => x.id === id), v = (inner || {})[id], k = f ? f.go.slice(0, 2) : "";
+    if (!f || !["j:", "c:", "w:"].includes(k) || typeof v !== "string" || !v.trim() || Object.prototype.hasOwnProperty.call(after || {}, id)) return true;
+    const card = qfCardSel(f.go), p = v.split("<").map(x => x.trim());
+    return !card || p.length > 2 || p.some(x => !x) || p.includes(card); });
+}
+// 찾기 항목의 가는 법(go) → 그 칸의 선택자("j:이름|#칸" → "#칸", "c:이름|id" · "w:이름|id" → "#id"), 다른 가는 법이면 ""
+function qfCardSel(go) {
+  const k = String(go || "").slice(0, 2), sel = (String(go || "").split("|")[1] || "").trim(); if (!sel) return "";
+  return k === "j:" ? sel : k === "c:" || k === "w:" ? "#" + sel : "";
+}
+// 칸(card 요소) 안의 그 부분 → 요소 | null. "안<바깥" 이면 안 선택자로 찾은 것을 감싼 바깥 선택자(칸 안에 있을 때만). 선택자가 틀려도 null
+function qfPart(card, inSel) {
+  if (!card || typeof card.querySelector !== "function" || typeof inSel !== "string") return null;
+  const p = inSel.split("<").map(x => x.trim());
+  try {
+    const x = card.querySelector(p[0]); if (!x || p.length < 2) return x || null;
+    const o = typeof x.closest === "function" ? x.closest(p[1]) : null;
+    return o && (o === card || (typeof card.contains === "function" && card.contains(o))) ? o : null;
+  } catch (e) { return null; }
 }
 // 그 부분의 윗변(top, 화면 기준)을 따라오는 줄(bar 높이) 바로 아래 6px 에 놓을 스크롤 값 → 숫자 | null(이미 거기면 · 값이 이상하면). 0 ~ max 로 자른다
 function qfLandAt(top, bar, y, max) {
@@ -101,7 +123,7 @@ function qfLandAt(top, bar, y, max) {
   const to = Math.max(0, Math.min(Math.max(0, max), Math.round(y + top - bar - 6)));
   return Math.abs(to - y) < 4 ? null : to;
 }
-if (typeof module !== "undefined") module.exports = { QF_LIST, QF_KO, QF_TABS, QF_AFTER, QF_INNER, qfNorm, qfSyms, qfFeats, qfAsk, qfRecent, qfAfterCheck, qfInnerCheck, qfLandAt };
+if (typeof module !== "undefined") module.exports = { QF_LIST, QF_KO, QF_TABS, QF_AFTER, QF_INNER, qfNorm, qfSyms, qfFeats, qfAsk, qfRecent, qfAfterCheck, qfInnerCheck, qfLandAt, qfCardSel, qfPart };
 
 if (typeof document !== "undefined" && typeof showTab === "function") (function () {
   const KEY = "quick-find-recent", MAXS = 6, $id = id => document.getElementById(id);
@@ -211,7 +233,7 @@ if (typeof document !== "undefined" && typeof showTab === "function") (function 
       if (bar && press(document.querySelector(bar + arg + "\"]"))) {
         const af = QF_AFTER[f.id] && window[QF_AFTER[f.id]]; let landed = false;
         if (typeof af === "function") { try { landed = af(state.sym) === true; } catch (e) { /* 맡은 파일이 실패하면 칸 맨 위 그대로 */ } }
-        else if (QF_INNER[f.id]) { landIn(f, sel, QF_INNER[f.id]); return; }
+        else if (QF_INNER[f.id] && qfCardSel(f.go)) { landIn(f, qfCardSel(f.go), QF_INNER[f.id]); return; }
         if (!landed) flash(find); return;
       }
       if (kind === "l:") unfoldLens(find, me);
@@ -227,7 +249,7 @@ if (typeof document !== "undefined" && typeof showTab === "function") (function 
   function landIn(f, card, inSel) {
     const me = run, t0 = Date.now(), ev = ["wheel", "touchstart", "keydown", "pointerdown"]; let top = null, still = t0, stop = false;
     const quit = () => { stop = true; }, end = () => ev.forEach(n => removeEventListener(n, quit)); ev.forEach(n => addEventListener(n, quit, { passive: true }));
-    const cardEl = () => seen(card), part = () => { const c = document.querySelector(card), x = c && c.querySelector(inSel); return x && x.offsetHeight ? x : null; };
+    const cardEl = () => seen(card), part = () => { const x = qfPart(document.querySelector(card), inSel); return x && x.offsetHeight ? x : null; };
     const step = () => {
       if (me !== run || stop || f.tab && currentTab !== f.tab) return end();
       const c = document.querySelector(card); if (!c) { end(); return tell(f.name + " — " + none(f)); }
