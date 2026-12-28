@@ -526,7 +526,7 @@
 .odds h3{margin:0;font-size:17px;line-height:1.35}.odds .osub{margin:0;font-size:12px;color:var(--soft)}
 .odds svg{width:100%;height:auto;display:block}.odds .orow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border-radius:12px;overflow:hidden}
 .odds .orow div{background:#13223A;padding:8px 10px}.odds .orow dt{font-size:12px;color:var(--soft)}.odds .orow dd{margin:2px 0 0;font:600 15px var(--num)}
-.odds .ochips{display:flex;gap:6px}.odds .ochips button{font:inherit;font-size:13px;color:var(--soft);background:transparent;border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer}
+.odds .ochips{display:flex;flex-wrap:wrap;gap:6px}.odds .ochips button{font:inherit;font-size:13px;color:var(--soft);background:transparent;border:1px solid var(--line);border-radius:999px;padding:5px 14px;min-height:40px;cursor:pointer}
 .odds .ochips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.odds .onote{margin:0;font-size:11px;color:var(--muted);line-height:1.5}
 .odds .oends{display:flex;justify-content:space-between;font-size:12px;color:var(--soft)}.odds .oends b{display:block;font:600 13px var(--num)}`;
 
