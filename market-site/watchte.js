@@ -23,6 +23,7 @@ function wteMini(T, sym) {
   if (!T || !T.etf || T.why) return null;
   if (T.need) return { kind: "need", text: "테마 ETF " + T.etf + ": 보고서 탭에서 받으면 보임" };
   if (!isFinite(T.chg)) return null;
+  if (T.none) return { kind: "ok", parts: [["브리핑 뒤 테마 ETF " + T.etf + " \u2014 (기준일 뒤 일봉 아직 없음" + (T.oldH > 0 ? " · " + T.oldH + "시간 전 값" : "") + ")", null]] };   // 19:10 개발 작업: 0거래일이면 "0.0%" 대신 "—"
   const parts = [["브리핑 뒤 테마 ETF " + T.etf + " ", null], [T.chg, T.chg]];
   if (T.own != null && isFinite(T.own)) parts.push([" · " + sym + " ", null], [T.own, T.own]);
   parts.push([" (" + T.n + "거래일" + (T.oldH > 0 ? " · " + T.oldH + "시간 전 값" : "") + ")", null]);   // 17:31 개발 작업: 받은 지 6시간 넘은 값(glance.js GL_TE_OLD)이면 짧은 줄에도 "n시간 전 값" — glTeShort 와 같은 표시

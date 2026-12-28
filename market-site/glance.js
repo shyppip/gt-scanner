@@ -65,12 +65,14 @@ function glThemeEtf(b, themes, got, E, sym, rows, now) {
   const q = X.n > 0 && etf !== "QQQ" && typeof E.rteBench === "function" ? E.rteBench(got.rows.QQQ, got.day, X.lastDay) : null;
   const own = X.n > 0 && sym !== "QQQ" && typeof E.rteBench === "function" && Array.isArray(rows) ? E.rteBench(rows, got.day, X.lastDay) : null;
   const oldH = now > 0 && got.at > 0 && now - got.at > GL_TE_OLD ? Math.floor((now - got.at) / 3600000) : 0;
-  return { etf, rank, day: got.day, lastDay: X.lastDay, n: X.n, chg: X.chg, q, own, at: got.at, oldH };
+  // 2026-12-28 19:10 개발 작업: 기준일 뒤 일봉이 없으면(n 0) none:true · base(기준일 종가) — "0.0% · 0거래일"이 "안 움직였다"로 읽히지 않게(rptetf.js rteNone 과 같은 기준)
+  return { etf, rank, day: got.day, lastDay: X.lastDay, n: X.n, chg: X.chg, q, own, at: got.at, oldH, none: X.n === 0, base: X.base };
 }
 // 접은 한 줄(2026-12-28 15:51 개발 작업): 390px 에서 6줄이던 테마 ETF 줄을 처음엔 짧게. "자세히"를 누르면 지금까지의 긴 줄.
 // T: glThemeEtf 값 → null(T 없음 · need · why — 이때는 원래 안내 글 그대로) | [[글, 숫자(색·부호용) | null], …]
 function glTeShort(T, sym) {
   if (!T || T.need || T.why || !isFinite(T.chg)) return null;
+  if (T.none) return [["같은 테마 ETF " + T.etf + " 브리핑 뒤 \u2014 (기준일 뒤 일봉 아직 없음" + (T.oldH ? " · " + T.oldH + "시간 전 값" : "") + ")", null]];   // 19:10: 등락 셈하지 않음
   const out = [["같은 테마 ETF " + T.etf + " 브리핑 뒤 ", null], [T.chg, T.chg]];
   if (T.q != null && isFinite(T.q)) out.push([" · QQQ ", null], [T.q, T.q]);
   if (T.own != null && isFinite(T.own)) out.push([" · " + sym + " ", null], [T.own, T.own]);
@@ -263,7 +265,9 @@ if (typeof document !== "undefined") (function () {
     }
     if (T.why) return { cls: "gls", text: head + (T.why === "rows" ? "받은 일봉에 이 ETF 가 없음" : "브리핑 기준일(" + md(T.day) + ") 일봉이 없어 셈하지 않음") };
     const k = new Date(T.at + 9 * 3600000), p2 = n => String(n).padStart(2, "0"), when = p2(k.getUTCMonth() + 1) + "/" + p2(k.getUTCDate()) + " " + p2(k.getUTCHours()) + ":" + p2(k.getUTCMinutes());
-    const parts = [[head + md(T.day) + " 종가 → " + md(T.lastDay) + " 종가 ", ""], [pct(T.chg * 100), tone(T.chg)], [" · 기준일 뒤 " + T.n + "거래일", ""]];
+    const parts = T.none   // 19:10 개발 작업: 기준일 뒤 일봉 없음 → 등락 대신 "—"와 한 줄(보고서 탭 파란 줄과 같은 뜻)
+      ? [[head + "\u2014 · $" + (+T.base).toFixed(2) + "(" + md(T.day) + " 기준일 종가) · 그 뒤 일봉 아직 없음 — 다음 거래일이 끝난 뒤 보고서 탭에서 다시 받으면 셈합니다", ""]]
+      : [[head + md(T.day) + " 종가 → " + md(T.lastDay) + " 종가 ", ""], [pct(T.chg * 100), tone(T.chg)], [" · 기준일 뒤 " + T.n + "거래일", ""]];
     if (T.q != null) parts.push([" · 같은 구간 QQQ ", ""], [pct(T.q * 100), tone(T.q)]);
     if (T.own != null) parts.push([" · " + sym + " ", ""], [pct(T.own * 100), tone(T.own)], [" (저장 종가끼리 · ETF 와 차이 " + (Math.abs(T.own - T.chg) < 0.0005 ? "0.0" : (T.own > T.chg ? "+" : "\u2212") + Math.abs((T.own - T.chg) * 100).toFixed(1)) + "%p)", ""]);
     else if (T.n > 0) parts.push([" · " + sym + " 저장 일봉에 " + md(T.lastDay) + " 종가가 없어 견주지 않음", ""]);

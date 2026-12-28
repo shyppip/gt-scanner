@@ -166,12 +166,15 @@ function sycThemeEtf(b, themes, got, E, sym, now, M) {
   const X = E.rteMove(got.rows[etf], got.day);
   if (!X.ok) return [head + ": " + (X.why === "rows" ? "받은 일봉에 이 ETF 가 없음" : "브리핑 기준일(" + md(got.day) + ") 일봉이 없어 셈하지 않음")];
   const k = new Date(got.at + 9 * 3600000), p2 = n => String(n).padStart(2, "0"), when = p2(k.getUTCMonth() + 1) + "/" + p2(k.getUTCDate()) + " " + p2(k.getUTCHours()) + ":" + p2(k.getUTCMinutes());
+  const when2 = "   보고서 탭에서 받은 값(" + when + " 한국시간, Stock Relay 일봉 · 분할 반영 · 20분 넘게 늦은 값)" + (now > 0 && now - got.at > SYC_TE_KEEP ? " · " + Math.floor((now - got.at) / 3600000) + "시간 전에 받은 값이라 그 뒤 움직임은 빠짐" : "");
+  // 2026-12-28 19:10 개발 작업: 기준일 뒤 일봉 없음(n 0) → "0.0% · 기준일 뒤 0거래일" 대신 등락 셈하지 않음(rptetf.js rteText 와 같은 뜻)
+  if (X.n === 0) return [head + ": " + md(got.day) + " 종가 " + sycUsd(X.base) + " · 기준일 뒤 일봉 아직 없음(등락 셈하지 않음)", when2];
   let L = head + ": " + md(got.day) + " 종가 → " + md(X.lastDay) + " 종가 " + E.rtePct(X.chg) + " · 기준일 뒤 " + X.n + "거래일";
   if (X.n > 0) { const q = E.rteBench(got.rows.QQQ, got.day, X.lastDay); if (q != null) L += " · 같은 구간 QQQ " + E.rtePct(q); }
   const out = [L];
   if (M && !M.early && M.n > 0 && M.day === got.day && M.lastDay === X.lastDay) out.push("   같은 구간 " + sym + " " + E.rtePct(M.chg) + " · ETF 와 차이 " + E.rtePp(M.chg - X.chg) + "(두 등락률을 뺀 값)");
   else if (M && M.n > 0) out.push("   " + sym + " 줄과 마지막 날이 달라(" + sym + " " + md(M.lastDay) + " · ETF " + md(X.lastDay) + ") 차이는 셈하지 않음");
-  out.push("   보고서 탭에서 받은 값(" + when + " 한국시간, Stock Relay 일봉 · 분할 반영 · 20분 넘게 늦은 값)" + (now > 0 && now - got.at > SYC_TE_KEEP ? " · " + Math.floor((now - got.at) / 3600000) + "시간 전에 받은 값이라 그 뒤 움직임은 빠짐" : ""));
+  out.push(when2);
   return out;
 }
 function sycText(o) {
