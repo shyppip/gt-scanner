@@ -16,9 +16,20 @@ function wteLine(T, sym, shortFn, briefDay) {
   const parts = S.slice(); parts[0] = [head + String(parts[0][0]), null];
   return { kind: "ok", parts, tail: " · 종가 기준 · 보고서 탭에서 받은 Stock Relay 일봉" };
 }
+// 2026-12-28 17:10 개발 작업: "간단히" 보기용 아주 짧은 한 줄(.wtes, 간단히로 접힌 줄에서만 보임).
+// T: glThemeEtf 값 → null(브리핑 종목 아님 · why — 셈할 수 없으면 간단히 보기에서는 아무것도 안 보임) | {kind:"need", text} | {kind:"ok", parts:[[글, 숫자|null], …]}
+function wteMini(T, sym) {
+  if (!T || !T.etf || T.why) return null;
+  if (T.need) return { kind: "need", text: "테마 ETF " + T.etf + ": 보고서 탭에서 받으면 보임" };
+  if (!isFinite(T.chg)) return null;
+  const parts = [["브리핑 뒤 테마 ETF " + T.etf + " ", null], [T.chg, T.chg]];
+  if (T.own != null && isFinite(T.own)) parts.push([" · " + sym + " ", null], [T.own, T.own]);
+  parts.push([" (" + T.n + "거래일)", null]);
+  return { kind: "ok", parts };
+}
 // 브리핑 종목 찾기: R.data.stocks 에서 ticker 가 같은 것
 function wteStockOf(stocks, sym) { return Array.isArray(stocks) ? stocks.find(x => x && x.ticker === sym) || null : null; }
-if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf };
+if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf, wteMini };
 
 (function () {
   if (typeof document === "undefined") return;
@@ -28,7 +39,10 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf };
     + ".wte b{font-weight:600;color:var(--ink)}.wte b.up{color:var(--up)}.wte b.down{color:var(--down)}.wte small{font-size:11.5px}"
     + ".wte i{font-style:normal;font-size:11px;font-weight:600;color:var(--bg);background:var(--soft);border-radius:999px;padding:1px 8px;margin-right:6px}"
     + ".wte button{margin-left:6px;min-height:32px;padding:2px 10px;font-size:12px}"
-    + "li.wfon .wte{display:none}";   // 16:51 개발 작업: "간단히" 보기(watchfold.js 가 li 에 wfon)에서는 숨김 — 줄마다 "자세히"로 펼치면 보임
+    + "li.wfon .wte{display:none}"   // 16:51 개발 작업: "간단히" 보기(watchfold.js 가 li 에 wfon)에서는 숨김 — 줄마다 "자세히"로 펼치면 보임
+    + ".wtes{display:none;padding:0 14px 9px;font-size:12px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;line-height:1.4}li.wfon .wtes{display:block}"
+    + ".wtes b{font-weight:600;color:var(--ink)}.wtes b.up{color:var(--up)}.wtes b.down{color:var(--down)}"
+    + ".wtes i{font-style:normal;font-size:10.5px;font-weight:600;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-right:6px}";   // 17:10 개발 작업: 간단히 보기에서만 보이는 짧은 줄(wteMini)
   document.head.appendChild(css);
   const pct = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v * 100).toFixed(1) + "%";
   const tone = v => (v > 0 ? "up" : v < 0 ? "down" : "");
@@ -37,6 +51,7 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf };
     const s = wteStockOf(R.data.stocks, sym), b = books[sym]; if (!s || !b || !b.rows) return null;
     let T = null;
     try { T = glThemeEtf(s, R.data.themes, typeof window.rteGot === "function" ? window.rteGot() : null, window.RTE || null, sym, b.rows, Date.now()); } catch (e) { return null; }
+    lastT = T;   // 17:10: 짧은 줄(.wtes)도 같은 값으로
     const L = wteLine(T, sym, typeof glTeShort === "function" ? glTeShort : null, "");   // 날짜는 앞 꼬리표에
     if (!L) return null;   // 2026-12-28 16:31: 이 검사가 주석 안에 들어가 있어 L 이 null 이면 오류로 뒤 종목 줄까지 빠지던 것 고침
     const d = document.createElement("div"); d.className = "wte"; d.dataset.wte = sym;
@@ -50,15 +65,28 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf };
     }
     return d;
   }
+  let lastT = null;
+  // 17:10 개발 작업: "간단히" 보기에서만 보이는 짧은 줄. T 는 build 가 방금 센 값(새로 셈하지 않음)
+  function buildMini(sym, T) {
+    const M = wteMini(T, sym); if (!M) return null;
+    const d = document.createElement("div"); d.className = "wtes"; d.dataset.wtes = sym;
+    const k = document.createElement("i"); k.textContent = "내 브리핑"; d.appendChild(k);
+    if (M.kind === "ok") M.parts.forEach(([t, v]) => { if (typeof t === "number") { const e = document.createElement("b"); e.className = tone(v); e.textContent = pct(t); d.appendChild(e); } else d.appendChild(document.createTextNode(t)); });
+    else d.appendChild(document.createTextNode(M.text));
+    return d;
+  }
   let busy = false;
   function paintWte() {
     if (busy) return; busy = true;
     try {
       list.querySelectorAll(".wlive[data-wq]").forEach(w => {
-        const sym = w.dataset.wq, old = w.parentNode.querySelector(":scope > .wte");
-        const n = build(sym);
+        const sym = w.dataset.wq, old = w.parentNode.querySelector(":scope > .wte"), oldS = w.parentNode.querySelector(":scope > .wtes");
+        lastT = null;
+        const n = build(sym), m = n && lastT ? buildMini(sym, lastT) : null;
         if (old) old.remove();
+        if (oldS) oldS.remove();
         if (n) w.parentNode.insertBefore(n, w);
+        if (m) w.parentNode.insertBefore(m, w);
       });
     } catch (e) { /* 이 줄만 빠짐 */ }
     busy = false;
