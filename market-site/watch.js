@@ -92,6 +92,15 @@ function watchNameCmp(a, b) {
   if (!x || !y) return x === y ? 0 : x ? -1 : 1;
   return x < y ? -1 : x > y ? 1 : 0;
 }
+// 종목 줄 한 칸(2026-12-28 23:31 개발 작업, 23:15 메모의 다음 후보): 5 · 21거래일 정렬일 때 줄 오른쪽 숫자는 전일 대비라 헷갈리지 않게,
+// 정렬에 쓴 값(n 거래일 전 확정 종가 대비)을 아래 칸 맨 앞에 보인다. 정렬이 아니면 "". 저장 일봉이 모자라면 "N거래일 –".
+function watchPerTag(rows, n) {
+  if (!(n > 0)) return "";
+  const o = watchPeriodObj(rows, n), lab = n === 21 ? "1개월(21거래일)" : n + "거래일";
+  if (!o || !isFinite(o.pct)) return `<span class="wper" title="저장된 일봉이 ${n + 1}개보다 적어 셀 수 없음">${lab} <b>–</b></span>`;
+  const md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
+  return `<span class="wper" title="${md(o.from)} 종가 → ${md(o.to)} 종가 (정렬에 쓴 값 · 오른쪽 위 숫자는 전일 대비)">${lab} <b class="${o.pct < 0 ? "down" : "up"}">${signed(o.pct)}</b></span>`;
+}
 const watchSameOrder = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((s, i) => s === b[i]);
 // 저장된 일봉의 마지막 종가가 그 전 거래일 종가보다 몇 % 움직였는지. 계산할 수 없으면 null
 function watchDayPct(rows) {
@@ -428,7 +437,7 @@ function watchRow(x, lastDay, first, last) {
       <span class="wname"><b>${s}</b>${b.type === "etf" ? "<em>ETF</em>" : ""}<small>${esc(b.name)}</small></span>
       <span class="wspark">${sparkline(rows.slice(-30).map(v => v.c))}</span>
       <span class="wprice num"><b>${money(a.c)}</b><span class="${pct < 0 ? "down" : "up"}">${signed(pct)}</span></span>
-      <span class="wmeta num"><span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}${kind ? `<span class="wsec wkind" title="펀드 이름에 든 낱말로 나눈 것 — 운용사 공식 분류가 아닙니다">종류 <b>${esc(kind)}</b> (이름 기준)</span>` : ""}${watchFeeTag(s, b)}</span>
+      <span class="wmeta num">${watchPerTag(rows, watchSortPer(W.sort))}<span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}${kind ? `<span class="wsec wkind" title="펀드 이름에 든 낱말로 나눈 것 — 운용사 공식 분류가 아닙니다">종류 <b>${esc(kind)}</b> (이름 기준)</span>` : ""}${watchFeeTag(s, b)}</span>
     </button>`;
   } else {
     const miss = x.doc && x.doc.quote === "notfound";
@@ -544,7 +553,7 @@ function watchGroupBarInit() {
   const bar = document.createElement("div"); bar.className = "nchips wgbar"; bar.id = "wgBar"; bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "관심종목 묶음 고르기"); bar.hidden = true;
   ul.parentNode.insertBefore(bar, ul);
   const css = document.createElement("style");
-  css.textContent = ".wgbar[hidden]{display:none}.wgbar .tog{min-height:40px}.wgbar .tog[aria-pressed=\"true\"],.wgpick .tog[aria-pressed=\"true\"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}.wgbar .tog small{font-family:var(--num);font-size:11.5px;opacity:.8}.wgpick{display:flex;flex-wrap:wrap;gap:6px}.wgpick .tog{min-height:40px}.wedit input#watchGrp{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%;min-width:0}.wedit input#watchGrp:focus-visible{outline:2px solid var(--ma20);outline-offset:1px}.wmeta .wgrp{color:var(--ma20)}.wmeta .wgrp b{color:var(--ma20)}.wname small.wgrp{color:var(--ma20);font-size:12px}.wname small.wgrp b{font-weight:600}";
+  css.textContent = ".wgbar[hidden]{display:none}.wgbar .tog{min-height:40px}.wgbar .tog[aria-pressed=\"true\"],.wgpick .tog[aria-pressed=\"true\"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}.wgbar .tog small{font-family:var(--num);font-size:11.5px;opacity:.8}.wgpick{display:flex;flex-wrap:wrap;gap:6px}.wgpick .tog{min-height:40px}.wedit input#watchGrp{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%;min-width:0}.wedit input#watchGrp:focus-visible{outline:2px solid var(--ma20);outline-offset:1px}.wmeta .wgrp{color:var(--ma20)}.wmeta .wgrp b{color:var(--ma20)}.wname small.wgrp{color:var(--ma20);font-size:12px}.wname small.wgrp b{font-weight:600}.wmeta .wper b{font-weight:600}.wmeta .wper b.up{color:var(--up)}.wmeta .wper b.down{color:var(--down)}";
   document.head.appendChild(css);
   try { const saved = localStorage.getItem("watch-grp"); if (typeof saved === "string") W.grp = saved === WATCH_GROUP_NONE ? saved : watchGroupClean(saved); } catch (e) {}
   bar.addEventListener("click", e => {
