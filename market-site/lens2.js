@@ -361,6 +361,13 @@ function l2AvEarnParse(payload) {
   if (!Array.isArray(o.quarterlyEarnings)) return { err: { ok: false, why: "shape", raw } };
   return { q: o.quarterlyEarnings.slice(0, 8).map(x => ({ d: x.reportedDate, eps: +x.reportedEPS, est: +x.estimatedEPS, sp: +x.surprisePercentage })) };
 }
+// 저장 파일 data/usdkrw.json 의 rows([["YYYY-MM-DD", 원], …], 옛날이 위) → M.fx 모양 [{d, c}](새 날이 위). 날짜 · 값이 이상한 줄은 빼고, 같은 날은 뒤 줄 — 08:10 개발 작업
+function l2FxFromFile(rows) {
+  if (!Array.isArray(rows)) return [];
+  const by = {};
+  rows.forEach(r => { if (!Array.isArray(r)) return; const d = String(r[0] == null ? "" : r[0]).slice(0, 10), c = +r[1]; if (/^\d{4}-\d\d-\d\d$/.test(d) && isFinite(c) && c > 0) by[d] = c; });
+  return Object.keys(by).sort().reverse().map(d => ({ d, c: by[d] }));
+}
 function l2FxParse(payload) {
   const raw = payload, t = typeof raw === "string" ? raw : raw == null ? "" : (() => { try { return JSON.stringify(raw); } catch (e) { return ""; } })();
   if (/^\s*Error\b/i.test(t)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(t.replace(/^\s*Error:?\s*/i, "")) } };
@@ -370,19 +377,23 @@ function l2FxParse(payload) {
   if (o && typeof o === "object" && (o.status === "error" || o.code >= 400)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(o.message || "") } };
   return { err: { ok: false, why: !t.trim() ? "shape" : o ? "shape" : "json", raw } };
 }
-if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdFromBreadth, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse };
+if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdFromBreadth, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse, l2FxFromFile };
 
 // ───────────────────────── 화면 ─────────────────────────
 (function () {
   if (typeof document === "undefined" || typeof window === "undefined") return;
   const SERVER = "Stock Relay", AV = "Alpha Vantage MCP Server", TD = "Twelve Data";
-  const M = { sym: null, step: "", iv: null, ivState: "", oi: null, flow: null, flowState: "", earn: null, earnState: "", av: null, peers: null, peersState: "", mktD: null, ad: null, adState: "", fx: null, trades: null, tradesState: "", px: {}, rets: null, tax: null, db: null, pending: false, cerr: {}, cstop: {} };
+  const M = { sym: null, step: "", iv: null, ivState: "", oi: null, flow: null, flowState: "", earn: null, earnState: "", av: null, peers: null, peersState: "", mktD: null, ad: null, adState: "", fx: null, fxSaved: null, trades: null, tradesState: "", px: {}, rets: null, tax: null, db: null, pending: false, cerr: {}, cstop: {} };
   const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   const day = () => new Date(Date.now() - 14 * 3600000).toISOString().slice(0, 10), js = v => { if (v && typeof v === "object") return v; try { return JSON.parse(String(v)); } catch (e) { return null; } };
   const body = p => { let o = js(p); if (!o) return null; if (typeof o.body === "string") { if (o.status !== 200) return null; o = js(o.body); } return o; };
   const typing = () => { const a = document.activeElement, box = document.getElementById("lensBody"); return !!(a && box && box.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
   // 글자를 넣는 중에는 화면을 다시 그리지 않는다(입력 칸이 사라지지 않게). 입력이 끝나면 그린다
   function soft() { const X = window.LENS; if (!X) return; if (typing()) { M.pending = true; return; } M.pending = false; X.render(); }
+  // 원/달러를 저장 파일로 채운다(M.fxSaved 에 출처 · 수집 시각). 한 번 실패하면 다시 읽지 않는다 — 08:10 개발 작업
+  async function fxFromFile() { if (M.fx || M.fxBadFile || typeof window.krwFxFile !== "function") return; try { const j = await window.krwFxFile(), rows = l2FxFromFile(typeof window.krwFxRows === "function" ? window.krwFxRows(j) : j.rows); if (rows.length) { M.fx = rows; M.fxSaved = { last: rows[0].d, src: j.source ? String(j.source) : "", at: j.collected_at_kst ? String(j.collected_at_kst) : "" }; } else M.fxBadFile = true; } catch (e) { M.fxBadFile = true; } }
+  // 진입 기록 · 원화 손익에 쓰는 '지금 환율' — 저장본(며칠 전 값)이면 쓰지 않는다
+  const fxLive = () => M.fx && M.fx[0] && !M.fxSaved ? M.fx[0].c : null;
   document.addEventListener("focusout", () => { if (M.pending) setTimeout(() => { if (M.pending && !typing()) soft(); }, 150); });
   async function mcp() { try { return window.claude && window.claude.use ? await window.claude.use("mcp") : null; } catch (e) { return null; } }
   const payOf = r => (r && typeof r.payload === "string" && r.payload ? r.payload : r && Array.isArray(r.content) ? (r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n") || r.payload) : r && r.payload !== undefined ? r.payload : r);
@@ -412,6 +423,8 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
         try { const r = await fetch("data/breadth.json", { cache: "no-store" }); if (r.ok) b = await r.json(); } catch (e) {}
         if (!fresh()) return; const dLast = d && d.length ? d[d.length - 1].t.slice(0, 10) : "", ad = b ? l2AdFromBreadth(b.rows, dLast || cut).slice(-45) : [];
         M.mktD = d; M.ad = ad.length ? ad : null; M.adN = b && b.total ? b.total : null; M.adSaved = { cut, spyLast: dLast, adLast: M.ad ? M.ad[M.ad.length - 1].d : "", asOf: b && b.as_of ? String(b.as_of) : "", src: b && b.source ? String(b.source) : "" }; delete M.cerr.ad; M.adState = "ok"; }
+      // 4‴) 저장 모드의 환율(⑭): 커넥터 대신 data/usdkrw.json(krwview.js krwFxFile · krwFxRows). 커넥터 경로의 5) 가 실패했을 때도 아래에서 같은 함수로 — 08:10 개발 작업
+      if (L.saved && !m && !M.fx) await fxFromFile();
       if (!m) { M.step = ""; return; }
       const d = L.daily.map(r => ({ t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v })), px = d[d.length - 1].c;
       // 1) IV 이력
@@ -441,7 +454,7 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
         try { if (M.peerEps && (!M.peers || (M.peers.rows.length && M.peers.rows.filter(r => r.px != null && r.px > 0).length < 4))) { if (!M.snapSaved) { const r = await fetch("data/market_snapshot.json"); if (r.ok) M.snapSaved = await r.json(); } if (!fresh()) return; if (M.snapSaved) M.peers = l2PeersPick(M.peers, M.uni, M.peerEps, M.snapSaved, sym, M.peersWhy || ""); } } catch (e) { /* 저장본도 못 읽으면 예전처럼 */ }
         M.peersWhy = ""; M.peersState = "ok"; soft(); }
       // 5) 환율(하루 한 번)
-      if (!M.fx && !M.cerr.fx) { const c = read("l2-fx", null); if (c && c.day === day()) M.fx = c.v; else { try { const g = l2FxParse(payOf(await m.callTool(TD, "get_time_series", { symbol: "USD/KRW", interval: "1day", outputsize: 400 }))); if (g.rows) { M.fx = g.rows; delete M.cerr.fx; write("l2-fx", { day: day(), v: g.rows }); } else { const e = new Error("relay " + g.err.why); e.code = "relay_" + g.err.why; e.relay = g.err; e.relayWhat = "원/달러 일봉"; throw e; } } catch (e) { cfail("fx", TD, e); } } soft(); }   // 못 읽은 값이면 "받지 못한 칸"에 알리고, 종목을 바꿀 때까지 다시 부르지 않는다(18:31)
+      if (!M.fx && !M.cerr.fx) { const c = read("l2-fx", null); if (c && c.day === day()) M.fx = c.v; else { try { const g = l2FxParse(payOf(await m.callTool(TD, "get_time_series", { symbol: "USD/KRW", interval: "1day", outputsize: 400 }))); if (g.rows) { M.fx = g.rows; delete M.cerr.fx; write("l2-fx", { day: day(), v: g.rows }); } else { const e = new Error("relay " + g.err.why); e.code = "relay_" + g.err.why; e.relay = g.err; e.relayWhat = "원/달러 일봉"; throw e; } } catch (e) { cfail("fx", TD, e); } } if (!M.fx && M.cerr.fx) await fxFromFile(); soft(); }   // 저장본으로 대신해도 '받지 못한 칸' 기록은 남긴다(08:10). 못 읽은 값이면 "받지 못한 칸"에 알리고, 종목을 바꿀 때까지 다시 부르지 않는다(18:31)
       // 6) 보유 종목 시세·상관
       await loadHoldings(m);
       // 7) 시장 폭: SPY 일봉 + S&P 500 종목 상승-하락선(하루 한 번, 호출 6번)
@@ -564,7 +577,7 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
     // ⑭ 경기·환율
     c = card("⑭ 경기와 환율", "문서 제4장: 섹터 사이클 좌표와 원화 기준 손익. 원화 수익률 = (1 + 주가 수익률)(1 + 환율 변화) − 1.");
     { const p = L.macro && L.macro.pmi; if (p) row(c, "ISM PMI 제조업 · 서비스업", p.mfg + " · " + p.svc, p.month + " · 50 위는 확장 · 출처 " + p.source + " (하루 한 번 저장한 값)"); else row(c, "ISM PMI", "자료 없음", "data/macro.json 에 pmi 값이 없습니다");
-      if (M.fx && M.fx.length) { const a = M.fx[0], b = M.fx.find(r => r.d <= new Date(Date.parse(a.d) - 30 * 86400000).toISOString().slice(0, 10)); row(c, "원/달러", a.c.toFixed(1), a.d + (b ? " · 30일 전 " + b.c.toFixed(1) + " (" + pc((a.c / b.c - 1) * 100) + ")" : "") + " · 출처 Twelve Data"); } else if (M.cerr.fx) row(c, "원/달러", "받지 못함", "이 탭 위 '받지 못한 칸' 줄에 이유가 있습니다", "warn"); else row(c, "원/달러", "불러오는 중…", ""); }
+      if (M.fx && M.fx.length) { const a = M.fx[0], b = M.fx.find(r => r.d <= new Date(Date.parse(a.d) - 30 * 86400000).toISOString().slice(0, 10)); const sv = M.fxSaved; row(c, "원/달러", a.c.toFixed(1), a.d + (b ? " · 30일 전 " + b.c.toFixed(1) + " (" + pc((a.c / b.c - 1) * 100) + ")" : "") + (sv ? " · 저장본 data/usdkrw.json(" + (sv.src || "Twelve Data") + (sv.at ? ", 수집 " + sv.at : "") + ") — 커넥터로 받지 못해 저장 파일로 보입니다. 보유 종목 줄의 원화 손익과 진입 기록의 환율에는 쓰지 않습니다" : " · 출처 Twelve Data")); } else if (M.cerr.fx || M.fxBadFile) row(c, "원/달러", "받지 못함", M.cerr.fx ? "이 탭 위 '받지 못한 칸' 줄에 이유가 있습니다" + (M.fxBadFile ? " · 저장본 data/usdkrw.json 도 읽지 못했습니다" : "") : "커넥터 없이 저장본 data/usdkrw.json 을 읽으려 했으나 읽지 못했습니다", "warn"); else row(c, "원/달러", "불러오는 중…", ""); }
     // ⑮ 매매 기록
     c = card("⑮ 매매 기록 — 규칙을 지켰는가", "문서 제5·8·9·19장: 수익률보다 규칙 준수율을 먼저 본다. 감정 태그 한 단어, 손절 주문 여부, 진입 시간대를 기록하고 R(손절 거리의 몇 배를 벌었나)로 성적을 낸다.");
     { const S = read("lens-size", {}), f = el("div", "lform"), entry = +S.entry || px, stops = X.lsStops(entry, C.atr, C.zn ? C.zn.all : [], +S.pivot), stop = +S.stop || (stops ? stops.pick.p : entry * 0.92), sz = X.lsSize(+S.equity, +S.risk || 2, entry, stop, +S.target);
@@ -576,7 +589,7 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
       c.appendChild(el("p", "foot", "기록하면 지금의 규칙서 점검 결과가 함께 저장됩니다" + (fails.length ? " — 지금 미달: " + fails.join(", ") + " (기록은 되지만 '게이트 건너뜀'으로 표시)" : " — 지금 미달 없음") + ". 진입 시간대(미국 동부 기준)와 그날 환율도 자동으로 붙습니다. 실제 주문은 넣지 않습니다. 저장 위치: " + (M.where === "db" ? "내 계정(다른 기기에서도 보임)" : M.where === "local" ? "이 기기" : "확인 중")));
       const open = (M.trades || []).filter(t => !(t.exit > 0)), done = (M.trades || []).filter(t => t.exit > 0);
       if (open.length || done.length) c.dataset.lead = [open.length ? "보유 중 " + open.length + "건" : "", done.length ? "청산 " + done.length + "건" : ""].filter(Boolean).join(" · ");   // 접힌 카드의 요약 맨 앞
-      if (open.length) { c.appendChild(el("p", "lsub", "보유 중 " + open.length + "건")); open.forEach(t => { const now = t.sym === sym ? px : M.px[t.sym], R = now > 0 && t.entry > t.stop ? (now - t.entry) / (t.entry - t.stop) : null, wk = Math.floor((Date.now() - t.opened) / (7 * 86400000)), fx = l2Fx(t.entry, now, t.fx, M.fx && M.fx[0] ? M.fx[0].c : null);
+      if (open.length) { c.appendChild(el("p", "lsub", "보유 중 " + open.length + "건")); open.forEach(t => { const now = t.sym === sym ? px : M.px[t.sym], R = now > 0 && t.entry > t.stop ? (now - t.entry) / (t.entry - t.stop) : null, wk = Math.floor((Date.now() - t.opened) / (7 * 86400000)), fx = l2Fx(t.entry, now, t.fx, fxLive());
           row(c, t.sym + " · " + new Date(t.opened + 9 * 3600000).toISOString().slice(5, 10).replace("-", "/") + " 진입 " + f2(t.entry), now > 0 ? pc((now / t.entry - 1) * 100) + (R != null ? " (" + (R >= 0 ? "+" : "") + R.toFixed(1) + "R)" : "") : "시세 없음", "손절 " + f2(t.stop) + (t.target > 0 ? " · 목표 " + f2(t.target) : "") + " · " + t.qty + "주 · " + wk + "주째 · " + t.session + " · " + t.emotion + (t.skipped ? " · 게이트 건너뜀" : "") + (now > 0 && now <= t.stop ? " · 손절선 아래 — 문서: 예외 없이 나온다" : "") + (fx ? " · 원화 기준 " + pc(fx.krw) + " (주가 " + pc(fx.stock) + ", 환율 " + pc(fx.fx) + ")" : ""), now > 0 && now <= t.stop ? "warn" : "");
           const ff = el("div", "lform"); inp(ff, "cl" + t.id, "exit", "청산가", now > 0 ? f2(now).replace(/,/g, "") : ""); sel(ff, "cl" + t.id, "reason", "청산 사유", ["① 목표 도달", "② 손절", "③ 추세 이탈(매도 신호)", "④ 시간 손절"], "① 목표 도달"); sel(ff, "cl" + t.id, "kept", "손절선에 닿았을 때", [["na", "닿지 않았음"], ["y", "닿았고 지켰음"], ["n", "닿았지만 안 지켰음"]], "na"); c.appendChild(ff);
           const b1 = el("button", "wbtn", "청산 기록"); b1.type = "button"; b1.dataset.l2 = "close"; b1.dataset.id = t.id; const b2 = el("button", "wbtn", "기록 지우기"); b2.type = "button"; b2.dataset.l2 = "del"; b2.dataset.id = t.id; const bw = el("div", "lbtns"); bw.appendChild(b1); bw.appendChild(b2); c.appendChild(bw); }); }
@@ -752,7 +765,7 @@ if (typeof module !== "undefined") module.exports = { l2DupWhy, L2_DUP_SAY, l2Pe
   document.addEventListener("click", async e => { const b = e.target.closest ? e.target.closest("button[data-l2]") : null; if (!b) return; const X = window.LENS, L = X.L, act = b.dataset.l2; b.disabled = true;
     try { if (act === "add") { const v = vals("tr"), entry = +v.entry, stop = +v.stop; if (!(entry > 0) || !(stop > 0) || !(stop < entry) || !(+v.qty > 0)) { b.textContent = "진입가 > 손절가, 수량을 확인해 주세요"; setTimeout(() => { b.disabled = false; b.textContent = L.sym + " 진입 기록"; }, 2500); return; }
         const rows = (L.gate && L.gate.rows ? L.gate.rows : []), rr = +v.target > entry ? (+v.target - entry) / (entry - stop) : null, fails = rows.filter(r => r[1] === false).map(r => r[0]).concat(rr != null && rr < 2 ? ["7. 크기"] : []), now = Date.now();
-        await saveTrade({ id: "t" + now.toString(36), sym: L.sym, entry, stop, target: +v.target || null, qty: +v.qty, opened: now, session: l2Session(now), emotion: v.emotion, tool: v.tool, stopSet: v.stopSet === "y", why: String(v.why || "").slice(0, 120), gatesOk: fails.length === 0, skipped: fails.length > 0, fails, rr, fx: M.fx && M.fx[0] ? M.fx[0].c : null, ivRank: L.ivRank == null ? null : Math.round(L.ivRank) }); M.holdKey = ""; const m = await mcp(); await loadHoldings(m); }
+        await saveTrade({ id: "t" + now.toString(36), sym: L.sym, entry, stop, target: +v.target || null, qty: +v.qty, opened: now, session: l2Session(now), emotion: v.emotion, tool: v.tool, stopSet: v.stopSet === "y", why: String(v.why || "").slice(0, 120), gatesOk: fails.length === 0, skipped: fails.length > 0, fails, rr, fx: fxLive(), ivRank: L.ivRank == null ? null : Math.round(L.ivRank) }); M.holdKey = ""; const m = await mcp(); await loadHoldings(m); }
       else if (act === "close") { const id = b.dataset.id, t = M.trades.find(x => x.id === id), v = vals("cl" + id); if (!t || !(+v.exit > 0)) { b.disabled = false; return; } await saveTrade(Object.assign({}, t, { exit: +v.exit, closed: Date.now(), reason: v.reason, stopHit: v.kept !== "na", stopKept: v.kept === "y" })); }
       else if (act === "del") { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "한 번 더 누르면 지웁니다"; b.disabled = false; return; } await dropTrade(b.dataset.id); }
       M.pending = false; X.render(); } catch (err) { b.disabled = false; } });
