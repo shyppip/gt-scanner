@@ -162,6 +162,8 @@ function calJumpGroups(days, today) {
   });
   return out;
 }
+// 단추 글(2026-12-28 개발 작업): "2월 29" 가 2월 29일처럼 읽혀서 "2월 · 29건" 으로 — 기간 이름과 일정 수 사이에 점, 수 뒤에 "건"
+function calJumpText(g) { return g && g.label ? g.label + " · " + (Number(g.n) || 0) + "건" : ""; }
 if (typeof document !== "undefined") (function () {
   const box = document.getElementById("calBody"); if (!box || typeof onShow === "undefined") return;
   const C = { data: null, state: "loading", kind: "all", mine: false, min: 1, caps: {}, rules: false, view: "list", ym: "", day: "" };
@@ -320,8 +322,8 @@ if (typeof document !== "undefined") (function () {
     if (C.view !== "month") {   // 2026-12-23 개발 작업: 기간 바로가기 — 기간이 둘 이상일 때만(하나뿐이면 내려갈 곳이 없다)
       const gs = calJumpGroups(entries.map(x => ({ d: calMonthDay(x.k.ms), big: calStars(x.it, C.caps[x.it.sym]).n >= 4 })), calMonthDay(now));
       if (gs.length >= 2) { const w = el("div", ""), g = el("div", "nchips"); w.id = "calJump"; g.setAttribute("role", "group"); g.setAttribute("aria-label", "기간 바로가기");
-        w.appendChild(el("p", "", "기간 바로가기 — 누르면 그 기간의 첫 일정으로 내려갑니다. 숫자는 일정 수, ★ 는 그 가운데 별 4개 이상."));
-        gs.forEach(x => { const b = el("button", "tog", x.label + " " + x.n); b.type = "button"; b.dataset.caljump = x.first; if (x.big) b.appendChild(el("small", "", "★" + x.big));
+        w.appendChild(el("p", "", "기간 바로가기 — 누르면 그 기간의 첫 일정으로 내려갑니다. \"n건\"은 일정 수, ★ 는 그 가운데 별 4개 이상."));
+        gs.forEach(x => { const b = el("button", "tog", calJumpText(x)); b.type = "button"; b.dataset.caljump = x.first; if (x.big) b.appendChild(el("small", "", "★" + x.big));
           b.setAttribute("aria-label", x.label + " 일정 " + x.n + "건" + (x.big ? ", 별 4개 이상 " + x.big + "건" : "") + " — " + x.first.slice(5).replace("-", "/") + " 부터"); g.appendChild(b); });
         w.appendChild(g); box.appendChild(w); }
     }
