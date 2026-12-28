@@ -155,12 +155,15 @@ function cmpGoLongFit() {
   });
   cmpGoLongFit.mo.observe(view, { childList: true, subtree: true, characterData: true });
 }
+const CMP_NARROW_T = ["Gap", "Mav", "Vsp", "Hil", "Drg", "Dgr", "Adx", "Cdl", "Mpc", "Mix"];   // 339px 이하 첫 칸 여백을 줄이는 비교 탭 표(2026-12-29 07:10)
 function cmpEtfKindCss() {
   if (document.getElementById("cmpKindCss")) return;
   const st = document.createElement("style"); st.id = "cmpKindCss";
   st.textContent = "#cmpTable th small.cmpkind{display:block;margin:-6px 0 4px 30px;font-size:11px;font-weight:400;color:var(--soft);white-space:normal;line-height:1.2;text-align:left}#cmpTable th small.cmpkind>span{white-space:nowrap}@media (max-width:379px){#cmpTable th small.cmpkind{margin-left:22px}}";
   // 2026-12-29 06:50 개발 작업: 339px 이하에서 등락률 숫자(+20.58% 등)가 칸 오른쪽을 2~4px 넘던 것 — 숫자 칸 좌우 여백 · 글자(13 → 12px, 자간 조금 좁게)만 줄임(머리 줄 단추 여백도 같이 맞춤), ETF 표시 조금 작게. 340px 이상 그대로
   st.textContent += "@media (max-width:339.98px){#cmpTable td{padding-left:1px;padding-right:3px;font-size:12px;letter-spacing:-.04em}#cmpTable thead th:not(:first-child) button{padding-left:1px;padding-right:3px}#cmpTable .go em{font-size:9.5px;padding:1px 3px}}";
+  // 2026-12-29 07:10 개발 작업: 339px 이하에서 비교 탭 다른 표 10개 첫 칸 종목 단추(CRWD 2.5px) · 아래 작은 글("베타 -0.09" 2.9px) · 섞어 담았다면 · 고점 대비 갭 · 오른 날 내린 날 표 숫자("+269.8%" 3.2px 등)가 칸 밖으로 나가던 것 — 첫 칸 왼쪽 여백 8 → 4px(아래 작은 글 들여쓰기 22 → 18px), 세 표 숫자 칸 오른쪽 여백 · 자간만 줄임. 340px 이상 그대로
+  st.textContent += "@media (max-width:339.98px){" + CMP_NARROW_T.map(t => "#view-compare #cmp" + t + "Table tbody th .go").join(",") + "{padding-left:4px}" + CMP_NARROW_T.map(t => "#view-compare #cmp" + t + "Table thead th:first-child button").join(",") + "{padding-left:4px}" + ["Drg", "Adx", "Mpc"].map(t => "#view-compare #cmp" + t + "Table tbody th small").join(",") + "{padding-left:18px}" + ["Mix", "Gap", "Ud"].map(t => "#view-compare #cmp" + t + "Table td").join(",") + "{padding-right:3px;letter-spacing:-.04em}}";
   document.head.appendChild(st);
 }
 // ── 기간 등락률 표의 ETF 총보수 (2026-12-27 03:31 개발 작업, 03:10 메모의 다음 후보 "비교 탭 ETF 줄에 총보수") ──
