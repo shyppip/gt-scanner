@@ -69,6 +69,8 @@
     const a = rows.find(r => r.d === day), b = rows.find(r => r.d === lastDay);
     return a && b ? b.c / a.c - 1 : null;
   }
+  // 18:50 개발 작업: 기준일 뒤 일봉이 하나도 없음(n === 0) → true. 이때 "0.0% · 기준일 뒤 0거래일"은 "안 움직였다"로 읽히므로 등락을 셈하지 않고 "—"로 보인다.
+  function rteNone(M) { return !!(M && M.ok && M.n === 0); }
   function rtePct(v) { return (Math.abs(v) < 0.00005 ? "0.0" : (v > 0 ? "+" : "\u2212") + Math.abs(v * 100).toFixed(1)) + "%"; }
   function rtePp(v) { return (Math.abs(v) < 0.0005 ? "0.0" : (v > 0 ? "+" : "\u2212") + Math.abs(v * 100).toFixed(1)) + "%p"; }
   // 부를 경로: 기준일부터 now 20분 전까지(무료 sip 는 최근 15분을 주지 않음)
@@ -94,6 +96,7 @@
       const M = rteMove(rows[sym], day);
       if (!M.ok) { out.push(head + (M.why === "rows" ? "받은 일봉에 이 ETF 가 없음" : "기준일(" + md(day) + ") 일봉이 없어 셈하지 않음")); return; }
       n++;
+      if (rteNone(M)) { out.push(head + md(day) + " 종가 " + usd(M.base) + " · 기준일 뒤 일봉 아직 없음(등락 셈하지 않음)"); return; }
       let L = head + md(day) + " 종가 " + usd(M.base) + " → " + md(M.lastDay) + " 종가 " + usd(M.last) + " " + rtePct(M.chg) + " · 기준일 뒤 " + M.n + "거래일";
       if (sym !== B && M.n > 0) { const q = rteBench(rows[B], day, M.lastDay); L += q == null ? " · 같은 구간 " + B + " 값 없음" : " · 같은 구간 " + B + " " + rtePct(q) + " · 차이 " + rtePp(M.chg - q); }
       if (Math.abs(M.chg) >= 0.5) L += " · 50% 넘게 움직임(값 확인 필요)";
@@ -124,7 +127,7 @@
     const rows = rteRows({ bars: o.bars }); if (!rows || !Object.keys(rows).length) return null;
     return { rows, at: o.at };
   }
-  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk, rteText, rtePack, rteUnpack, RTE_KEEP_H };
+  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteNone, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk, rteText, rtePack, rteUnpack, RTE_KEEP_H };
   if (typeof module !== "undefined" && module.exports) module.exports = RTE;
   if (typeof document === "undefined") return;
 
@@ -140,7 +143,7 @@
   css.textContent = ".rtebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 4px}.rtebar button{min-height:40px}"
     + ".rtemsg{margin:0;font-size:12.5px;color:var(--soft);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}"
     + ".rteline{margin-top:6px;font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;border-left:3px solid var(--ma20);padding-left:7px}"
-    + ".rteline b{font-weight:600;color:var(--ink)}.rteline b.up{color:var(--up)}.rteline b.dn{color:var(--down)}.rteline .rtewarn{color:var(--warn,#e0a83a)}"
+    + ".rteline b{font-weight:600;color:var(--ink)}.rteline b.up{color:var(--up)}.rteline b.dn{color:var(--down)}.rteline b.rtenone{color:var(--soft)}.rteline .rtewarn{color:var(--warn,#e0a83a)}"
     + ".rtesub{display:block;margin-top:2px;font-size:12px;color:var(--soft)}"
     + ".rtecopy{display:flex;flex-direction:column;gap:4px;flex:1 1 100%;min-width:0}.rtecopy textarea{width:100%;box-sizing:border-box;min-height:120px;font-size:12px;white-space:pre-wrap}"
     + ".rtecopy .rtesay{margin:0;font-size:12px;color:var(--soft)}";
@@ -162,6 +165,12 @@
       li.appendChild(x); return;
     }
     x.appendChild(mk("b", "", sym));
+    if (rteNone(M)) { // 18:50 개발 작업: 기준일 뒤 일봉 없음 → "0.0%" 대신 "—"
+      x.appendChild(document.createTextNode(" "));
+      x.appendChild(mk("b", "rtenone", "\u2014"));
+      x.appendChild(document.createTextNode(" · " + usd(M.base) + "(" + md(S.day) + " 기준일 종가) · 그 뒤 일봉 아직 없음 — 다음 거래일이 끝난 뒤 다시 받으면 셈합니다"));
+      li.appendChild(x); return;
+    }
     x.appendChild(document.createTextNode(" " + md(S.day) + " 종가 " + usd(M.base) + " → " + md(M.lastDay) + " 종가 " + usd(M.last) + " "));
     x.appendChild(mk("b", M.chg > 0.00005 ? "up" : M.chg < -0.00005 ? "dn" : "", rtePct(M.chg)));
     x.appendChild(document.createTextNode(" · 기준일 뒤 " + M.n + "거래일"));
