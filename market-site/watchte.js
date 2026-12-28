@@ -1,6 +1,7 @@
 // 관심종목 탭 종목 줄: 내 브리핑에 있는 종목이면 같은 테마 ETF 가 브리핑 뒤 얼마나 움직였는지 한 줄 (2026-12-28 16:12 개발 작업)
 // 셈은 glance.js 의 glThemeEtf · glTeShort(차트 탭 "한눈에 보기" "내 브리핑" 줄과 같은 값). 값은 보고서 탭 "테마 ETF 움직임 받기"로 이미 받은 것
 // (rptetf.js 의 window.rteGot — 이 기기에 저장해 둔 값 포함)만 쓴다. 새로 부르는 일 없음. 브리핑 글을 옮길 뿐 새 점수 · 해석을 만들지 않는다.
+// 16:51 개발 작업: 관심종목 "간단히" 보기(watchfold.js)에서는 이 줄을 숨김 — 그 종목 "자세히"로 펼치면 보임.
 // watch.js 는 고치지 않는다: #watchList 가 다시 그려질 때(MutationObserver) 종목 줄마다 .wte 한 줄을 끼운다.
 
 // T: glThemeEtf 값, sym, shortFn: glTeShort, briefDay: report.json date_kst
@@ -26,7 +27,8 @@ if (typeof module !== "undefined") module.exports = { wteLine, wteStockOf };
   css.textContent = ".wte{padding:8px 14px 9px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums;line-height:1.45}"
     + ".wte b{font-weight:600;color:var(--ink)}.wte b.up{color:var(--up)}.wte b.down{color:var(--down)}.wte small{font-size:11.5px}"
     + ".wte i{font-style:normal;font-size:11px;font-weight:600;color:var(--bg);background:var(--soft);border-radius:999px;padding:1px 8px;margin-right:6px}"
-    + ".wte button{margin-left:6px;min-height:32px;padding:2px 10px;font-size:12px}";
+    + ".wte button{margin-left:6px;min-height:32px;padding:2px 10px;font-size:12px}"
+    + "li.wfon .wte{display:none}";   // 16:51 개발 작업: "간단히" 보기(watchfold.js 가 li 에 wfon)에서는 숨김 — 줄마다 "자세히"로 펼치면 보임
   document.head.appendChild(css);
   const pct = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v * 100).toFixed(1) + "%";
   const tone = v => (v > 0 ? "up" : v < 0 ? "down" : "");
