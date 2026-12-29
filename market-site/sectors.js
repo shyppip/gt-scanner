@@ -84,6 +84,13 @@ function sectorVolumeAll(stocks, rows, snapItems) {
   (rows || []).forEach(r => { const v = sectorVolume(groups[r.id] || [], snapItems); if (v) { v.dvShare = all.dv > 0 ? v.dv / all.dv * 100 : null; v.tilt = v.dvShare != null && r.share > 0 ? v.dvShare / r.share : null; } r.vol = v; });
   return all;
 }
+// 테마 줄마다 vol 을 붙인다(2026-12-29 16:51 개발 작업, 16:40 섹터 줄의 짝). 전체 = 수집 주식 전체(섹터 줄과 같은 분모).
+// tilt = 거래대금 비중 ÷ 시가총액 비중(테마 시가총액 합 r.cap ÷ 수집 주식 전체 회사 시가총액 합 totalCap). 테마끼리 겹치는 종목이 있어도 각 테마에서 따로 센다
+function themeVolumeAll(stocks, rows, snapItems, totalCap) {
+  const all = sectorVolume(stocks, snapItems); if (!all) return null;
+  (rows || []).forEach(r => { const v = sectorVolume(r.members || [], snapItems); if (v) { v.dvShare = all.dv > 0 ? v.dv / all.dv * 100 : null; const cs = totalCap > 0 && r.cap > 0 ? r.cap / totalCap * 100 : null; v.tilt = v.dvShare != null && cs ? v.dvShare / cs : null; } r.vol = v; });
+  return all;
+}
 const secDvText = m => (typeof capText === "function" ? capText(m / 1000) : "$" + (m / 1000).toFixed(1) + "B");   // 백만 달러 → 시가총액과 같은 모양
 function secVolLine(v, day) {
   if (!v) return `<div class="sret"><span>거래대금 <b>값 없음</b></span></div>`;
@@ -176,11 +183,15 @@ function sortThemes(rows, by) {
     const v = r => (r.ret && r.ret[rk[1]] && r.ret[rk[1]].wavg != null ? r.ret[rk[1]].wavg : null), dir = rk[2] ? 1 : -1;
     return rows.slice().sort((a, b) => (v(a) == null) - (v(b) == null) || ((v(a) || 0) - (v(b) || 0)) * dir || a.order - b.order);
   }
+  if (by === "dvsh" || by === "vrmed") {   // 거래대금 비중 · 거래량 배수 가운데 값 큰 순(2026-12-29 16:51 — 전에는 고를 수만 있고 기본 순서로 보였음). 값이 없으면 뒤로
+    const v = r => (!r.vol ? null : by === "dvsh" ? r.vol.dvShare : r.vol.vrMed);
+    return rows.slice().sort((a, b) => (v(a) == null) - (v(b) == null) || (v(b) || 0) - (v(a) || 0) || a.order - b.order);
+  }
   if (by === "n") return rows.slice().sort((a, b) => b.n - a.n || a.order - b.order);
   if (by === "cap") return rows.slice().sort((a, b) => b.cap - a.cap || a.order - b.order);
   return rows.slice().sort((a, b) => a.order - b.order);
 }
-if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, SEC_VOL_HOT };
+if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, themeVolumeAll, SEC_VOL_HOT };
 const SEC_RET_SORTS = [["r5w", "5거래일 수익률(시가총액 가중) 높은 순"], ["r5w-asc", "5거래일 수익률(시가총액 가중) 낮은 순"], ["r21w", "21거래일 수익률(시가총액 가중) 높은 순"], ["r21w-asc", "21거래일 수익률(시가총액 가중) 낮은 순"],
   ["up3p", "모두 오른 종목 비율 큰 순"], ["dn3p", "모두 내린 종목 비율 큰 순"], ["dvsh", "거래대금 비중 큰 순(하루)"], ["vrmed", "거래량 배수(가운데 값) 큰 순"]];
 
@@ -333,6 +344,7 @@ function themeCard(r, snapItems, inWatch) {
   return `<li class="scard">
     <div class="shead"><b>${esc(r.name)}</b><span class="num"><b>${capText(r.cap)}</b><small>종목 ${r.n}개</small></span></div>
     ${ret}
+    ${r.vol !== undefined ? secVolLine(r.vol, r.volDay) : ""}
     ${secFlowBox(r.flow, "theme", r.id, r.name)}
     <div class="stop"><small>묶은 산업 (출처의 영문 표기 · 숫자는 종목 수)</small>${inds}</div>
     <div class="stop"><small>시가총액이 큰 회사</small>${top}</div>
@@ -372,6 +384,8 @@ function paintThemes() {
   const snapOk = X.snapState === "ok" && X.snap && X.snap.items, snapItems = snapOk ? X.snap.items : null;
   const st = themeStats(stocks, snapItems, THEME.list), shown = st.rows.filter(r => r.n > 0);
   if (snapItems && typeof exploreFlowCounts === "function") shown.forEach(r => { r.flow = exploreFlowCounts(r.members, snapItems); });
+  const tvAll = snapItems ? themeVolumeAll(stocks, shown, snapItems, sectorStats(stocks).total) : null;   // 거래대금 · 거래량 몰림(2026-12-29 16:51)
+  if (tvAll) shown.forEach(r => { r.volDay = X.snap.as_of.slice(5).replace("-", "/"); });
   const lo = themeLeftover(stocks, THEME.list);   // 테마에 들지 않은 종목(맨 아래 칸)
   // 정렬 상자: 시세 요약이 있을 때만 수익률 정렬을 보인다
   const sel = $("tSort"), opts = THEME_SORTS.concat(snapOk ? SEC_RET_SORTS : []);
@@ -382,7 +396,8 @@ function paintThemes() {
   try { if (typeof watchItems === "function" && typeof order !== "undefined" && typeof W !== "undefined") inWatch = new Set(watchItems(order, W.docs).map(v => v.sym)); } catch (e) { inWatch = new Set(); }
   const allTxt = q => (q && q.wavg != null ? (q.wavg < 0 ? "\u2212" : "+") + Math.abs(q.wavg).toFixed(1) + "%" : "–");
   sum.textContent = "수집된 주식 " + stocks.length + "개 가운데 " + st.covered + "개를 테마 " + shown.length + "개로 묶었습니다(산업 이름 기준 · 분류 기준일 " + (X.data.sector_as_of || "미표시") + ")" + (lo.n ? " · 테마에 들지 않은 주식 " + lo.n + "개는 맨 아래 칸" : "")
-    + (st.all ? " · 수집 주식 전체 시가총액 가중 수익률 5거래일 " + allTxt(st.all.r5) + ", 21거래일 " + allTxt(st.all.r21) + " (" + X.snap.as_of.slice(5).replace("-", "/") + " 종가 기준)" : "");
+    + (st.all ? " · 수집 주식 전체 시가총액 가중 수익률 5거래일 " + allTxt(st.all.r5) + ", 21거래일 " + allTxt(st.all.r21) + " (" + X.snap.as_of.slice(5).replace("-", "/") + " 종가 기준)" : "")
+    + (tvAll ? " · 같은 날 수집 주식 전체 거래대금 " + secDvText(tvAll.dv) + "(" + tvAll.n + "개 티커)" : "");
   const sorted = sortThemes(shown, THEME.sort);
   if (typeof secExpPaint === "function") secExpPaint("theme", sorted, { all: st.all, stocks: stocks.length, left: lo.n });   // 비교 표 내보내기(secexport.js)
   box.innerHTML = sorted.map(r => themeCard(r, snapItems, inWatch)).join("") + themeLeftCard(lo, stocks.length);
@@ -390,7 +405,7 @@ function paintThemes() {
   foot.textContent = (typeof m.basis === "string" ? m.basis + " " : "") + (typeof m.note === "string" ? m.note + " " : "")
     + (st.all ? "기간 수익률: " + X.snap.as_of + " 종가를 5거래일·21거래일 전 종가와 견준 값(분할 조정, 배당 미반영), 출처는 시세 요약(" + (X.snap.source || "Alpaca") + "). "
       + "'가중'은 회사 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값, '전체 대비'는 테마의 가중 수익률에서 수집 주식 전체의 가중 수익률을 뺀 값(%p)입니다. "
-      + "주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_FLOW_NOTE
+      + "주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_FLOW_NOTE + (tvAll ? SEC_VOL_NOTE.replace("이 섹터가", "이 테마가") + " 테마의 비중은 수집 주식 전체 거래대금 · 시가총액에서 차지하는 비율입니다." : "")
       : (X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 기간 수익률은 보이지 않습니다." : "기간 수익률은 시세 요약을 읽으면 함께 보입니다."))
     + " 종목을 누르면 기업 정보 화면이 열립니다. '종목 목록에서 보기'를 누르면 그 테마의 산업으로 거른 종목 목록(정렬·시가총액 구간·관심종목에 추가)이 열립니다.";
 }
