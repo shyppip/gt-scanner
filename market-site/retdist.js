@@ -4,6 +4,7 @@
 //           분위수 표(아래 1% ~ 위 1%), 가장 크게 오른·내린 날, 평균에서 표준편차의 2배·3배 넘게 벗어난 날 수와 종 모양(정규분포)이라면 나왔을 날 수.
 // movesize.js("오늘 움직임, 평소와 견주면")는 크기(절댓값)만 센다 — 이 칸은 오름·내림을 나눠 분포 전체를 본다.
 // 지난 기록을 세기만 한다 — 다음 날 방향·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-30: 치우침(왜도)·꼬리 두께(초과 첨도) 한 줄(rtdShape) — 하루 등락일 때만 표준오차 2배 기준으로 판단 말을 붙임.
 // ytdview.js 다음에 불러온다. rtdRets·rtdWindow·rtdQuant·rtdStep·rtdBins·rtdStats·rtdPlace 는 node 로 테스트할 수 있다.
 const RTD_SPANS = [["1년", 252], ["전체", 0]], RTD_HS = [[1, "하루"], [5, "5거래일"], [20, "20거래일"]], RTD_MIN = 60;   // 표시용 관습값(60개 미만이면 세지 않음)
 const RTD_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10, 15, 20, 25, 50], RTD_HALF = 6, RTD_CORE = 4;   // 막대 한 칸의 폭 후보(%p). 0 을 가운데 두고 양쪽 6칸 + 그 밖 1칸씩 = 14칸, 아래 5% ~ 위 5% 범위가 양쪽 4칸 안에 들게 폭을 고른다
@@ -47,6 +48,19 @@ function rtdStats(rets) {
     nUp: up.length, nDown: dn.length, nFlat: n - up.length - dn.length, avgUp: avg(up), avgDown: avg(dn),
     t2: out2.length, t2dn: out2.filter(x => x.r < mean).length, t3: out3.length, t3dn: out3.filter(x => x.r < mean).length, e2: n * RTD_N2, e3: n * RTD_N3 };
 }
+// 치우침(왜도)·꼬리 두께(초과 첨도) (2026-12-30 03:53 개발 작업). 표본 보정 공식(G1·G2)과, 서로 독립인 정규분포 표본이라 가정한 표준오차(SES·SEK).
+// 큰 값 하나가 숫자를 크게 흔드므로, 평균에서 가장 먼 값 1개를 뺀 값(g1x·g2x)도 함께 낸다. 값 배열(%)만 받는다. n < 8 이면 null
+function rtdShape(vals) {
+  const v = (Array.isArray(vals) ? vals : []).filter(x => typeof x === "number" && isFinite(x)), n = v.length; if (n < 8) return null;
+  const mom = a => { const m = a.length, mu = a.reduce((t, x) => t + x, 0) / m; let m2 = 0, m3 = 0, m4 = 0; a.forEach(x => { const d = x - mu; m2 += d * d; m3 += d * d * d; m4 += d * d * d * d; }); m2 /= m; m3 /= m; m4 /= m;
+    if (!(m2 > 0)) return null; const g1 = m3 / Math.pow(m2, 1.5), g2 = m4 / (m2 * m2) - 3;
+    return { mu, G1: Math.sqrt(m * (m - 1)) / (m - 2) * g1, G2: (m - 1) / ((m - 2) * (m - 3)) * ((m + 1) * g2 + 6) }; };
+  const A = mom(v); if (!A) return null;
+  let far = 0; v.forEach((x, i) => { if (Math.abs(x - A.mu) > Math.abs(v[far] - A.mu)) far = i; });
+  const B = mom(v.filter((x, i) => i !== far));
+  const ses = Math.sqrt(6 * n * (n - 1) / ((n - 2) * (n + 1) * (n + 3))), sek = 2 * ses * Math.sqrt((n * n - 1) / ((n - 3) * (n + 5)));
+  return { n, skew: A.G1, kurt: A.G2, ses, sek, far: v[far], skewX: B ? B.G1 : null, kurtX: B ? B.G2 : null };
+}
 // 값 v 가 다른 값들(자기 자신 1개는 뺌) 가운데 어디인지: 더 낮았던 개수·더 높았던 개수·같은 개수, 아래에서 몇 %(같은 값은 절반씩)
 function rtdPlace(rets, v) {
   const L = (Array.isArray(rets) ? rets : []).filter(x => x && isFinite(x.r)); let below = 0, above = 0, same = -1;
@@ -54,7 +68,7 @@ function rtdPlace(rets, v) {
   if (same < 0) same = 0; const m = below + above + same;
   return { below, above, same, others: m, pct: m ? (below + same / 2) / m * 100 : null };
 }
-if (typeof module !== "undefined") module.exports = { rtdRets, rtdWindow, rtdQuant, rtdStep, rtdBins, rtdStats, rtdPlace, RTD_MIN, RTD_HALF, RTD_STEPS };
+if (typeof module !== "undefined") module.exports = { rtdRets, rtdWindow, rtdQuant, rtdStep, rtdBins, rtdStats, rtdPlace, rtdShape, RTD_MIN, RTD_HALF, RTD_STEPS };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   let span = 252, hz = 1;
@@ -118,10 +132,20 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     [[1, "아래 1%"], [5, "아래 5%"], [25, "아래 25%"], [50, "가운데"], [75, "위 25%"], [95, "위 5%"], [99, "위 1%"]].forEach(([p, t]) => { const c = add(qb, "div"); add(c, "span", t); add(c, "b", pct(Q[p], 2), "num"); });
     add(box, "p", "평균에서 표준편차(" + S.sd.toFixed(2) + "%p)의 2배 넘게 벗어난 것 " + S.t2 + "개(내림 쪽 " + S.t2dn + " · 오름 쪽 " + (S.t2 - S.t2dn) + ") — 종 모양(정규분포)이었다면 약 " + S.e2.toFixed(1) + "개. 3배 넘게는 " + S.t3 + "개(내림 쪽 " + S.t3dn + " · 오름 쪽 " + (S.t3 - S.t3dn) + ") — 정규분포라면 약 " + S.e3.toFixed(1) + "개."
       + (hz > 1 ? " 겹쳐 센 값이라 큰 움직임 하나가 여러 번 세어집니다." : ""), "cddq");
+    // 2026-12-30 03:53 개발 작업: 치우침(왜도)·꼬리 두께(초과 첨도) 한 줄 — 위 "2배·3배" 개수를 한 숫자로 줄인 참고 값
+    { const K = rtdShape(W.map(x => x.r)); if (K) {
+      const f2 = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2), ind = hz === 1;
+      const sw = !ind ? "" : Math.abs(K.skew) < 2 * K.ses ? "한쪽으로 치우쳤다고 말하기 어려움" : K.skew < 0 ? "내림 쪽 꼬리가 더 긺" : "오름 쪽 꼬리가 더 긺";
+      const kw = !ind ? "" : K.kurt > 2 * K.sek ? "종 모양보다 양 끝이 두꺼움(큰 움직임이 더 잦았음)" : K.kurt < -2 * K.sek ? "종 모양보다 양 끝이 얇음" : "종 모양과 다르다고 말하기 어려움";
+      const flip = K.skewX != null && Math.sign(K.skewX) !== Math.sign(K.skew) && Math.abs(K.skew) >= 0.05;
+      const kp = add(box, "p", "치우침(왜도) " + f2(K.skew) + " · 꼬리 두께(초과 첨도) " + f2(K.kurt) + (ind ? " — " + sw + ", " + kw + "." : "."), "cddq"); kp.id = "chartRtdShape";
+      add(box, "p", "평균에서 가장 먼 " + (hz > 1 ? "구간" : "날") + " 1개(" + pct(K.far, 2) + ")를 빼면 치우침 " + (K.skewX == null ? "—" : f2(K.skewX)) + " · 꼬리 두께 " + (K.kurtX == null ? "—" : f2(K.kurtX)) + (flip ? " — 그 하나 때문에 치우침 방향이 바뀝니다." : ".")
+        + (ind ? " 판단 기준: 값이 표준오차(치우침 " + K.ses.toFixed(2) + " · 꼬리 " + K.sek.toFixed(2) + ")의 2배를 넘을 때만 \"치우침 · 두꺼움\"으로 적음(날마다 서로 독립이라는 가정)." : " " + hname + " 등락은 서로 겹쳐 세어 표준오차를 믿기 어려우므로 \"치우쳤다 · 두껍다\"는 판단을 적지 않습니다."), flip || !ind ? "cddw" : "cddq");
+    } }
     if (typeof cmp !== "undefined" && typeof order !== "undefined" && Array.isArray(order) && order.length > 1) { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartRtdGo"; go.dataset.n = String(span); go.dataset.h = String(hz); }   // 누르면 distcmp.js 가 비교 탭 "분포" 표를 같은 기간·길이로 연다(2026-12-23)
     add(box, "small", (hz > 1 ? hname + " 등락 = " + hz + "거래일 전 종가 대비 그날 종가. " : "하루 등락 = 전일 종가 대비 그날 종가(정규장 종가끼리). ")
       + "\"아래 5%\" = 스무 번에 한 번꼴로 이 값보다 더 내렸다는 뜻(분위수, 값 사이는 곧게 이어 읽음). 막대 = 구간별 개수(한 칸 " + num(st) + "%p, 아래 값은 들고 위 값은 안 듦 — 0.00% 는 \"0% ~\" 칸), 점선 = 0%, 파란 테두리 = 마지막 값이 든 칸. "
-      + "표준편차의 2배·3배 비교는 실제 등락이 종 모양보다 양 끝이 두꺼운지 보는 참고 값입니다. "
+      + "표준편차의 2배·3배 비교는 실제 등락이 종 모양보다 양 끝이 두꺼운지 보는 참고 값입니다. 치우침 = 0 이면 좌우 대칭, 음수면 크게 내린 쪽 꼬리가 더 긺. 꼬리 두께 = 종 모양이면 0, 클수록 아주 큰 움직임이 더 잦음(둘 다 표본 보정값, 큰 값 하나에 크게 흔들림). "
       + "센 것 " + W.length + "개(" + W[0].d + " ~ " + last.d + "), 저장된 확정 일봉 종가(분할 조정, 배당 미반영) 기준이라 받아 둔 지금 가격은 넣지 않았습니다. "
       + "지난 기록을 센 것일 뿐 앞으로의 등락 범위나 확률이 아니며, 매수·매도 추천이 아닙니다.");
   }
