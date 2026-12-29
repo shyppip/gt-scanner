@@ -164,6 +164,9 @@ function cmpEtfKindCss() {
   st.textContent += "@media (max-width:339.98px){#cmpTable td{padding-left:1px;padding-right:3px;font-size:12px;letter-spacing:-.04em}#cmpTable thead th:not(:first-child) button{padding-left:1px;padding-right:3px}#cmpTable .go em{font-size:9.5px;padding:1px 3px}}";
   // 2026-12-29 07:10 개발 작업: 339px 이하에서 비교 탭 다른 표 10개 첫 칸 종목 단추(CRWD 2.5px) · 아래 작은 글("베타 -0.09" 2.9px) · 섞어 담았다면 · 고점 대비 갭 · 오른 날 내린 날 표 숫자("+269.8%" 3.2px 등)가 칸 밖으로 나가던 것 — 첫 칸 왼쪽 여백 8 → 4px(아래 작은 글 들여쓰기 22 → 18px), 세 표 숫자 칸 오른쪽 여백 · 자간만 줄임. 340px 이상 그대로
   st.textContent += "@media (max-width:339.98px){" + CMP_NARROW_T.map(t => "#view-compare #cmp" + t + "Table tbody th .go").join(",") + "{padding-left:4px}" + CMP_NARROW_T.map(t => "#view-compare #cmp" + t + "Table thead th:first-child button").join(",") + "{padding-left:4px}" + ["Drg", "Adx", "Mpc"].map(t => "#view-compare #cmp" + t + "Table tbody th small").join(",") + "{padding-left:18px}" + ["Mix", "Gap", "Ud"].map(t => "#view-compare #cmp" + t + "Table td").join(",") + "{padding-right:3px;letter-spacing:-.04em}}";
+  // 2026-12-29 12:10 개발 작업: 등락률 표 ETF 줄 첫 칸 "ETF" 표시가 칸 오른쪽(옆 1일 숫자 칸)으로 나가던 것(SOXL 320px 6.4px · 340px 4.0px · 345~350px 1~3px · 380px 3.2px, QQQ · RAM 320px 2px) —
+  // 399px 이하 ETF 표시 앞 간격 · 좌우 여백만 2 · 1px 줄이고, 354px 이하는 표 첫 칸 왼쪽 여백 8 → 4px(모든 줄 같이, 아래 작은 글 들여쓰기 22 → 18px · 머리 줄 "종목" 단추도), ETF 표시 여백 3 → 2px. 400px 이상 그대로
+  st.textContent += "@media (max-width:399.98px){#cmpTable tbody th .go>em{margin-left:-2px;padding:1px 3px}}@media (max-width:354.98px){#cmpTable tbody th .go{padding-left:4px}#cmpTable thead th:first-child button{padding-left:4px}#cmpTable th small.cmpkind{margin-left:18px}#cmpTable tbody th .go>em{padding:1px 2px}}";
   document.head.appendChild(st);
 }
 // ── 기간 등락률 표의 ETF 총보수 (2026-12-27 03:31 개발 작업, 03:10 메모의 다음 후보 "비교 탭 ETF 줄에 총보수") ──
