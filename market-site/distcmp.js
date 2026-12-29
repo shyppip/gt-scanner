@@ -4,6 +4,7 @@
 // 머리글을 누르면 그 값 순으로 줄을 세운다(좋고 나쁨의 순위가 아님).
 // 계산은 차트 탭 "등락 분포" 칸과 같은 함수(retdist.js rtdRets·rtdWindow·rtdStats·rtdPlace) — 두 화면 값이 늘 같다. 가격은 저장된 확정 일봉. 커넥터·db 는 부르지 않는다.
 // 지난 기록을 센 것일 뿐 — 앞으로의 등락 범위·확률·예측·점수·매수·매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-30 04:50: 표 아래(#cmpRtdFoot 위)에 "분포 표 내보내기"(cmpexport.js "dst") — 보이는 값 그대로 글 · CSV.
 // 2026-12-30 04:11: "치우침" 칸 — 차트 탭 칸과 같은 rtdShape 로 치우침(왜도)·꼬리 두께(초과 첨도)·가장 먼 1개를 뺀 값. 판단 말은 하루 등락일 때만(표준오차 2배 기준).
 // retdist.js·compare.js(cmpScope*·cmpColor·cddGoTo)·vrlcmp.js 다음에 불러온다. dscPick·dscRow·dscSort·dscCount 는 node 로 테스트할 수 있다(rtd* 함수가 전역에 있어야 한다).
 const DSC_KEYS = ["order", "mid", "wide", "place", "tail", "skew"], DSC_KEY = "cmp-rtd", DSC_SPANS = [[252, "1년"], [0, "전체"]], DSC_HS = [[1, "하루"], [5, "5거래일"], [20, "20거래일"]], DSC_MIN = 60;   // DSC_MIN 은 retdist.js RTD_MIN 과 같은 값(60개 미만이면 세지 않음)
@@ -118,12 +119,13 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     document.querySelectorAll("#cmpRtdSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.dscn === S.span)));
     document.querySelectorAll("#cmpRtdH button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.dsch === S.h)));
     const t = $id("cmpRtdTable"), sum = $id("cmpRtdSum"), wrap = $id("cmpRtdWrap"), foot = $id("cmpRtdFoot"), warn = $id("cmpRtdWarn"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true; warn.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give(null); return; }
     const rows = syms.map(s => dscRow(s, books[s].rows, S.span, S.h)), C = dscCount(rows), sp = spanName(S.span), hn = hName(S.h), many = S.h > 1;
     wrap.hidden = false; t.setAttribute("aria-label", "종목별 " + hn + " 등락의 가운데 절반 폭, 열에 아홉 폭, 마지막 등락의 자리, 표준편차 2배 밖 개수, 치우침과 꼬리 두께");
     const cols = [["order", "종목", "센 개수"], ["mid", "절반의 폭", "가운데 50%"], ["wide", "아홉의 폭", "가운데 90%"], ["place", "마지막 등락", "아래에서 자리"], ["tail", "2배 밖", "표준편차"], ["skew", "치우침", "꼬리 두께"]];
     const tb = head(t, cols);
-    dscSort(rows, S.key, S.dir).forEach(x => {
+    const sorted = dscSort(rows, S.key, S.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.dsco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       th.appendChild(make("small", x.n + "개", x.ok && !x.full ? "dscpart" : ""));
@@ -161,6 +163,21 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "레버리지 ETF 는 따라가는 지수보다 폭이 크게 나옵니다. 차트 탭 \"분포\" 칸과 같은 계산입니다. "
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)라 받아 둔 지금 가격은 넣지 않았습니다. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로의 등락 범위나 확률이 아니며 매수·매도 추천이 아닙니다.";
+    give(sorted, C, sp, hn);
+  }
+  // 2026-12-30 04:50: cmpexport.js "분포 표 내보내기"(cmpExpGive("dst", …))에 넘긴다 — 화면 길이 · 기간 · 정렬 · 범위 그대로, 새 계산 없음(값만 옮겨 담음).
+  // 내보내기 쪽이 다른 뜻으로 쓰는 이름(base · kind · name · etf)은 넘기지 않는다. 내보내기 칸이 실패해도 표는 그대로
+  const DSC_SORTN = { mid: "절반의 폭", wide: "아홉의 폭", place: "마지막 등락 자리", tail: "2배 밖", skew: "치우침" };
+  function give(rows, C, sp, hn) {
+    try {
+      if (typeof cmpExpGive !== "function") return;
+      if (!rows) { cmpExpGive("dst", { rows: [] }); return; }
+      const K = ["sym", "ok", "n", "full", "from", "to", "q5", "q25", "q50", "q75", "q95", "mid", "wide", "last", "lastFrom", "place", "below", "above", "out", "t2", "t2dn", "e2", "sd", "mean", "skew", "kurt", "ses", "sek", "far", "skewX", "kurtX", "flip"];
+      const hd = DSC_SORTN[S.key], sm = x => (x ? { sym: x.sym, mid: x.mid } : null);
+      cmpExpGive("dst", { scope: cmpScopeName(), sort: S.key === "order" || !hd ? "내 순서" : hd + (S.dir < 0 ? " 큰 순" : " 작은 순"),
+        rows: rows.map(x => { const o = {}; K.forEach(k => { o[k] = x[k]; }); return o; }),
+        dst: { span: S.span, spanName: sp, h: S.h, hName: hn, min: DSC_MIN, k: C.k, day: C.day, n: C.n, narrow: sm(C.narrow), broad: sm(C.broad), lo: C.lo.slice(), hi: C.hi.slice(), odd: C.odd.slice(), few: C.few.slice(), part: C.part.slice(), shaped: C.shaped, fat: C.fat.slice(), flip: C.flip.slice() } });
+    } catch (e) { /* 내보내기 칸만 못 채움 */ }
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
