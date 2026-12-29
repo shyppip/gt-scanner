@@ -9,6 +9,7 @@
 //   자기상관 · 분산비는 이어진 날이 있어야 하는 셈이라 나누지 않고 기간 전체 값 그대로(머리글에 "전체"로 밝힘).
 // 2026-12-29 21:31: "흔들림 국면" 고르기(흔들림 큼 · 작음 — 조건이 된 전날 SPY(없으면 QQQ) 최근 20거래일 변동성이 그날까지 1년 중앙값보다 큰지, 차트 탭 칸과 같은 nxdVolMkt · nxdCondReg).
 //   200일선 국면과 같은 자리(오른 날 · 내린 날 · 그 국면 ↑ 세 칸)만 바뀌고, 한 번에 국면 하나만 고른다(두 국면을 겹쳐 나누지 않음 — 표본이 너무 줄어듦). 차트 탭 흔들림 칸 단추 .nxdrgo(data-g = vhi|vlo)도 같은 길로 온다.
+// 2026-12-29 22:50: 표를 그릴 때마다 cmpexport.js 내보내기("nxd")로 정렬한 줄 · 기간 · 국면을 넘긴다(give). 새 계산 없음.
 // movesize.js · nextday.js · compare.js(cmpScope* · cddGoTo · cmpColor) · bigcmp.js 다음에 불러온다. nxcRow · nxcSort · nxcCount 는 node 로 테스트할 수 있다.
 const NXC_KEYS = ["order", "rho", "up", "down", "all", "vr"];
 const NXC_REGS = [["모든 날", "all"], ["200일선 위", "hi"], ["200일선 아래", "lo"], ["흔들림 큼", "vhi"], ["흔들림 작음", "vlo"]];   // 시장 국면 고르기(2026-12-29 20:31) · 흔들림 국면(21:31, mkt 자리에 nxdVolMkt 를 넘김)
@@ -96,7 +97,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpNxdSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.nxcn === S0.n)));
     const t = $id("cmpNxdTable"), sum = $id("cmpNxdSum"), wrap = $id("cmpNxdWrap"), foot = $id("cmpNxdFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { give(null); sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
     const mSym = typeof nxdMkt === "function" ? ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdMkt(books[k].rows)) : null, mkt = mSym ? nxdMkt(books[mSym].rows) : null;   // 차트 탭 칸과 같음(고정 규칙 7-8: SPY, 없으면 QQQ)
     const vSym = typeof nxdVolMkt === "function" ? ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdVolMkt(books[k].rows)) : null, vmk = vSym ? nxdVolMkt(books[vSym].rows) : null;   // 차트 탭 흔들림 칸과 같음(2026-12-29 21:31)
     const isV = S0.reg === "vhi" || S0.reg === "vlo", reg = isV ? (vmk ? S0.reg : "all") : (mkt ? S0.reg : "all"), rSym = isV ? vSym : mSym;
@@ -133,6 +134,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     });
     const C = nxcCount(rows), last = rows.filter(x => x.ok).map(x => x.to).sort().pop(), part = (l, w) => w + " " + l.length + "개" + (l.length ? "(" + l.join(", ") + ")" : "");
     const regTxt = reg === "all" ? "" : " 다음 날 ↑ 세 칸은 전날 " + rSym + (isV ? " 최근 20일 변동성이 1년 중앙값보다 " + (reg === "vhi" ? "컸던" : "작았던") + " 날만" : " 가 200일선 " + (reg === "hi" ? "위" : "아래") + "였던 날만") + " 셌습니다(자기상관 · 분산비는 기간 전체 값).";
+    give(nxcSort(rows, S0.key, S0.dir), C, last, reg, rSym, RT);
     if (!C.n) sum.textContent = "이 기간으로 셀 수 있는 종목이 없습니다(" + MIN + "거래일 미만).";
     else sum.textContent = (last ? ymd(last) + " 종가까지 " : "") + C.n + "개 종목의 1거래일 자기상관: " + part(C.cont, "이어지는 쪽") + ", " + part(C.rev, "되돌아가는 쪽") + ", " + part(C.none, "0 과 구분 안 됨") + ". "
       + (C.vrOut.length ? "5거래일 분산비가 1 과 구분된 종목: " + C.vrOut.join(", ") + "." : "5거래일 분산비는 모든 종목에서 1 과 구분되지 않았습니다.") + regTxt;
@@ -150,6 +152,21 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "분산비 = 겹치는 5거래일 등락의 분산 ÷ (5 × 하루 등락의 분산), 1 보다 크면 5일 단위로 더 크게 움직임(이어짐), 작으면 덜(되돌림), 검정값 절댓값 1.96 미만이면 1 과 구분 안 됨. "
       + "셈은 차트 탭 \"오른 날 · 내린 날 다음 날\" 칸과 같습니다(종목 이름을 누르면 그 종목 차트). 기간 · 1.96 은 관습값으로 고정. 가격: 저장된 확정 일봉(분할 조정, 배당 미반영)이라 받아 둔 지금 가격 · 시간외 가격은 넣지 않았습니다. "
       + "종목이 많으면 아무 경향이 없어도 몇 개는 우연히 범위를 넘을 수 있고(20개 중 1개꼴), 종목끼리 같이 움직여 서로 독립이 아닙니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 다음 날의 방향 · 확률이 아니며 매수 · 매도 추천이 아닙니다.";
+  }
+  // 2026-12-29 22:50 회차: cmpexport.js "다음 날 표 내보내기"(cmpExpGive("nxd", …))에 넘긴다 — 화면 기간 · 국면 · 정렬 · 범위 그대로, 새 계산 없음(값만 옮겨 담음).
+  // 이름이 겹치지 않게(base · kind 는 내보내기 쪽이 다른 뜻으로 씀) 칸마다 {n, up, ratio, lo, hi} 만 옮긴다. 내보내기 칸이 실패해도 표는 그대로
+  function give(rows, C, last, reg, rSym, RT) {
+    try {
+      if (typeof cmpExpGive !== "function") return;
+      if (!rows) { cmpExpGive("nxd", { rows: [] }); return; }
+      const HD = { rho: "자기상관", up: "오른 날 다음 날 ↑", down: "내린 날 다음 날 ↑", all: reg === "all" ? "모든 날 기준선" : "그 국면 기준선", vr: "분산비" }, hd = HD[S0.key];
+      const cp = o => (o ? { n: o.n, up: o.up, ratio: o.ratio, lo: o.ci ? o.ci.lo : null, hi: o.ci ? o.ci.hi : null } : null);
+      cmpExpGive("nxd", { scope: cmpScopeName(), sort: S0.key === "order" || !hd ? "내 순서" : hd + (S0.dir < 0 ? " 높은 순" : " 낮은 순"),
+        rows: rows.map(x => ({ sym: x.sym, ok: x.ok, days: x.days, from: x.from, to: x.to, rho: x.rho, se: x.se, word: x.word, vr: x.vr, vz: x.vz, na: x.na || 0,
+          up: x.ok ? cp(x.C.up) : null, down: x.ok ? cp(x.C.down) : null, all: x.ok ? cp(x.C.all) : null })),
+        nxd: { span: S0.n, spanName: (NXD_SPANS.find(s => s[1] === S0.n) || ["전체"])[0] === "전체" ? "저장 전체" : "최근 " + (NXD_SPANS.find(s => s[1] === S0.n) || [""])[0], reg, regName: RT[reg] || reg, rSym: rSym || null,
+          min: MIN, z: NXD_Z, wmin: NXD_WMIN, last: last || null, cn: C.n, cont: C.cont.slice(), rev: C.rev.slice(), none: C.none.slice(), vrOut: C.vrOut.slice() } });
+    } catch (e) { /* 내보내기 칸만 못 채움 */ }
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
