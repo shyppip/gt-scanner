@@ -15,8 +15,18 @@
 // 2026-12-29 22:31: 차트 탭 "뉴스 분위기" 카드(o:뉴스 분위기)에도 단다 — glossary.js 새 말 "뉴스 분위기 (기사 어조 점수)"의 쓰이는 곳(카드 · 신호 모아보기 · 이 종목 요약 복사). 제목이 길어 "?" 는 오른쪽 위로 띄움(GH_ODDS_FL).
 // 2026-12-29 22:10: 차트 탭 "크게 오른 날 · 내린 날 뒤"(j:큰 등락|#chartBmv) · 비교 탭 "크게 오른 날 · 내린 날 견주기"(c:큰 등락|cmpBmvBox)에도 단다 — GH_MORE 두 칸만 더함(찾는 법은 예전 j: · c: 그대로).
 // 2026-12-29 23:50: 관심종목 탭 "관심종목 한 번에 요약"(x:watchcopy)에도 단다 — 펼친 칸의 "복사" 단추 바로 오른쪽(#wacPanel > .cxpa, GH_AFTER). 말은 watchcopy.js 글을 만드는 줄(주석 아닌 줄)에 실제로 나오는 것만(GH_MORE).
+// 2026-12-30 00:10: 관심종목 탭 카드(QF_LIST 의 "w:이름|id" — 내 보유 한눈에 · 1년에 대 보면 · 모아보기 · 바뀐다면 · 배당 · 세금 · 산 기록 · 판 기록 · 모두 합치면 · 목표 비중 등)에도 단다.
+//   카드 제목은 펼치기 단추(section 의 첫 자식 button, aria-expanded 있음)라 그 안에 단추를 넣을 수 없다 → "?" 는 제목 단추 바로 뒤 형제로 두고 카드 오른쪽 위에 띄운다(ghwc · ghwh · ghw).
+//   한 카드를 여러 칸 이름이 가리키면(w:1년|hrk 4곳) 첫 이름 하나로 모으고 말은 합친다(ghMap 의 "wcard" 합치기).
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
+  // 2026-12-30 00:10: 관심종목 탭 카드 셋 — holdsum.js · holdrisk.js · watchsum.js 화면 글(주석 아닌 줄)에 실제로 나오는 말만(grep 으로 하나씩 확인).
+  // 내 보유 한눈에: 정규장 종가 · 시간외 움직임 · 15분 늦은 체결가 · 실시간 참고 호가 · 환율(환차손익 빠짐) · 평균 단가 · 손익
+  "watch:내 보유 한눈에": ["종가", "정규장 · 프리장 · 애프터장", "실시간 · 15분 지연", "환율 · 환차익", "평균 단가 (평단)"],
+  // 1년에 대 보면: 종가 · 등락률 · 거래일 · 일봉 · 분할 조정 · 배당·환율 미반영 · 하루 흔들림(표준편차) · 최대 낙폭 · 함께 움직인 정도(corr) · 나쁜 쪽 10% 선 · 가운데 · 표본 부족 · 겹치지 않는 기간 · %p · 지난 기록
+  "watch:내 보유를 지난 1년에 대 보면": ["종가", "등락률", "거래일", "일봉 · 주봉 (캔들)", "분할 조정", "배당 미반영", "환율 · 환차익", "표준편차 · 2배 밖", "낙폭 · 최대 낙폭 (MDD)", "상관계수", "분위수 (아래 5% · 위 25%)", "가운데 값 (중앙값)", "표본 부족", "겹치지 않는 표본", "%p (퍼센트포인트)", "지난 기록"],
+  // 모아보기: 정규장 종가 · 시간외 · 15분 늦은 체결가 · 실시간 참고 호가 · 등락률 · 거래일 일봉 · 분할 조정 · 배당락 · 실적 · 표본이 적어
+  "watch:관심종목 모아보기": ["종가", "정규장 · 프리장 · 애프터장", "실시간 · 15분 지연", "등락률", "거래일", "일봉 · 주봉 (캔들)", "분할 조정", "배당락일 · 지급일", "표본 부족"],
   // 2026-12-29 22:10: "크게 오른 날 · 내린 날 뒤" 칸(bigmove.js #chartBmv) · 비교 탭 견주기 표(bigcmp.js cmpBmvBox) — 전에는 "?" 가 없었음(쓰이는 곳에 잡힌 말 0개).
   // 두 파일 화면 글(주석 아닌 줄)에 실제로 나오는 말만: 종가 · 등락률 · 평소 흔들림(표준편차의 2배) · 가운데 값 · 95%(윌슨) · 겹침 없이 · 모든 날 · 표본 부족 · 거래일 · 주봉(끝난 주) · 지난 기록 · 분할 조정 · 배당 미반영 · ETF(bigmove.js 만)
   "chart:크게 오른 날 · 내린 날 뒤": ["종가", "등락률", "표준편차 · 2배 밖", "가운데 값 (중앙값)", "95% 구간", "겹치지 않는 표본", "기준선 · 모든 날", "표본 부족", "거래일", "일봉 · 주봉 (캔들)", "지난 기록", "분할 조정", "배당 미반영", "ETF"],
@@ -167,6 +177,7 @@ function ghWhere(go) {
   if (kind === "o:" && arg) return { kind: "odds", key: arg };
   if (kind === "x:" && Object.prototype.hasOwnProperty.call(GH_X, arg)) return { kind: "sel", key: GH_X[arg] };
   if (kind === "s:" && Object.prototype.hasOwnProperty.call(GH_S, arg)) return { kind: "sel", key: GH_S[arg] };
+  if (kind === "w:" && /^[A-Za-z][\w-]*$/.test(sel)) return { kind: "wcard", key: sel };   // 2026-12-30: 관심종목 탭 카드(section id)
   return null;
 }
 // 말 목록(terms: {t, gos}) × 칸 목록(feats: {id, name, go}) → [{id, name, kind, key, terms: [말 이름…]}] — 말이 하나도 없는 칸·찾는 법을 모르는 칸은 뺀다
@@ -176,7 +187,13 @@ function ghMap(terms, feats, more) {
     const w = ghWhere(f.go); if (!w) return;
     const names = (terms || []).filter(t => Array.isArray(t.gos) && t.gos.includes(f.id)).map(t => t.t);
     (M[f.id] || []).forEach(n => { if ((terms || []).some(t => t.t === n) && !names.includes(n)) names.push(n); });
-    if (names.length) out.push({ id: f.id, name: f.name, kind: w.kind, key: w.key, terms: names });
+    if (!names.length) return;
+    // 관심종목 카드는 여러 칸 이름이 한 카드를 가리킨다 → 먼저 나온 이름(카드 제목) 하나에 말을 합친다
+    const same = w.kind === "wcard" ? out.find(m => m.kind === "wcard" && m.key === w.key) : null;
+    if (same) { names.forEach(n => { if (!same.terms.includes(n)) same.terms.push(n); }); return; }
+    // 카드 이름은 그 카드를 가리키는 첫 칸(= 카드 제목, 말이 없어도)의 것
+    const f0 = w.kind === "wcard" ? (feats || []).find(x => { const v = ghWhere(x.go); return v && v.kind === "wcard" && v.key === w.key; }) || f : f;
+    out.push({ id: f0.id, name: f0.name, kind: w.kind, key: w.key, terms: names });
   });
   return out;
 }
@@ -207,18 +224,34 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 등락 흐름 제목 글 끝 · 저장한 조건 머리 줄("지우기" 왼쪽, 제목은 왼쪽 끝 그대로)
     + "#xFlowHead>.ghq{margin:-10px -8px -10px 0}.xsvh>.ghq{margin:-4px -6px -4px auto}"
     // 내보내기 칸 "복사" 단추 오른쪽(줄 사이 간격 12px 를 줄여 알림 글이 밀리지 않게)
+    // 관심종목 탭 카드: 제목 단추(첫 자식) 오른쪽 끝을 40px 비우고 "?" 를 카드 오른쪽 위(제목 줄 높이 40px)에 띄운다. top · right 는 넣을 때 카드 안쪽 여백으로 맞춘다
+    + "section.ghwc{position:relative}section.ghwc>.ghwh{padding-right:40px!important;box-sizing:border-box}.ghq.ghw{position:absolute;z-index:1;margin:0}"
     + ".xexa>.ghq,.sexa>.ghq,.cxpa>.ghq,.hcxa>.ghq,.bxpa>.ghq,.bxva>.ghq,.slxa>.ghq,.sxpa>.ghq,.calexa>.ghq,#wxPanel>.wqbar>.ghq{margin:-4px -8px}";
   document.head.appendChild(st);
 
   function headOf(m) {
     if (m.kind === "sel") return document.querySelector(m.key);
+    if (m.kind === "wcard") { const box = document.getElementById(m.key), h = box && box.tagName === "SECTION" ? box.firstElementChild : null; return h && h.tagName === "BUTTON" && h.hasAttribute("aria-expanded") ? h : null; }   // 펼치기 단추가 제목인 카드만
     if (m.kind === "id") { const box = document.getElementById(m.key); return box ? [...box.children].find(x => x.classList.contains("cfhead")) || null : null; }   // cardfold.js 가 입힌 제목 줄만(제목 모양이 다른 칸은 달지 않는다)
     const card = [...document.querySelectorAll("#odds > .odds")].find(x => x.getAttribute("aria-label") === m.key || (!x.getAttribute("aria-label") && x.textContent.trim().startsWith(m.key)));
     return card ? card.querySelector("h3") : null;
   }
   // 안내 줄(.xsort)이면 그 안 첫 span 이 붙일 자리(끝에 붙임). 아니면 제목 그대로
   function hostOf(h) { return h && h.classList.contains("xsort") ? [...h.children].find(x => x.tagName === "SPAN") || null : h; }
+  // 관심종목 카드: 제목 단추 바로 뒤에 "?" (단추 안에 단추를 넣지 않는다)
+  function dressW(m, h) {
+    const box = h.parentElement, nx = h.nextElementSibling;
+    if (nx && nx.classList.contains("ghq") && nx.dataset.gh === m.id && box.classList.contains("ghwc") && h.classList.contains("ghwh")) return;
+    [...box.children].filter(x => x.classList.contains("ghq")).forEach(x => x.remove());
+    box.classList.add("ghwc"); h.classList.add("ghwh");
+    const b = document.createElement("button"); b.type = "button"; b.className = "ghq ghw"; b.dataset.gh = m.id; b.setAttribute("aria-label", ghLabel(m.name, m.terms.length)); b.title = "이 칸의 용어 풀이";
+    let cs = null; try { cs = getComputedStyle(box); } catch (e) { /* 기본 자리 */ }
+    const pt = cs ? parseFloat(cs.paddingTop) || 0 : 6, pr = cs ? parseFloat(cs.paddingRight) || 0 : 14;
+    b.style.top = pt + "px"; b.style.right = Math.max(0, pr - 4) + "px";   // 단추(40px) 안 동그라미(24px)가 카드 안쪽 끝과 맞게
+    h.after(b);
+  }
   function dress(m) {
+    if (m.kind === "wcard") { const hw = headOf(m); if (hw) dressW(m, hw); return; }
     const h = hostOf(headOf(m)); if (!h) return;
     // 자리: 보통은 맨 끝. 시장 탐색 p 제목은 맨 앞(오른쪽으로 띄움), 시장 지도 제목 줄은 "접기" 단추(.wbtn) 바로 앞
     const fl = (m.kind === "sel" && h.tagName === "P" && !GH_TAIL.includes(m.key)) || (m.kind === "odds" && GH_ODDS_FL.includes(m.key)), wb = m.kind === "sel" && !fl ? [...h.children].find(x => x.classList.contains("wbtn")) || null : null;
