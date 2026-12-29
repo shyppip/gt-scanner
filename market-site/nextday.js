@@ -14,6 +14,7 @@
 // 2026-12-29 20:10: 표 아래 "시장 국면별로 나눠 보기"(접어 둠) — 조건이 된 날(오른 날 · 내린 날)의 SPY(없으면 QQQ, 고정 규칙 7-8) 종가가 그날까지의 200거래일 평균 위인지 아래인지로 나눠 ① 표를 다시 센다
 // 2026-12-29 20:50: 그 칸 맨 아래 "200일선 위 날만 · 200일선 아래 날만" 단추(.nxdrgo, data-n = 기간 · data-g = hi|lo) — nxdcmp.js 가 듣고 비교 탭 표를 같은 기간 · 같은 국면으로 연다.
 //   (nxdMkt · nxdCondReg, 앞을 보지 않음 — odds.js odRegime 과 같은 200일 방식). 200일이 쌓이기 전 날은 "빠짐"으로 센다. 국면 기준(200일)도 관습값 고정.
+// 2026-12-29 21:10: 그 아래 "흔들림 국면별로 나눠 보기"(접어 둠) — 조건이 된 날 SPY(없으면 QQQ) 최근 20거래일 변동성이 그날까지 1년(252거래일) 중앙값보다 큰지(nxdVolMkt). 비교 탭 단추는 아직 없음.
 // movesize.js(mvReturns) · bigmove.js 다음에 불러온다. nxdWilson · nxdCut · nxdCond · nxdAcf · nxdVr · nxdSame · nxdWord 는 node 로 테스트할 수 있다.
 const NXD_SPANS = [["1년", 252], ["전체", 0]], NXD_MIN = 60, NXD_LAGS = 5, NXD_Q = 5, NXD_WMIN = 10, NXD_Z = 1.96;
 // 95% 윌슨 구간(k / n). n 이 NXD_WMIN 보다 작으면 null
@@ -78,6 +79,24 @@ function nxdMkt(rows) {
   R.forEach((r, i) => { sum += r.c; if (i >= NXD_MA) sum -= R[i - NXD_MA].c; if (i >= NXD_MA - 1) m[r.d] = r.c > sum / NXD_MA; });
   return m;
 }
+// 흔들림 국면(2026-12-29 21:10, 고정 규칙 7-8 "최근 20일 변동성 상·하위"): rows([{d, c}], 오래된 날이 앞) → {날짜: true(그날까지 20거래일 실현변동성이
+//   그날까지 252거래일(지난 1년) 동안의 20일 변동성 중앙값보다 큼) | false}. 그날까지의 값만 쓴다(앞을 보지 않음). 셀 수 있는 날이 없으면 null
+const NXD_VD = 20, NXD_VY = 252;
+function nxdVolMkt(rows) {
+  const R = (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0);
+  if (R.length < NXD_VD + NXD_VY) return null;
+  const vol = [];   // vol[i] = R[i] 까지 20개 하루 등락(%)의 표본 표준편차(R[i−20] → R[i])
+  for (let i = NXD_VD; i < R.length; i++) {
+    let s = 0, s2 = 0; for (let k = i - NXD_VD + 1; k <= i; k++) { const r = (R[k].c / R[k - 1].c - 1) * 100; s += r; s2 += r * r; }
+    vol[i] = Math.sqrt(Math.max(0, (s2 - s * s / NXD_VD) / (NXD_VD - 1)));
+  }
+  const m = Object.create(null);
+  for (let i = NXD_VD + NXD_VY - 1; i < R.length; i++) {
+    const w = vol.slice(i - NXD_VY + 1, i + 1).sort((a, b) => a - b), med = (w[(NXD_VY - 1) >> 1] + w[NXD_VY >> 1]) / 2;
+    m[R[i].d] = vol[i] > med;
+  }
+  return m;
+}
 // 국면별 nxdCond: 짝(전날 → 다음 날)을 전날(조건이 된 날)의 국면으로 나눈다. mkt[전날] 이 없으면 na 로 센다
 function nxdCondReg(rets, mkt) {
   const R = Array.isArray(rets) ? rets : [], mk = () => ({ up: { n: 0, up: 0, sum: 0 }, down: { n: 0, up: 0, sum: 0 }, all: { n: 0, up: 0, sum: 0 } }), G = { hi: mk(), lo: mk() };
@@ -97,11 +116,11 @@ function nxdWord(o) {
   if (!o || o.z == null) return "셀 수 없음";
   return Math.abs(o.z) < NXD_Z ? "0 과 구분 안 됨" : o.rho > 0 ? "이어지는 쪽" : "되돌아가는 쪽";
 }
-if (typeof module !== "undefined") module.exports = { NXD_SPANS, NXD_LAGS, NXD_Q, NXD_Z, NXD_MA, nxdMkt, nxdCondReg, nxdWilson, nxdCut, nxdCond, nxdAcf, nxdVr, nxdSame, nxdWord };
+if (typeof module !== "undefined") module.exports = { NXD_SPANS, NXD_LAGS, NXD_Q, NXD_Z, NXD_MA, NXD_VD, NXD_VY, nxdMkt, nxdVolMkt, nxdCondReg, nxdWilson, nxdCut, nxdCond, nxdAcf, nxdVr, nxdSame, nxdWord };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "chart-nxd-n";
-  let regOpen = false;   // "시장 국면별" 접기 상태(다시 그려도 유지, 저장하지 않음)
+  let regOpen = false, volOpen = false;   // "시장 국면별" · "흔들림 국면별" 접기 상태(다시 그려도 유지, 저장하지 않음)
   let span = 252; try { const v = localStorage.getItem(KEY); if (v != null && NXD_SPANS.some(x => String(x[1]) === v)) span = +v; } catch (e) { /* 기본 1년 */ }
   const add = (to, tag, text, c) => { const x = document.createElement(tag); if (c) x.className = c; if (text != null) x.textContent = text; to.appendChild(x); return x; };
   const pct = v => (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%", tone = v => (Math.abs(v) < 0.005 ? "" : v < 0 ? "down" : "up");
@@ -180,6 +199,26 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
           b.setAttribute("aria-label", "비교 탭 다음 날 표를 전날 " + mSym + " " + name.replace(" 날만", "") + "인 날만으로 보기");
         });
       }
+    }
+    // ①-3 흔들림 국면별(접어 둠, 2026-12-29 21:10): 조건이 된 날의 SPY(없으면 QQQ) 최근 20일 변동성이 지난 1년 중앙값보다 큰지 · 작은지(고정 규칙 7-8)
+    const vSym = ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdVolMkt(books[k].rows)), vmk = vSym ? nxdVolMkt(books[vSym].rows) : null;
+    if (vmk) {
+      const G = nxdCondReg(R, vmk), dt = add(box, "details", null, "nxreg"); dt.open = volOpen;
+      dt.addEventListener("toggle", () => { volOpen = dt.open; });
+      add(dt, "summary", "흔들림 국면별로 나눠 보기 (" + vSym + " 최근 20일 변동성 큼 · 작음)");
+      const g = add(dt, "div", null, "nxg"); g.setAttribute("aria-label", "흔들림 국면별 다음 날 오른 비율");
+      ["전날 국면", "오른 날 다음 날", "내린 날 다음 날", "모든 날 다음 날"].forEach((h, i) => add(g, "span", h, "h" + (i ? " num" : "")));
+      const cell = (o, base, k) => {
+        const c = add(g, "span", o.n < NXD_WMIN ? (o.n ? "표본 부족" : "—") : o.ratio.toFixed(1) + "%", "num");
+        add(c, "small", o.n + "번"); if (o.n >= NXD_WMIN && o.mean != null) add(c, "small", "평균 " + pct(o.mean));
+        if (o.ci) add(c, "small", o.ci.lo.toFixed(0) + "~" + o.ci.hi.toFixed(0) + "%");
+        if (!base && o.ci && G[k].all.ratio != null) add(c, "small", o.ci.lo <= G[k].all.ratio && G[k].all.ratio <= o.ci.hi ? "기준선 안" : "기준선 밖");
+      };
+      [["hi", "흔들림 큼"], ["lo", "흔들림 작음"]].forEach(([k, name]) => {
+        const q = G[k]; add(g, "span", name, "base"); cell(q.up, false, k); cell(q.down, false, k); cell(q.all, true, k);
+      });
+      add(dt, "p", "국면 = 조건이 된 날(전날)까지 " + vSym + " 최근 " + NXD_VD + "거래일 하루 등락의 표준편차가, 그날까지 " + NXD_VY + "거래일(약 1년) 동안 같은 값들의 중앙값보다 크면 \"흔들림 큼\", 아니면 \"흔들림 작음\" — 그날까지의 값만 씁니다(앞을 보지 않음). 칸 읽는 법은 위 200일선 칸과 같습니다."
+        + (G.na ? " " + vSym + " 시세가 " + (NXD_VD + NXD_VY) + "거래일 쌓이기 전 또는 날짜가 없는 " + G.na + "번은 빠짐." : "") + " 한 국면이 " + NXD_WMIN + "번 미만이면 \"표본 부족\". 20일 · 1년 · 중앙값은 관습값으로 고정했고, 200일선 국면과 겹치는 날이 많아 서로 독립된 근거가 아닙니다.", "cddq");
     }
     // ② 자기상관 막대 1 ~ 5거래일
     if (A) {
