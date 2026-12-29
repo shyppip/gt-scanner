@@ -5,6 +5,7 @@
 // ETF 는 펀드 이름 기준 종류(glance.js glEtfKind)를 "자세히" 머리 줄과 글 끝 한 줄에 적는다(2026-12-27).
 // ETF 총보수(explore.js xFeeOf = etfkind.js EKF, 확인된 출처만)도 "자세히" 머리 줄과 글 끝 한 줄에 적는다(2026-12-27 04:50). 파일은 watch.js watchFeeEnsure 가 읽는다.
 // 평균 단가 · 주식 수 · 손익 · 메모는 넣지 않는다. 묶음을 골라 보고 있으면 그 묶음만 담고 묶음 이름이 글에 들어간다. 커넥터 호출 0, 저장하는 값 0.
+// 크게 오른 · 내린 날 한 마디(2026-12-29 16:10)는 bigmove.js bmvZ · bmvDays(그 파일이 앞에 불러와짐 — 없으면 그 줄만 빠짐).
 // symcopy.js 다음에 불러온다. wacOne · wacText 는 node 로 테스트할 수 있다(전역 함수들을 먼저 넣어 줄 것).
 const WAC_SPANS = [["5거래일", 5], ["1개월", 22], ["3개월", 63], ["1년", 252]], WAC_LATE = 4;
 const WAC_ASK = "아래는 내 관심종목의 값이야. 이 값만 근거로 정리해 줘. ① 함께 움직인 종목과 따로 움직인 종목 ② 눈에 띄는 사실(1년 범위 끝에 가까움, 이동평균선 위아래가 엇갈림 등) ③ 가까운 일정 ④ 더 확인할 것 순서로 짧게. 기준일이 오래됐으면 먼저 알려 주고, 사실과 추정을 구분해 줘. 종목 순위, 매수·매도 결론, 가격 예측은 빼 줘.";
@@ -12,7 +13,7 @@ const WAC_ASK = "아래는 내 관심종목의 값이야. 이 값만 근거로 �
 function wacOne(rows) {
   const R = sycRows(rows), n = R.length; if (n < 2) return null;
   const z = R[n - 1], S = flpState(R.map(r => r.c)), va = volAvgOf(R)[n - 1];
-  return { n, d: z.d, c: z.c, day: (z.c / R[n - 2].c - 1) * 100, back: WAC_SPANS.map(([, k]) => { const b = sycBack(R, k, null); return b ? b.pct : null; }), G: glRange(R), S, vol: va > 0 && z.v > 0 ? z.v / va : null };
+  return { n, d: z.d, c: z.c, big: wacBig(R), day: (z.c / R[n - 2].c - 1) * 100, back: WAC_SPANS.map(([, k]) => { const b = sycBack(R, k, null); return b ? b.pct : null; }), G: glRange(R), S, vol: va > 0 && z.v > 0 ? z.v / va : null };
 }
 // ETF 종류 글(2026-12-27 개발 작업): x.kind = glance.js glEtfKind 결과 | null. 나눔 규칙은 explore.js etfCat 한 곳 — 새 규칙 없음
 const wacKindOf = x => (x && x.kind && x.kind.text ? String(x.kind.text) : "");
@@ -65,6 +66,38 @@ function wacTeNote(A, briefDay) {
   return "테마 ETF = 내 브리핑" + md + "에서 그 종목이 속한 테마의 ETF. 브리핑 기준일 종가 → 보고서 탭에서 받은 Stock Relay 일봉 마지막 종가(종가 기준 · 실시간 아님 · 지난 움직임일 뿐)" + (wait ? ". " + wait + "개 종목은 아직 셈하지 못함(보고서 탭 '테마 ETF 움직임 받기' 뒤 다시 복사)" : "")
     + (nd ? ". " + nd + "개 종목은 테마 ETF 의 기준일 뒤 일봉이 아직 없음(다음 거래일이 끝난 뒤 다시 받으면 셈함)" : "");
 }
+// 크게 오른 날 · 내린 날 한 마디(2026-12-29 16:10 개발 작업, 15:50 메모의 다음 후보): bigmove.js bmvZ · bmvDays 를 그대로 불러
+// 마지막 날 하루 등락이 평소 흔들림(그날을 뺀 직전 60거래일 하루 등락률 표준편차)의 몇 배인지, 최근 1년(모자라면 셀 수 있는 날 전부) 크게 오른 · 내린 날 수.
+// 차트 탭 "크게 오른 날 · 내린 날 뒤" 칸 · symcopy.js sycBmv 와 같은 기준(60일 · 2배 고정, 새 기준 없음). 그 뒤 움직임 · 확률 · 신호는 넣지 않는다(종목 하나 글에만).
+// R = 확정 일봉(sycRows 결과) → null(bigmove.js 없음) | {ok:false, n, need} | {ok:true, d, r, sd, z, up, dn, total, full}
+const WAC_BIG_SPAN = 252;
+function wacBig(R) {
+  if (typeof bmvZ !== "function" || typeof bmvDays !== "function" || typeof BMV_W === "undefined") return null;
+  const D = (R || []).filter(x => x && isFinite(x.c) && x.c > 0), first = BMV_W + 1, L = D.length - 1;
+  if (D.length < first + 1) return { ok: false, n: D.length, need: first + 1 };
+  const Z = bmvZ(D), N = Z[L], from = Math.max(first, D.length - WAC_BIG_SPAN);
+  if (!N || N.z == null) return { ok: false, n: D.length, need: first + 1 };
+  return { ok: true, d: D[L].d, r: N.r, sd: N.sd, z: N.z, up: bmvDays(Z, "up", from).length, dn: bmvDays(Z, "dn", from).length, total: L - from + 1, full: L - from + 1 === WAC_BIG_SPAN };
+}
+const wacBigX = z => (z < 0 ? "\u2212" : "+") + Math.abs(z).toFixed(1) + "배";
+const wacBigKind = z => (z >= BMV_K ? "크게 오른 날" : z <= -BMV_K ? "크게 내린 날" : "평소 범위");
+// 한 줄씩: 크게 오른 · 내린 날일 때만 짧게(줄이 길어지지 않게) → "" | "크게 내린 날(평소의 −3.2배)"
+function wacBigShort(B) { return B && B.ok && Math.abs(B.z) >= BMV_K ? wacBigKind(B.z) + "(평소의 " + wacBigX(B.z) + ")" : ""; }
+// 자세히: 늘 한 줄 → "" | 글
+function wacBigLong(B) {
+  if (!B) return "";
+  if (!B.ok) return "평소 흔들림: 저장 일봉이 " + B.n + "일뿐이라 셀 수 없음(" + B.need + "일 이상일 때 셈)";
+  return "하루 등락은 평소 흔들림(±" + B.sd.toFixed(2) + "%)의 " + wacBigX(B.z) + " — " + wacBigKind(B.z) + " · " + (B.full ? "최근 1년" : "저장된 " + B.total + "거래일") + " 크게 오른 날 " + B.up + "일 · 크게 내린 날 " + B.dn + "일";
+}
+// 글 끝 한 줄. A = wacText 의 종목 값 배열(a.big)
+function wacBigNote(A, long) {
+  const k = (A || []).filter(a => a && a.big), ok = k.filter(a => a.big.ok);
+  if (!k.length) return "";
+  const shy = k.length - ok.length, hit = ok.filter(a => Math.abs(a.big.z) >= BMV_K).length;
+  return "평소 흔들림 = 그날을 뺀 직전 " + BMV_W + "거래일 하루 등락률의 표준편차. 하루 등락이 그 " + BMV_K + "배 이상이면 크게 오른 · 내린 날(차트 탭 '크게 오른 날 · 내린 날 뒤' 칸과 같은 기준 · 지난 기록을 센 것일 뿐 신호 아님)"
+    + (long ? "" : ". 한 줄씩 글에는 마지막 날이 크게 오른 · 내린 날인 종목에만 적음(" + ok.length + "개 가운데 " + hit + "개)")
+    + (shy ? ". " + shy + "개 종목은 저장 일봉이 모자라 셈하지 않음" : "");
+}
 const wacSide = (c, m) => (m == null ? "–" : c > m ? "위" : c < m ? "아래" : "같음");
 // o = {list [{sym, name, etf, rows, te(glThemeEtf 값 | null), fee(xFeeOf 결과 | null), live(trlLiveOf 결과 | null), next(glNext 결과 | null), base}] (내 순서), none [일봉이 없는 티커], group(묶음 이름 | ""), q(QQQ 일봉 | null), today(미국 동부 날짜), kst(ms → 글자), fed(날짜 | ""), evOk, divOk, source, long, ask, feeState(EKF.state), briefDay(report.json date_kst)}
 function wacText(o) {
@@ -83,8 +116,9 @@ function wacText(o) {
   A.forEach(a => {
     const c = a.c, S = a.S, G = a.G, ma = [20, 50, 200].map(k => wacSide(c, S.ma[k])).join("/"), pos = G ? (G.full ? "1년 범위 " : "저장된 " + G.span + "거래일 범위 ") + G.pos.toFixed(0) + "%" : "";
     const te = wacTe(a.x.te, a.x.sym);
-    if (!o.long) { L.push([a.x.sym + " " + sycUsd(c) + off(a), "하루 " + P(a.day), WAC_SPANS.slice(0, 2).map(([t], i) => t + " " + P(a.back[i])).join(" · "), pos, "20/50/200일선 " + ma, S.rsi == null ? "" : "RSI " + S.rsi.toFixed(0)].concat(sch(a.x.next), te && te.ok ? [te.short] : []).filter(Boolean).join(" · ")); return; }
+    if (!o.long) { L.push([a.x.sym + " " + sycUsd(c) + off(a), "하루 " + P(a.day), WAC_SPANS.slice(0, 2).map(([t], i) => t + " " + P(a.back[i])).join(" · "), pos, "20/50/200일선 " + ma, S.rsi == null ? "" : "RSI " + S.rsi.toFixed(0), wacBigShort(a.big)].concat(sch(a.x.next), te && te.ok ? [te.short] : []).filter(Boolean).join(" · ")); return; }
     L.push("[" + a.x.sym + "] " + (a.x.name || "") + (a.x.etf ? " (ETF" + (wacKindOf(a.x) ? " · " + wacKindOf(a.x) : "") + (o.feeState === "ok" && wacFeeOne(a.x.fee) ? " · 총보수 " + (Math.round(a.x.fee.er * 100) / 100).toFixed(2) + "%" : "") + ")" : ""), "종가 " + sycUsd(c) + off(a) + " · 하루 " + P(a.day, 2) + (a.vol == null ? "" : " · 거래량은 앞 20거래일 평균의 " + a.vol.toFixed(2) + "배"));
+    const bl = wacBigLong(a.big); if (bl) L.push(bl);   // 2026-12-29 16:10: 평소 흔들림의 몇 배(bigmove.js 기준)
     const v = a.x.live; if (v && !v.why) L.push("지금 가격 " + sycUsd(v.px) + " (" + o.kst(v.at) + " 한국시간, " + (v.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ") · 종가보다 " + P((v.px / c - 1) * 100, 2));
     L.push(spans(a.back)); if (G) L.push(pos + " · 최고가 대비 " + P(G.fromHi) + " · 최저가 대비 " + P(G.fromLo));
     L.push("20/50/200일선 " + ma + (S.rsi == null ? "" : " · RSI 14 " + S.rsi.toFixed(1)) + (S.sig == null ? "" : " · MACD 는 신호선 " + wacSide(S.macd, S.sig) + ", 0선 " + wacSide(S.macd, 0)));
@@ -98,6 +132,7 @@ function wacText(o) {
   const kn = wacKindNote(A); if (kn) L.push(kn);
   const fn = wacFeeNote(A, o.feeState); if (fn) L.push(fn);
   const tn = wacTeNote(A, o.briefDay); if (tn) L.push(tn);
+  const bn = wacBigNote(A, o.long); if (bn) L.push(bn);
   if (none.length) L.push("저장 일봉이 없어 뺀 종목: " + none.join(", "));
   L.push("범위 % = 장중 최저가 0% ~ 최고가 100% 사이 종가의 자리. 위/아래 = 종가가 그 이동평균선보다 위인지. – = 저장 일봉이 모자람", "1개월 22 · 3개월 63 · 1년 252거래일 전 종가와 견줌. 분할 조정, 배당 미반영");
   const w = cxpFill(A.map(a => ({ sym: a.x.sym, base: a.x.base || null }))); if (w) L.push(w);
@@ -105,7 +140,7 @@ function wacText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, wacText };
+if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, wacText };
 
 if (typeof document !== "undefined") (() => {
   const after = document.getElementById("watchList"); if (!after || typeof books === "undefined" || typeof watchItems !== "function") return;
