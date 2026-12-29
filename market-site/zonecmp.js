@@ -103,7 +103,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:5px;font-size:12px}" + T + " td small{font-size:10px}" + T + " thead th button{padding-right:5px}}"
         + "@media (max-width:389.98px){" + T + " tbody th .go{padding-left:6px}}";   // 2026-12-29 03:50: 360 · 380px 에서 CRWD 단추 글이 첫 칸(17%)보다 1~1.4px 넓던 것 — 왼쪽 여백 8 → 6px(380~389px · 379px 이하)
       st.textContent += "@media (max-width:359.98px){" + T + " tbody th .go{padding-left:3px}}"   // 2026-12-29 05:10: 340px 에서 CRWD 단추 글이 첫 칸보다 2.8px(320px 6.2px) 넓던 것
-        + "@media (max-width:339.98px){" + T + " tbody th .go{font-size:11.5px;letter-spacing:-.03em;gap:3px}}";
+        + "@media (max-width:339.98px){" + T + " tbody th .go{font-size:11.5px;letter-spacing:-.03em;gap:3px}}"
+        + "@media (min-width:820px) and (max-width:899.98px){" + T + " tbody th .go{padding-left:8px;gap:4px}" + T + " thead th:first-child button{padding-left:8px}}";   // 2026-12-29 12:31: 820~868px 에서 표 폭이 약 386px 로 좁아져 첫 칸(17%) 티커 글이 칸 밖 0.6~4.1px(CRWD)이던 것 — 왼쪽 여백 12 → 8px, 점 뒤 간격 7 → 4px
       b.appendChild(st);
       b.appendChild(make("h2", "RSI · 볼린저 밴드 (마지막 종가)", "dsh"));
       const g = make("div", null, "seg"); g.id = "cmpZonSpan"; g.setAttribute("role", "group"); g.setAttribute("aria-label", "날 수를 셀 기간");
