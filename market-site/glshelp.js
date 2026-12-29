@@ -259,7 +259,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 내보내기 칸 "복사" 단추 오른쪽(줄 사이 간격 12px 를 줄여 알림 글이 밀리지 않게)
     // 관심종목 탭 카드: 제목 단추(첫 자식) 오른쪽 끝을 40px 비우고 "?" 를 카드 오른쪽 위(제목 줄 높이 40px)에 띄운다. top · right 는 넣을 때 카드 안쪽 여백으로 맞춘다
     + "section.ghwc{position:relative}section.ghwc>.ghwh{padding-right:40px!important;box-sizing:border-box}.ghq.ghw{position:absolute;z-index:1;margin:0}"
-    + ".xexa>.ghq,.sexa>.ghq,.cxpa>.ghq,.hcxa>.ghq,.bxpa>.ghq,.bxva>.ghq,.slxa>.ghq,.sxpa>.ghq,.calexa>.ghq,#wxPanel>.wqbar>.ghq{margin:-4px -8px}";
+    + ".xexa>.ghq,.sexa>.ghq,.cxpa>.ghq,.hcxa>.ghq,.bxpa>.ghq,.bxva>.ghq,.slxa>.ghq,.sxpa>.ghq,.calexa>.ghq,#wxPanel>.wqbar>.ghq{margin:-4px -8px}"
+    // 2026-12-30 01:11 개발 작업: 음수 여백으로 줄 높이를 늘리지 않게 한 "?" 는 바로 다음 글(p · span)이 뒤에 그려져 아래쪽 4~8px 를 덮었다
+    // (390px 에서 89개 중 48개, 누르는 자리의 5~20% — 그 자리를 누르면 풀이가 안 열림). 위에 그려지게만 한다(보이는 자리 · 크기는 그대로).
+    // 바로 아래가 누르는 단추인 곳(시장 탐색 "종목 찾기" 줄 — 아래 시장 요약 단추, "등락 흐름" 제목 — 820px 에서 아래 "모두 오름" 단추)은 그 단추 몫을 뺏지 않게 그대로 둔다.
+    + ".ghq:not(.ghw){position:relative;z-index:1}#xCount>.ghq,#xFlowHead>.ghq{position:static;z-index:auto}";
   document.head.appendChild(st);
 
   function headOf(m) {
