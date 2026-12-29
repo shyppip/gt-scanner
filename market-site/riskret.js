@@ -27,6 +27,23 @@ function rkrStats(R) {
     sharpe, se, lo: sharpe == null ? null : sharpe - 1.96 * se, hi: sharpe == null ? null : sharpe + 1.96 * se,
     sortino: dvol > 0 ? annMean / dvol : null, mdd: mdd * 100, mddFrom: mPeak.d, mddTo: mLow.d, perMdd: mdd < 0 ? total / -mdd : null };
 }
+// ── 고점 아래 머문 깊이와 길이(2026-12-30 08:10 개발 작업) ──
+// rkrUw(R): R(확정 일봉, rkrCut 결과)의 첫 종가부터 그날까지의 최고 종가를 고점으로 삼아, 날마다 고점 대비 낙폭 dd(%, 0 이하)를 잰다(첫날은 세지 않음 — 등락 수 n 과 같은 날들).
+// ulcer = √(dd² 의 평균) — 흔히 울서 지수(Ulcer Index)라 부르는 셈. 최대 낙폭은 가장 깊은 한 점만 보지만, 이 값은 얼마나 깊이 · 얼마나 오래 고점 아래 있었는지를 함께 담는다.
+// under = 고점보다 낮게 마친 날 수, run = 고점 아래로 이어진 가장 긴 구간(거래일, 그 구간의 고점 날 → 마지막 날, 기간 끝까지 못 되찾았으면 open = true).
+// 지난 기록의 모양일 뿐이며 앞으로의 위험을 말해 주지 않는다. rkrStats 는 그대로 두고 따로 센다(rkrcmp.js 값이 바뀌지 않게).
+function rkrUw(R) {
+  if (!Array.isArray(R) || R.length < 3) return null;
+  const n = R.length - 1; let peak = R[0], sq = 0, under = 0, cur = 0, curFrom = null, best = 0, bFrom = null, bTo = null;
+  for (let i = 1; i <= n; i++) {
+    if (R[i].c >= peak.c) { peak = R[i]; cur = 0; curFrom = null; continue; }   // 고점과 같거나 넘으면 되찾은 것
+    const dd = (R[i].c / peak.c - 1) * 100; sq += dd * dd; under++;
+    if (!cur) curFrom = peak.d; cur++;
+    if (cur > best) { best = cur; bFrom = curFrom; bTo = R[i].d; }
+  }
+  const open = cur > 0 && cur === best && bFrom === curFrom;   // 가장 긴 구간이 기간 끝까지 이어짐(아직 못 되찾음)
+  return { n, ulcer: Math.sqrt(sq / n), under, share: under / n * 100, run: best, runFrom: bFrom, runTo: bTo, open, now: cur };
+}
 // ── 블록 부트스트랩 범위(2026-12-23 10:31 개발 작업, 고정 규칙 7-6) ──
 // 하루 등락을 RKR_BLOCK(20)거래일씩 이어진 묶음으로 다시 뽑아(이동 블록, 복원 추출) 같은 길이의 가짜 기록을 RKR_BOOT(1,000)개 만들고, 그 "흔들림 1 만큼에" 값의 아래 2.5% ~ 위 2.5% 를 범위로 삼는다.
 // 날마다 독립이라고 본 식(Lo 2002)과 달리, 묶음 안에서 며칠씩 이어지는 흐름·흔들림 몰림을 그대로 둔 채 잰다. 20거래일·1,000회는 표시용 관습값이며 결과를 보고 바꾸지 않는다(규칙 7-9).
@@ -154,6 +171,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     row("흔들림 1 만큼에", "샤프 비율 방식 · 아래는 어림 범위와 묶어 다시 뽑은 범위", ratio);
     row("내린 쪽 1 만큼에", "소르티노 방식 · 아래는 묶어 다시 뽑은 범위", (c, X) => { add(c, "span", rat(X.sortino), col(X.sortino)); if (X.sortino != null && X.sbt) { add(c, "small", "묶어 뽑으면", "rkrbt"); add(c, "small", rat(X.sbt.lo) + " ~ " + rat(X.sbt.hi), "rkrbt"); } });
     row("낙폭 1 만큼에", "기간 등락 ÷ 최대 낙폭", (c, X) => add(c, "span", rat(X.perMdd), col(X.perMdd)));
+    // 2026-12-30 08:10: 고점 아래 머문 깊이 · 길이(rkrUw). QQQ 도 같은 날짜 범위(rb)로 센다.
+    S.uw = rkrUw(R); if (Q) Q.uw = rkrUw(rb);
+    row("낙폭 깊이 · 길이", "울서 지수 · 고점 대비 낙폭² 평균의 √", (c, X) => { if (!X.uw) { add(c, "span", "—"); return; } add(c, "span", plain(X.uw.ulcer), "num"); });
+    row("고점 아래 머문 날", "아래는 가장 길게(최장) 이어진 구간 — 그 고점 날 · 마지막 날", (c, X) => { const u = X.uw; if (!u) { add(c, "span", "—"); return; }
+      add(c, "span", u.under + " / " + u.n + "일", "num"); add(c, "small", Math.round(u.share) + "%");
+      if (u.run) { add(c, "small", "최장 " + u.run + "거래일"); add(c, "small", ymd(u.runFrom) + " 고점부터"); add(c, "small", u.open ? "아직 못 되찾음" : ymd(u.runTo) + "까지"); } });
     if (Q && S.sharpe != null && Q.sharpe != null) {
       const apart = S.lo > Q.hi || S.hi < Q.lo;
       add(box, "p", "같은 날짜 범위의 " + RKR_REF + " 는 " + rat(Q.sharpe) + " (" + rat(Q.lo) + " ~ " + rat(Q.hi) + "). " + (apart ? "두 어림 범위가 겹치지 않습니다." : "두 어림 범위가 겹쳐, 어느 쪽이 높았다고 말하기 어렵습니다."), "cddq");
@@ -165,7 +188,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (typeof cmp !== "undefined" && typeof order !== "undefined" && Array.isArray(order) && order.length > 1) { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartRkrGo"; go.dataset.n = String(span); go.style.alignSelf = "flex-start"; }   // 누르면 rkrcmp.js 가 비교 탭 "수익·흔들림" 표를 같은 기간으로 연다(2026-12-23)
     add(box, "small", "변동성 = 하루 등락률(전일 종가 대비)의 표본 표준편차 × √252. 내린 쪽 흔들림 = 0% 아래로 내린 날의 등락만 제곱해 전체 날 수로 나눈 뒤 √ · × √252. "
       + "\"흔들림 1 만큼에\" = (하루 평균 등락 × 252) ÷ 변동성 — 흔히 샤프 비율이라 부르는 셈법이며 무위험 금리는 0% 로 두었습니다. \"내린 쪽 1 만큼에\" = 같은 분자 ÷ 내린 쪽 흔들림(소르티노 방식). "
-      + "\"낙폭 1 만큼에\" = 기간 등락 ÷ 최대 낙폭의 크기(1년 치로 바꾸지 않음). 어림 범위 = 값 ± 1.96 × 표준오차, 표준오차 = √((1 + 하루 비율² ÷ 2) ÷ 날 수) × √252 — 날마다의 등락이 서로 독립이라고 본 어림이라 실제 불확실성은 더 클 수 있습니다. "
+      + "\"낙폭 1 만큼에\" = 기간 등락 ÷ 최대 낙폭의 크기(1년 치로 바꾸지 않음). "
+      + "\"낙폭 깊이 · 길이\" = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균 낸 뒤 √ — 흔히 울서 지수라 부르며, 가장 깊은 한 점만 보는 최대 낙폭과 달리 얼마나 깊이 · 오래 고점 아래 있었는지를 함께 담습니다(0 = 날마다 고점에서 마침). \"고점 아래 머문 날\" = 그때까지의 최고 종가보다 낮게 마친 날 수, 가장 길게 = 고점 아래로 이어진 가장 긴 거래일 수(고점은 센 기간 첫날부터만 봅니다 — 그 전 고점은 모름). 어림 범위 = 값 ± 1.96 × 표준오차, 표준오차 = √((1 + 하루 비율² ÷ 2) ÷ 날 수) × √252 — 날마다의 등락이 서로 독립이라고 본 어림이라 실제 불확실성은 더 클 수 있습니다. "
       + "1년 남짓한 기록으로는 이 범위가 넓어 종목 사이 크고 작음을 가리기 어렵습니다. "
       + "\"묶어 뽑으면\" 범위(블록 부트스트랩) = 하루 등락을 " + RKR_BLOCK + "거래일씩 이어진 묶음으로 다시 뽑아 같은 길이의 기록 " + RKR_BOOT.toLocaleString("en-US") + "개를 만들고 그 값들의 아래 2.5% ~ 위 2.5% 를 잡은 것 — 며칠씩 이어지는 흐름과 흔들림 몰림을 묶음 안에 그대로 둔 채 잽니다(" + RKR_BLOCK + "거래일·" + RKR_BOOT.toLocaleString("en-US") + "번은 정해 둔 관습값). "
       + RKR_REF + " 와의 차이는 두 종목의 같은 날을 함께 뽑아 잰 것이라, 둘이 같이 움직인 만큼은 범위에서 빠집니다. 다시 뽑기는 난수를 써서 범위 끝이 0.1 안팎 달라질 수 있어(같은 날짜 범위면 늘 같은 값이 나오게 고정해 둠), 끝이 0 에서 " + RKR_NEAR + " 안쪽이면 벗어났다고 적지 않습니다. "
