@@ -2,6 +2,7 @@
 // 셈과 표는 바꾸지 않는다: zonecmp.js · rkrcmp.js · macdcmp.js 가 그린 칸의 작은 글씨(small)를 CSS 로 감추고, 펼친 줄에는 그 칸들의 글과 설명(title, 휴대폰에서는 볼 길이 없던 것)을 그대로 옮긴다.
 // 지킬 것: 노란 글씨 등 주의가 필요한 작은 글씨(RSM_TABLES 의 keep)는 줄인 모습에서도 감추지 않는다(고정 규칙 7-10 · 10절).
 // 폭 600px 미만(휴대폰)에서만 쓴다. 그보다 넓으면 작은 글씨가 넉넉히 들어가 예전 표 그대로다. "한 줄로 | 모두 보기"는 세 표가 같이 바뀌고 이 기기에 기억("cmp-row-slim" = "1" 한 줄로 | "0" 모두 보기, 처음은 한 줄로). 펼친 종목은 기억하지 않는다.
+// 2026-12-29 11:50 개발 작업: "더 보기 ▾" 단추가 종목 칸(61px · 360px 56px)보다 12px 넓어 옆 RSI 칸으로 삐져나가던 것 — 왼쪽 여백을 clamp(0, 칸 폭 − 4.2em, 29px)로 줄여 칸 안에 들어오게(넉넉하면 예전처럼 티커 글자 줄에 맞춤, 글자 크기를 키워도 em 이라 함께 맞춰짐).
 // 이 파일을 빼거나 실패하면 예전 표 그대로다. 커넥터는 부르지 않는다. rsmSpans · rsmLabel 은 node 로 테스트할 수 있다.
 const RSM_KEY = "cmp-row-slim", RSM_TABLES = [
   ["cmpZonTable", "cmpZonWrap", ["td.zncon small.znczone", "td small.zncpart"]],
@@ -25,12 +26,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     + on("tbody td small") + "," + on("tbody th small") + "," + on("thead small") + "{display:none}" + keep + "{display:block}" + on("tbody th small") + "{padding-bottom:1px}"
     + on("tbody td") + "{cursor:pointer;-webkit-tap-highlight-color:transparent}" + on("tbody td.num") + "{font-size:13.5px}"
     + on("tbody th .go") + "{min-height:0;padding-top:8px;padding-bottom:1px}"
-    + "html.rsmon .rsmgo{display:block!important;min-height:22px;padding:0 2px 6px 29px;font-size:11px;line-height:1.4;font-weight:400;color:var(--soft);text-align:left;white-space:nowrap}"
+    + "html.rsmon .rsmgo{display:block!important;min-height:22px;padding:0 0 6px clamp(0px,calc(100% - 4.2em),29px);font-size:11px;line-height:1.4;font-weight:400;color:var(--soft);text-align:left;white-space:nowrap}"
     + "html.rsmon .rsmrow{display:table-row!important}html.rsmon tr.rsmopen>*{border-bottom-color:transparent!important}"
     + on("tr.rsmrow td") + "{padding:0 12px 12px;white-space:normal;text-align:left;cursor:auto;font-family:var(--body)}"
     + ".rsmrow dl{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);display:flex;flex-direction:column;gap:9px}.rsmrow dl>div{display:flex;flex-direction:column;gap:1px}"
     + ".rsmrow dt{font-size:12px;line-height:1.5;color:var(--soft)}.rsmrow dd{margin:0;font-size:13.5px;line-height:1.5;color:var(--ink);white-space:normal;word-break:keep-all;overflow-wrap:anywhere}.rsmrow dd.rsmt{font-size:12px;color:var(--muted)}.rsmrow dd b{font-weight:600}.rsmrow dd b.rsmw{font-weight:400;color:var(--ma5)}"
-    + "@media (max-width:379.98px){html.rsmon .rsmgo{padding-left:22px}}}";
+    + "@media (max-width:379.98px){html.rsmon .rsmgo{padding-left:clamp(0px,calc(100% - 4.2em),22px)}}}";
   document.head.appendChild(css);
 
   // 칸 하나 → {v 큰 글씨, s [{t 작은 글씨, w 주의 색인지}], n 설명}
