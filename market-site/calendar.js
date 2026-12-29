@@ -129,6 +129,18 @@ function calDivYield(sum12, close, firstDay, yearAgo) {
 }
 // ── 한 달 달력(2026-12-22 16:31 개발 작업, 로드맵 Q) — 계산만 하는 함수 ──
 // 일정 하나의 달력 칸 = 목록의 날짜 머리와 같은 날: 시각이 있는 일정은 한국 날짜, 시각이 없는 일정(실적·휴장·배당)은 미국 날짜. ms 는 calKst 의 값
+// 2026-12-30 02:10 개발 작업: 날짜 머리의 "오늘 · 내일 · n일 뒤". 예전에는 모든 일정을 한국 날짜로 견주고 0 이하를 다 "오늘"이라 해서,
+// 미국 날짜 일정(실적·배당·휴장)이 한국 새벽에 하루 앞당겨지고(미국 12/31 이 한국 12/30 새벽에 "내일"), 지난 일정(어제 배당락 등)도 "오늘"로 보였다.
+// 이제 미국 날짜 일정(k.us)은 미국 동부 오늘과, 시각이 있는 일정은 한국 오늘과 견주고, 지난 날은 "어제 · 지남" / "n일 전 · 지남".
+function calDayRel(k, now) {
+  if (!k || !isFinite(k.ms) || !isFinite(now)) return { text: "", past: false, days: NaN };
+  let a, b;
+  if (k.us) { a = new Date(k.ms).toISOString().slice(0, 10); try { b = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(now)); } catch (e) { b = new Date(now - 5 * 3600000).toISOString().slice(0, 10); } }
+  else { a = calMonthDay(k.ms); b = calMonthDay(now); }
+  const days = Math.round((Date.parse(a + "T00:00:00Z") - Date.parse(b + "T00:00:00Z")) / 86400000);
+  if (!isFinite(days)) return { text: "", past: false, days: NaN };
+  return { days, past: days < 0, text: days < -1 ? (-days) + "일 전 · 지남" : days === -1 ? "어제 · 지남" : days === 0 ? "오늘" : days === 1 ? "내일" : days + "일 뒤" };
+}
 function calMonthDay(ms) { return new Date(ms + 9 * 3600000).toISOString().slice(0, 10); }
 // "2026-12" 에 n 달을 더한 달
 function calMonthAdd(ym, n) { const t = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + n; return Math.floor(t / 12) + "-" + String(t % 12 + 1).padStart(2, "0"); }
@@ -330,8 +342,8 @@ if (typeof document !== "undefined") (function () {
     const shown = C.view === "month" && list.length ? monthBox(entries, now) : entries;   // 달력이면 고른 날의 일정만 아래에
     let lastDay = "", ul = null;
     shown.forEach(({ it, k }) => {
-      if (k.day !== lastDay) { lastDay = k.day; const days = Math.round((Date.parse(new Date(k.ms + 9 * 3600000).toISOString().slice(0, 10)) - Date.parse(new Date(now + 9 * 3600000).toISOString().slice(0, 10))) / 86400000);
-        const h = el("div", "calday"); h.dataset.caldayh = calMonthDay(k.ms); h.appendChild(el("b", "", k.day + (k.us ? " 미국 날짜" : ""))); h.appendChild(el("span", "", days <= 0 ? "오늘" : days === 1 ? "내일" : days + "일 뒤")); box.appendChild(h); ul = el("ul", "callist"); box.appendChild(ul); }
+      if (k.day !== lastDay) { lastDay = k.day; 
+        const h = el("div", "calday"); h.dataset.caldayh = calMonthDay(k.ms); h.appendChild(el("b", "", k.day + (k.us ? " 미국 날짜" : ""))); { const r = calDayRel(k, now); const sp = el("span", r.past ? "calpast" : "", r.text); if (k.us) sp.title = "미국 동부 날짜 기준"; h.appendChild(sp); } box.appendChild(h); ul = el("ul", "callist"); box.appendChild(ul); }
       const li = el("li", "calitem cal-" + it.kind), top = el("div", "caltop");
       top.appendChild(el("span", "caltag", CAL_KINDS[it.kind]));
       const st = calStars(it, C.caps[it.sym]), sv = el("span", "calstar s" + st.n, calStarText(st.n)); sv.setAttribute("aria-label", "증시 영향 중요도 별 " + st.n + "개"); sv.title = st.why; top.appendChild(sv);
