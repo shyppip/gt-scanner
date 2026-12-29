@@ -4,8 +4,9 @@
 //           분위수 표(아래 1% ~ 위 1%), 가장 크게 오른·내린 날, 평균에서 표준편차의 2배·3배 넘게 벗어난 날 수와 종 모양(정규분포)이라면 나왔을 날 수.
 // movesize.js("오늘 움직임, 평소와 견주면")는 크기(절댓값)만 센다 — 이 칸은 오름·내림을 나눠 분포 전체를 본다.
 // 지난 기록을 세기만 한다 — 다음 날 방향·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-30 06:10: 끝 5% 평균(기대 손실 · ES) 한 줄(rtdTail · #chartRtdTail) — 아래 5% · 위 5% 분위수 너머 값들의 평균.
 // 2026-12-30: 치우침(왜도)·꼬리 두께(초과 첨도) 한 줄(rtdShape) — 하루 등락일 때만 표준오차 2배 기준으로 판단 말을 붙임.
-// ytdview.js 다음에 불러온다. rtdRets·rtdWindow·rtdQuant·rtdStep·rtdBins·rtdStats·rtdPlace 는 node 로 테스트할 수 있다.
+// ytdview.js 다음에 불러온다. rtdRets·rtdWindow·rtdQuant·rtdStep·rtdBins·rtdStats·rtdPlace·rtdTail 는 node 로 테스트할 수 있다.
 const RTD_SPANS = [["1년", 252], ["전체", 0]], RTD_HS = [[1, "하루"], [5, "5거래일"], [20, "20거래일"]], RTD_MIN = 60;   // 표시용 관습값(60개 미만이면 세지 않음)
 const RTD_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10, 15, 20, 25, 50], RTD_HALF = 6, RTD_CORE = 4;   // 막대 한 칸의 폭 후보(%p). 0 을 가운데 두고 양쪽 6칸 + 그 밖 1칸씩 = 14칸, 아래 5% ~ 위 5% 범위가 양쪽 4칸 안에 들게 폭을 고른다
 const RTD_QS = [1, 5, 25, 50, 75, 95, 99], RTD_N2 = 0.0455003, RTD_N3 = 0.0026998;   // 정규분포에서 평균 ± 표준편차 2배·3배 밖에 놓일 비율
@@ -61,6 +62,15 @@ function rtdShape(vals) {
   const ses = Math.sqrt(6 * n * (n - 1) / ((n - 2) * (n + 1) * (n + 3))), sek = 2 * ses * Math.sqrt((n * n - 1) / ((n - 3) * (n + 5)));
   return { n, skew: A.G1, kurt: A.G2, ses, sek, far: v[far], skewX: B ? B.G1 : null, kurtX: B ? B.G2 : null };
 }
+// 끝 5% 평균(2026-12-30 06:10 개발 작업, 기대 손실 · ES 라 부르는 값). 값 배열(%) → 아래 끝: 아래 p% 분위수 이하인 값들의 평균, 위 끝: 위 p% 분위수 이상인 값들의 평균.
+// 분위수는 rtdQuant(선형 보간)와 같은 값을 쓰고, 경계와 같은 값은 끝에 넣는다. 끝에 든 값이 RTD_TAIL_MIN 개 미만이면 그쪽 평균은 null(표본 부족)
+const RTD_TAIL_P = 5, RTD_TAIL_MIN = 10;
+function rtdTail(vals, p = RTD_TAIL_P, min = RTD_TAIL_MIN) {
+  const v = (Array.isArray(vals) ? vals : []).filter(x => typeof x === "number" && isFinite(x)), n = v.length; if (!n) return null;
+  const s = v.slice().sort((a, b) => a - b), qlo = rtdQuant(s, p), qhi = rtdQuant(s, 100 - p);
+  const lo = s.filter(x => x <= qlo), hi = s.filter(x => x >= qhi), avg = a => a.reduce((t, x) => t + x, 0) / a.length;
+  return { n, p, qlo, qhi, nLo: lo.length, nHi: hi.length, esLo: lo.length >= min ? avg(lo) : null, esHi: hi.length >= min ? avg(hi) : null, worst: s[0], best: s[n - 1] };
+}
 // 값 v 가 다른 값들(자기 자신 1개는 뺌) 가운데 어디인지: 더 낮았던 개수·더 높았던 개수·같은 개수, 아래에서 몇 %(같은 값은 절반씩)
 function rtdPlace(rets, v) {
   const L = (Array.isArray(rets) ? rets : []).filter(x => x && isFinite(x.r)); let below = 0, above = 0, same = -1;
@@ -68,7 +78,7 @@ function rtdPlace(rets, v) {
   if (same < 0) same = 0; const m = below + above + same;
   return { below, above, same, others: m, pct: m ? (below + same / 2) / m * 100 : null };
 }
-if (typeof module !== "undefined") module.exports = { rtdRets, rtdWindow, rtdQuant, rtdStep, rtdBins, rtdStats, rtdPlace, rtdShape, RTD_MIN, RTD_HALF, RTD_STEPS };
+if (typeof module !== "undefined") module.exports = { rtdRets, rtdWindow, rtdQuant, rtdStep, rtdBins, rtdStats, rtdPlace, rtdShape, rtdTail, RTD_TAIL_P, RTD_TAIL_MIN, RTD_MIN, RTD_HALF, RTD_STEPS };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   let span = 252, hz = 1;
@@ -130,6 +140,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 분위수 표
     const qb = add(box, "div", null, "rtdq"); qb.setAttribute("role", "group"); qb.setAttribute("aria-label", "분위수");
     [[1, "아래 1%"], [5, "아래 5%"], [25, "아래 25%"], [50, "가운데"], [75, "위 25%"], [95, "위 5%"], [99, "위 1%"]].forEach(([p, t]) => { const c = add(qb, "div"); add(c, "span", t); add(c, "b", pct(Q[p], 2), "num"); });
+    // 2026-12-30 06:10 개발 작업: 끝 5% 평균(기대 손실) — "아래 5%" 는 경계일 뿐이라, 그 너머로 갔던 날들이 평균 얼마였는지 한 줄
+    { const T = rtdTail(W.map(x => x.r)); if (T) { const u = hz > 1 ? "구간" : "날", tp = add(box, "p", null, "cddq"); tp.id = "chartRtdTail";
+      const side = (es, q, k, word, bad) => es == null ? word + " 끝 " + T.p + "%(" + k + "개)는 표본 부족이라 평균을 적지 않음"
+        : word + " 끝 " + T.p + "% " + u + " " + k + "개 평균 " + pct(es, 2) + "(경계 " + pct(q, 2) + "보다 " + Math.abs(es - q).toFixed(2) + "%p 더 " + bad + ")";
+      tp.textContent = "끝 5% 평균(기대 손실): " + side(T.esLo, T.qlo, T.nLo, "가장 나빴던", "내림") + " · " + side(T.esHi, T.qhi, T.nHi, "가장 좋았던", "오름") + "."; } }
     add(box, "p", "평균에서 표준편차(" + S.sd.toFixed(2) + "%p)의 2배 넘게 벗어난 것 " + S.t2 + "개(내림 쪽 " + S.t2dn + " · 오름 쪽 " + (S.t2 - S.t2dn) + ") — 종 모양(정규분포)이었다면 약 " + S.e2.toFixed(1) + "개. 3배 넘게는 " + S.t3 + "개(내림 쪽 " + S.t3dn + " · 오름 쪽 " + (S.t3 - S.t3dn) + ") — 정규분포라면 약 " + S.e3.toFixed(1) + "개."
       + (hz > 1 ? " 겹쳐 센 값이라 큰 움직임 하나가 여러 번 세어집니다." : ""), "cddq");
     // 2026-12-30 03:53 개발 작업: 치우침(왜도)·꼬리 두께(초과 첨도) 한 줄 — 위 "2배·3배" 개수를 한 숫자로 줄인 참고 값
@@ -145,6 +160,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (typeof cmp !== "undefined" && typeof order !== "undefined" && Array.isArray(order) && order.length > 1) { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartRtdGo"; go.dataset.n = String(span); go.dataset.h = String(hz); }   // 누르면 distcmp.js 가 비교 탭 "분포" 표를 같은 기간·길이로 연다(2026-12-23)
     add(box, "small", (hz > 1 ? hname + " 등락 = " + hz + "거래일 전 종가 대비 그날 종가. " : "하루 등락 = 전일 종가 대비 그날 종가(정규장 종가끼리). ")
       + "\"아래 5%\" = 스무 번에 한 번꼴로 이 값보다 더 내렸다는 뜻(분위수, 값 사이는 곧게 이어 읽음). 막대 = 구간별 개수(한 칸 " + num(st) + "%p, 아래 값은 들고 위 값은 안 듦 — 0.00% 는 \"0% ~\" 칸), 점선 = 0%, 파란 테두리 = 마지막 값이 든 칸. "
+      + "끝 5% 평균(기대 손실) = 아래 5% 값 이하였던 것들만 모은 평균 — \"스무 번에 한 번 나쁜 때가 오면 평균 이만큼\"이라는 지난 기록(위 끝은 거꾸로). "
       + "표준편차의 2배·3배 비교는 실제 등락이 종 모양보다 양 끝이 두꺼운지 보는 참고 값입니다. 치우침 = 0 이면 좌우 대칭, 음수면 크게 내린 쪽 꼬리가 더 긺. 꼬리 두께 = 종 모양이면 0, 클수록 아주 큰 움직임이 더 잦음(둘 다 표본 보정값, 큰 값 하나에 크게 흔들림). "
       + "센 것 " + W.length + "개(" + W[0].d + " ~ " + last.d + "), 저장된 확정 일봉 종가(분할 조정, 배당 미반영) 기준이라 받아 둔 지금 가격은 넣지 않았습니다. "
       + "지난 기록을 센 것일 뿐 앞으로의 등락 범위나 확률이 아니며, 매수·매도 추천이 아닙니다.");
