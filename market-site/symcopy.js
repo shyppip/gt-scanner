@@ -296,7 +296,7 @@ function sycText(o) {
     if (N.fed) L.push("FOMC 금리 결정 " + D(N.fed.date));
   }
   head("옵션 시장"); L.push(...sycOpt(o.odds && o.odds.op)); head("뉴스 분위기"); L.push(...sycMood(o.odds && o.odds.mood, o.etf));
-  const b = o.brief; if (b) { head("내 브리핑(" + (o.briefDay || "날짜 없음") + ")"); [[null, [b.role, b.theme].filter(Boolean).join(" · ")], ["촉매", b.catalyst], ["다음 일정", typeof glBriefDue === "function" && typeof window !== "undefined" ? glBriefDue(b.next_event, o.briefDay, o.today, window.RPD) : b.next_event]].forEach(([k, t]) => { if (t) L.push((k ? k + ": " : "") + t); });
+  const b = o.brief; if (b) { head("내 브리핑(" + (o.briefDay || "날짜 없음") + ")"); L.push(...sycBriefAge(o.briefAge)); [[null, [b.role, b.theme].filter(Boolean).join(" · ")], ["촉매", b.catalyst], ["다음 일정", typeof glBriefDue === "function" && typeof window !== "undefined" ? glBriefDue(b.next_event, o.briefDay, o.today, window.RPD) : b.next_event]].forEach(([k, t]) => { if (t) L.push((k ? k + ": " : "") + t); });
     const BM = sycBriefMove(b, R, o.live, o.q ? sycRows(o.q) : null, o.sym);
     L.push(...sycBriefLines(BM, P, sycUsd, o.kst || (ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " "))));
     if (o.te) L.push(...sycThemeEtf(b, o.te.themes, o.te.got, o.te.E, o.sym, o.te.now, BM)); }
@@ -307,7 +307,16 @@ function sycText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, sycBriefMove, sycBriefLines, sycThemeEtf, SYC_TE_KEEP, sycText };
+// 2026-12-30 03:31 개발 작업: "내 브리핑" 칸 맨 앞에 브리핑을 가져온 뒤 지난 시간과, 오래됐으면 알림 한 줄.
+// A = report.js 의 reportAge(fetched_at_kst, now) 결과 | null(시각을 못 읽음 → 줄 없음, 예전 글 그대로). 기준(84시간)은 report.js RPT_STALE_H 그대로.
+// 붙여 넣은 글을 읽는 쪽(Claude 대화 등)이 11일 전 브리핑을 오늘 것으로 읽지 않게 하려는 것.
+function sycBriefAge(A) {
+  if (!A || typeof A.text !== "string") return [];
+  const L = ["가져온 때: " + A.text + (A.fetched ? "(" + A.fetched + " 한국시간)" : "")];
+  if (A.stale) L.push("주의: 이 브리핑은 " + A.text + "에 가져온 뒤로 바뀌지 않음 — 역할 · 촉매 · 다음 일정이 지금과 다를 수 있음(원문 최신 요약 확인 필요)");
+  return L;
+}
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
@@ -323,6 +332,8 @@ if (typeof document !== "undefined") (() => {
   // report.js 의 전역 R(브리핑). fill 안에서는 R 이 저장 일봉 이름이라 밖에서 읽는다.
   const sycRepThemes = () => (typeof R !== "undefined" && R && R.state === "ok" && R.data && Array.isArray(R.data.themes) ? R.data.themes : null);
   const kst = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ");
+  // 브리핑을 가져온 시각(report.json fetched_at_kst)의 나이. reportAge 가 없거나 못 읽으면 null.
+  const sycRepAge = () => { try { const f = typeof R !== "undefined" && R && R.state === "ok" && R.data ? R.data.fetched_at_kst : null; const A = typeof reportAge === "function" ? reportAge(f, Date.now()) : null; return A ? Object.assign({ fetched: String(f).trim() }, A) : null; } catch (e) { return null; } };
   function fill() {
     if (panel.hidden || !now) return;
     const b = books[now.sym]; if (!b) return;
@@ -331,7 +342,7 @@ if (typeof document !== "undefined") (() => {
     let kind = null; try { kind = now.etf && typeof window.glEtfKind === "function" ? window.glEtfKind(now.sym, b, typeof X !== "undefined" && X.data && Array.isArray(X.data.items) ? X.data.items : null, typeof etfCat === "function" ? etfCat : null) : null; } catch (e) { kind = null; }
     let fee = null, feeState = ""; if (now.etf) { feeState = typeof EKF !== "undefined" && EKF ? EKF.state : "failed"; try { fee = typeof xFeeOf === "function" ? xFeeOf(now.sym) : null; } catch (e) { fee = null; } sycFeeEnsure(); }
     let od = null; try { od = window.odds && window.odds.give ? window.odds.give(now.sym) : null; } catch (e) { od = null; }
-    const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, kind, rows: R, q: books.QQQ ? books.QQQ.rows : null, spy: books.SPY ? books.SPY.rows : null, today: now.today, live, kst, fin: now.fin, fee, feeState, next: now.next, brief: now.brief, briefDay: now.briefDay,
+    const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, kind, rows: R, q: books.QQQ ? books.QQQ.rows : null, spy: books.SPY ? books.SPY.rows : null, today: now.today, live, kst, fin: now.fin, fee, feeState, next: now.next, brief: now.brief, briefDay: now.briefDay, briefAge: now.brief ? sycRepAge() : null,
       te: now.brief ? (() => { try { return { themes: sycRepThemes(), got: typeof window.rteGot === "function" ? window.rteGot() : null, E: window.RTE || null, now: Date.now() }; } catch (e) { return null; } })() : null,
       base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(now.sym) : null, source: cxpSource(metas, [now.sym]), ask });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
