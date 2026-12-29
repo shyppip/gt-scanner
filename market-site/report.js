@@ -10,6 +10,20 @@ function baselineLabel(text) {
   return t.indexOf("close ") === 0 ? t.slice(6).replace(/ \(/, " 종가 (") : t;   // "close 2026-12-17 (GuruFocus …)" → "2026-12-17 종가 (GuruFocus …)"
 }
 
+// 2026-12-30 02:50 개발 작업: 옮겨 둔 브리핑이 얼마나 오래됐나. fetched = "YYYY-MM-DD HH:MM"(한국시간), now = ms.
+// 돌려주는 것: { h: 지난 시간, days: 지난 날 수(내림), text: "35분 전" · "5시간 전" · "12일 전", stale: RPT_STALE_H 시간 넘게 안 바뀜 } 또는 읽을 수 없으면 null.
+// 브리핑은 하루 한 번 나오고 주말에는 쉬므로 금요일 아침 → 월요일 아침(72시간)까지는 오래됐다고 하지 않는다. 미래 시각(기기 시계 어긋남)은 0 으로 본다.
+const RPT_STALE_H = 84;
+function reportAge(fetched, now) {
+  const m = typeof fetched === "string" && /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(fetched.trim()); if (!m || !isFinite(now)) return null;
+  const t = Date.parse(m[1] + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":00+09:00"); if (!isFinite(t)) return null;
+  const min = Math.max(0, Math.floor((now - t) / 60000)), h = min / 60, days = Math.floor(min / 1440);
+  const text = min < 60 ? min + "분 전" : min < 48 * 60 ? Math.floor(min / 60) + "시간 전" : days + "일 전";
+  return { h, days, text, stale: h > RPT_STALE_H };
+}
+if (typeof module !== "undefined") module.exports = { baselineLabel, reportAge };
+if (typeof document !== "undefined") { const st = document.createElement("style"); st.textContent = ".rbanner span.rstale{color:var(--ma5)}"; document.head.appendChild(st); }   // 오래된 브리핑 경고 색(news.js 의 .nstale 과 같은 색)
+
 async function loadReport() {
   try {
     const res = await fetch("data/report.json");
@@ -33,7 +47,7 @@ function renderReport() {
   if (R.state === "loading") { box.innerHTML = '<div class="soon"><p>브리핑을 불러오는 중…</p></div>'; return; }
   if (R.state === "failed") { box.innerHTML = '<div class="soon"><span class="state">읽기 실패</span><p>브리핑 요약 파일을 읽지 못했습니다. 페이지를 다시 열어 주세요.</p></div>'; return; }
   if (R.state === "empty") { box.innerHTML = '<div class="soon"><span class="state">내용 없음</span><p>옮겨 둔 브리핑 요약이 아직 없습니다. 매시간 자동 업데이트가 Google Drive 의 최신 요약을 가져옵니다.</p></div>'; return; }
-  const d = R.data;
+  const d = R.data, age = reportAge(d.fetched_at_kst, Date.now());
   const themes = d.themes.map(t => `<li class="rtheme">
       <div class="rhead"><span class="rrank num">${esc(t.rank)}</span><b>${esc(t.name)}</b></div>
       <div class="rtags"><span>브리핑 점수 <b class="num">${esc(t.score)}</b></span><span>브리핑 판정 <b>${esc(t.rating)}</b></span><span>${esc(t.group)}</span></div>
@@ -51,7 +65,8 @@ function renderReport() {
         <div><dt>다음 일정</dt><dd>${esc(s.next_event)}</dd></div>
       </dl></li>`; }).join("");
   box.innerHTML = `<div class="rbanner"><b>내 브리핑 요약(${esc(d.date_kst)}) 그대로 옮긴 것</b>
-      <span>출처: 내 Google Drive 의 「${esc(d.title)}」 요약 파일 ${esc(d.source_file)} · 가져온 시각 ${esc(d.fetched_at_kst)} KST</span></div>
+      <span>출처: 내 Google Drive 의 「${esc(d.title)}」 요약 파일 ${esc(d.source_file)} · 가져온 시각 ${esc(d.fetched_at_kst)} KST${age ? " (" + esc(age.text) + ")" : ""}</span>${age && age.stale ? `
+      <span class="rstale">이 요약은 ${esc(age.text)}에 가져온 뒤로 바뀌지 않았습니다. 그 뒤의 테마 순위 · 종목 후보 · 일정 변화는 여기에 없으니 원문(내 Google Drive)의 최신 요약을 확인해 주세요.</span>` : ""}</div>
     <h2 class="rh">테마 순위 <small>브리핑에 적힌 순서와 점수</small></h2><ol class="rlist">${themes}</ol>
     <h2 class="rh">종목 후보 <small>브리핑에 적힌 순서</small></h2><ol class="rlist">${stocks}</ol>
     <p class="foot">순위·점수·판정·촉매·일정은 모두 내 브리핑에 적힌 내용을 옮긴 것이며, 이 화면이 새로 계산하거나 보탠 것이 없습니다. "이 화면의 시세"만 저장된 일별 시세에서 가져온 값이고 브리핑 기준가와 기준일이 다를 수 있습니다. 브리핑의 무효화 조건·거시 지표·ETF 표는 옮기지 않았으니 원문에서 확인하세요.</p>`;
