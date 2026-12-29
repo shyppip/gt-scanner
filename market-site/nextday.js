@@ -12,6 +12,7 @@
 //   기간(1년 · 전체), 간격 5, 1.96 은 관습값으로 고정(고정 규칙 7-9). 비율은 표본 10번 미만이면 "표본 부족"(7-5), 범위에 50% 가 들면 "정확하다 · 예측력" 같은 말 금지(7-10).
 // 2026-12-29 19:50: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartNxdGo, data-n = 기간) — nxdcmp.js 가 듣고 비교 탭 "다음 날 이어짐 · 되돌림" 표를 같은 기간으로 연다(nxdcmp.js 의 nxcCount 가 없으면 단추 없음).
 // 2026-12-29 20:10: 표 아래 "시장 국면별로 나눠 보기"(접어 둠) — 조건이 된 날(오른 날 · 내린 날)의 SPY(없으면 QQQ, 고정 규칙 7-8) 종가가 그날까지의 200거래일 평균 위인지 아래인지로 나눠 ① 표를 다시 센다
+// 2026-12-29 20:50: 그 칸 맨 아래 "200일선 위 날만 · 200일선 아래 날만" 단추(.nxdrgo, data-n = 기간 · data-g = hi|lo) — nxdcmp.js 가 듣고 비교 탭 표를 같은 기간 · 같은 국면으로 연다.
 //   (nxdMkt · nxdCondReg, 앞을 보지 않음 — odds.js odRegime 과 같은 200일 방식). 200일이 쌓이기 전 날은 "빠짐"으로 센다. 국면 기준(200일)도 관습값 고정.
 // movesize.js(mvReturns) · bigmove.js 다음에 불러온다. nxdWilson · nxdCut · nxdCond · nxdAcf · nxdVr · nxdSame · nxdWord 는 node 로 테스트할 수 있다.
 const NXD_SPANS = [["1년", 252], ["전체", 0]], NXD_MIN = 60, NXD_LAGS = 5, NXD_Q = 5, NXD_WMIN = 10, NXD_Z = 1.96;
@@ -116,6 +117,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + B + " .nxbar i{position:absolute;top:3px;bottom:3px;border-radius:2px}" + B + " .nxbar i.up{background:var(--up)}" + B + " .nxbar i.down{background:var(--down)}" + B + " .nxbar i.flat{background:var(--muted)}"
       + B + " .nxr.out .num{color:var(--ink);font-weight:600}"
       + B + " details.nxreg{border:1px solid var(--line);border-radius:10px;padding:6px 10px}" + B + " details.nxreg summary{cursor:pointer;font-size:13px;color:var(--ink);min-height:32px;display:flex;align-items:center}"
+      + B + " .nxrgo{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 4px}" + B + " .nxrgo .cddq{margin:0;flex-basis:100%}" + B + " .nxrgo .wbtn{white-space:normal}"
       + B + " .nxg{display:grid;grid-template-columns:minmax(0,1.05fr) repeat(3,minmax(0,1fr));gap:4px 6px;font-size:12px;color:var(--soft);align-items:start;margin-top:6px}"
       + B + " .nxg .h{font-size:11px;color:var(--muted);line-height:1.3}" + B + " .nxg .num{text-align:right;font-variant-numeric:tabular-nums}" + B + " .nxg small{display:block;font-size:10.5px;color:var(--muted);line-height:1.35}"
       + "@media (max-width:359.98px){" + B + " .nxg{gap:4px 4px;font-size:11px}" + B + " .nxt{gap:4px 5px;font-size:11.5px}" + B + " .nxr{grid-template-columns:40px minmax(0,1fr) 52px;gap:6px;font-size:11.5px}}";
@@ -170,6 +172,14 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       });
       add(dt, "p", "칸 = 다음 날 오른 비율 · 번 수 · 다음 날 평균 등락 · 95% 윌슨 구간 · 그 국면 \"모든 날\"(기준선)이 구간 안인지. 같은 국면 안에서 오른 날 · 내린 날 다음 날을 그 국면의 \"모든 날\"과 견줍니다. 국면 = 조건이 된 날(전날) " + mSym + "(" + (mSym === "SPY" ? "S&P 500 추종 ETF" : "나스닥 100 추종 ETF — SPY 시세가 없어 대신 씀") + ") 종가가 그날까지 200거래일 평균보다 위인지 아래인지 — 그날까지의 값만 씁니다(앞을 보지 않음)."
         + (G.na ? " " + mSym + " 200일이 쌓이기 전 또는 " + mSym + " 날짜가 없는 " + G.na + "번은 빠짐." : "") + " 한 국면이 " + NXD_WMIN + "번 미만이면 \"표본 부족\". 국면을 나누면 표본이 줄어 범위가 넓어지고, 두 국면 차이가 우연일 수도 있습니다. 200일은 관습값으로 고정했습니다.", "cddq");
+      if (typeof nxcCount === "function") {   // 2026-12-29 20:50: 이 국면 그대로 비교 탭 표로(nxdcmp.js 가 .nxdrgo 를 듣고 기간 · 국면을 맞춤)
+        const gw = add(dt, "div", null, "nxrgo"); gw.setAttribute("aria-label", "비교 탭에서 국면을 골라 관심종목 전체와 보기");
+        add(gw, "span", "비교 탭에서 관심종목 전체와 — ", "cddq");
+        [["hi", "200일선 위 날만"], ["lo", "200일선 아래 날만"]].forEach(([k, name]) => {
+          const b = add(gw, "button", name, "wbtn nxdrgo"); b.type = "button"; b.dataset.n = String(span); b.dataset.g = k;
+          b.setAttribute("aria-label", "비교 탭 다음 날 표를 전날 " + mSym + " " + name.replace(" 날만", "") + "인 날만으로 보기");
+        });
+      }
     }
     // ② 자기상관 막대 1 ~ 5거래일
     if (A) {

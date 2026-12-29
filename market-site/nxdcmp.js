@@ -3,6 +3,7 @@
 //   1거래일 자기상관(이분산 강건 ±1.96 × 표준오차 안이면 "구분 안 됨") · 오른 날 다음 날 오른 비율 · 내린 날 다음 날 오른 비율 · 모든 날(기준선) · 5거래일 분산비와 검정값.
 // 계산은 nxdCut · nxdCond · nxdAcf · nxdVr · nxdWord(nextday.js)와 mvReturns(movesize.js) — 두 화면 값이 늘 같다. 가격은 저장된 확정 일봉. 커넥터 · db 는 부르지 않는다.
 // 지난 기록을 센 것일 뿐 — 다음 날 방향 · 확률 · 예측 · 점수 · 순위 · 매수 · 매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-29 20:50: 차트 탭 "시장 국면별로 나눠 보기" 안 단추 .nxdrgo(data-n · data-g = hi|lo)도 듣고 기간과 함께 국면(setReg)까지 맞춘다. #chartNxdGo 는 국면을 바꾸지 않는다(예전 그대로).
 // 2026-12-29 19:50: 차트 탭 칸의 단추 #chartNxdGo(data-n = 기간)를 듣고 이 표를 같은 기간으로 열어 그 자리로 옮긴다(정렬 · 범위는 이 표에 있던 값 그대로).
 // 2026-12-29 20:31: "시장 국면" 고르기(모든 날 · SPY 200일선 위 · 아래 — SPY 가 없으면 QQQ, 차트 탭 칸과 같은 nxdMkt · nxdCondReg). 국면을 고르면 오른 날 · 내린 날 · 모든 날 ↑ 세 칸만 그 국면(조건이 된 전날의 국면) 값으로 바뀌고,
 //   자기상관 · 분산비는 이어진 날이 있어야 하는 셈이라 나누지 않고 기간 전체 값 그대로(머리글에 "전체"로 밝힘).
@@ -140,8 +141,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
-  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartNxdGo");
+  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartNxdGo, .nxdrgo");
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
-    else if (go) { if (go.dataset.n !== "") setSpan(+go.dataset.n); if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpNxdBox"); } }, true);   // 차트 탭 "오른 날 · 내린 날 다음 날" 칸의 단추(nextday.js #chartNxdGo, 2026-12-29 19:50): 같은 기간으로 연다. 누른 단추가 다시 그려지며 사라지므로 먼저(capture) 듣는다
+    else if (go) { if (go.dataset.n !== "") setSpan(+go.dataset.n); if (go.dataset.g) setReg(go.dataset.g); if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpNxdBox"); } }, true);   // 차트 탭 "오른 날 · 내린 날 다음 날" 칸의 단추(nextday.js #chartNxdGo, 2026-12-29 19:50): 같은 기간으로 연다. 누른 단추가 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
 })();
