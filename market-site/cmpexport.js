@@ -750,40 +750,46 @@ const cxpBmvPer = v => (cxpNum(v) ? Math.round(v * 100) + "%" : "–");
 const cxpBmvP100 = v => (cxpNum(v) ? cxpR2(v * 100) : null);
 const cxpBmvX = v => (cxpNum(v) ? (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "배" : "–");
 const cxpBmvEx = f => (f.ex !== "ex" ? "발표 날 포함" : f.exState === "ok" ? "발표 날 뺌" : f.exState === "failed" ? "발표 날 빼기 실패(포함한 값)" : "발표 날 읽는 중(포함한 값)");
-const cxpBmvNote = (r, f) => (!r.ok ? "저장 일봉이 " + r.have + "일뿐이라 평소 흔들림(직전 " + f.w + "거래일)을 셀 수 없음"
-  : [r.date && f.last && r.date !== f.last ? "마지막 거래일이 다름" : "", r.cnt && r.med == null ? "아직 " + f.h + "거래일 안 지남" : "", r.spN && r.apN < f.nmin ? "표본 부족" : "", f.span && r.total < f.span ? "기록이 1년보다 짧음(" + r.total + "거래일)" : ""].filter(Boolean).join(" / "));
+// 2026-12-29 15:10: f.tf === "w"(bigcmp.js 주봉 · 끝난 주)이면 글자의 "일 · 거래일 · 날"을 "주"로, CSV 맨 끝에 timeframe 칸(daily · weekly). 셈은 그대로 옮김.
+const cxpBmvU = f => (f.tf === "w" ? { w: true, u: "주", t: "주", bar: "주", last: "마지막 끝난 주", lastT: "마지막 끝난 주", ga: "가" } : { w: false, u: "일", t: "거래일", bar: "날", last: "마지막 날", lastT: "마지막 거래일", ga: "이" });   // ga = 받침에 맞춘 "이 · 가"
+const cxpBmvNote = (r, f) => (!r.ok ? (f.tf === "w" ? "끝난 주가 " + r.have + "주뿐이라 평소 흔들림(직전 " + f.w + "주)을 셀 수 없음" : "저장 일봉이 " + r.have + "일뿐이라 평소 흔들림(직전 " + f.w + "거래일)을 셀 수 없음")
+  : [r.date && f.last && r.date !== f.last ? cxpBmvU(f).lastT + cxpBmvU(f).ga + " 다름" : "", r.cnt && r.med == null ? "아직 " + f.h + cxpBmvU(f).t + " 안 지남" : "", r.spN && r.apN < f.nmin ? "표본 부족" : "", f.span && r.total < f.span ? "기록이 1년보다 짧음(" + r.total + "거래일)" : ""].filter(Boolean).join(" / "));
 function cxpBmvCsv(rows, o) {
   const f = o.bmv, out = [["ticker", "name", "type", "price_date", "side", "span", "days_after", "earnings_days", "counted_trading_days", "last_day_pct", "usual_move_sd_pct", "last_day_times_usual", "last_day_is_side",
     "times", "earnings_days_removed", "side_last_date", "side_trading_days_ago", "waiting", "after_median_pct", "after_mean_pct", "after_up_ratio_pct", "after_count",
-    "all_days_median_pct", "all_days_up_ratio_pct", "all_days_count", "gap_pct_p", "apart_count", "apart_up_ratio_pct", "wilson95_low_pct", "wilson95_high_pct", "note"]];
-  rows.forEach(r => out.push([r.sym, r.name || null, r.etf ? "ETF" : "주식", r.date || null, f.sideName, f.spanName, f.h, cxpBmvEx(f), r.ok ? r.total : null,
+    "all_days_median_pct", "all_days_up_ratio_pct", "all_days_count", "gap_pct_p", "apart_count", "apart_up_ratio_pct", "wilson95_low_pct", "wilson95_high_pct", "note", "timeframe"]];
+  rows.forEach(r => out.push([r.sym, r.name || null, r.etf ? "ETF" : "주식", r.date || null, f.sideName, f.spanName, f.h, f.tf === "w" ? "발표 낀 주 포함(주봉은 빼지 않음)" : cxpBmvEx(f), r.ok ? r.total : null,
     cxpR2(r.r), cxpR2(r.sd), cxpR2(r.z), r.ok ? (r.now ? "yes" : "no") : null,
     r.ok ? r.cnt : null, r.ok ? r.cut || 0 : null, r.ok && r.lastDay ? r.lastDay : null, r.ok && r.lastDay ? r.ago : null, r.ok ? r.wait : null,
     cxpR2(r.med), cxpR2(r.mean), cxpBmvP100(r.upR), r.ok ? r.spN : null, cxpR2(r.allMed), cxpBmvP100(r.allUp), r.ok ? r.allN : null, cxpR2(r.gap),
-    r.ok ? r.apN : null, cxpBmvP100(r.apUp), r.ci ? cxpBmvP100(r.ci[0]) : null, r.ci ? cxpBmvP100(r.ci[1]) : null, cxpBmvNote(r, f) || null]));
+    r.ok ? r.apN : null, cxpBmvP100(r.apUp), r.ci ? cxpBmvP100(r.ci[0]) : null, r.ci ? cxpBmvP100(r.ci[1]) : null, cxpBmvNote(r, f) || null, f.tf === "w" ? "weekly(일 · 거래일 칸의 단위는 끝난 주)" : "daily"]));
   return out;
 }
 function cxpBmvLines(rows, o) {
-  const f = o.bmv, L = [], nm = a => (a.length ? "(" + a.join("·") + ")" : ""), sn = f.sideName, h = f.h;
-  L.push(o.scope + " 크게 오른 날 · 내린 날 뒤 견주기 — " + sn + " · " + f.spanName + (f.span ? "(" + f.span + "거래일)" : "") + " · " + h + "거래일 뒤 · " + cxpBmvEx(f),
-    rows.length + "종목 · " + o.sort + " · 저장된 확정 일봉" + (f.last ? " " + f.last + "까지" : "") + (f.odd && f.odd.length ? "(마지막 거래일이 다른 종목은 줄에 적음)" : "") + " · 실시간 아님", "");
-  L.push(sn + " 모두 " + f.tot + "일" + (f.ex === "ex" && f.exState === "ok" ? "(실적 발표 날 뺌)" : "") + ". " + (!f.cn ? h + "거래일 뒤를 셀 수 있는 " + sn + "이 있는 종목 없음."
-    : h + "거래일 뒤 가운데 값이 모든 날보다 높았던 종목 " + f.hi.length + "개" + nm(f.hi) + " · 낮았던 종목 " + f.lo.length + "개" + nm(f.lo) + " · 거의 같았던 종목 " + f.same.length + "개" + nm(f.same) + " / " + f.cn + "개. "
-      + "서로 겹치지 않는 날이 " + f.nmin + "번 이상인 종목 " + f.enough.length + "개" + nm(f.enough) + " — 차이는 우연일 수 있음.")
-    + (f.now.length ? " 마지막 거래일이 " + sn + "인 종목: " + f.now.join("·") + "." : ""), "");
-  if (f.ex === "ex") L.push(f.exState === "ok" ? "실적 발표에 처음 반응한 날(장 마감 뒤 발표는 다음 거래일)을 " + sn + "에서 뺌" + (f.skipped.length ? ": " + rows.filter(r => r.ok && f.skipped.indexOf(r.sym) >= 0).map(r => r.sym + " " + (r.cut || 0) + "일").join(" · ") + " 빠짐." : ".")
+  const f = o.bmv, L = [], nm = a => (a.length ? "(" + a.join("·") + ")" : ""), sn = f.sideName, h = f.h, U = cxpBmvU(f), ago = (r) => (r.ago ? "(" + r.ago + U.t + " 전)" : "(" + U.lastT + ")");
+  L.push(o.scope + " 크게 오른 날 · 내린 날 뒤 견주기 — " + (U.w ? "주봉(끝난 주) · " : "") + sn + " · " + f.spanName + (f.span ? "(" + f.span + "거래일)" : "") + " · " + h + U.t + " 뒤" + (U.w ? "" : " · " + cxpBmvEx(f)),
+    rows.length + "종목 · " + o.sort + " · 저장된 확정 일봉" + (U.w ? "을 주로 묶음" : "") + (f.last ? " " + f.last + (U.w ? "에 끝난 주" : "") + "까지" : "") + (f.odd && f.odd.length ? "(" + U.lastT + U.ga + " 다른 종목은 줄에 적음)" : "") + " · 실시간 아님", "");
+  L.push(sn + " 모두 " + f.tot + U.u + (f.ex === "ex" && f.exState === "ok" ? "(실적 발표 날 뺌)" : "") + ". " + (!f.cn ? h + U.t + " 뒤를 셀 수 있는 " + sn + U.ga + " 있는 종목 없음."
+    : h + U.t + " 뒤 가운데 값이 모든 " + U.bar + "보다 높았던 종목 " + f.hi.length + "개" + nm(f.hi) + " · 낮았던 종목 " + f.lo.length + "개" + nm(f.lo) + " · 거의 같았던 종목 " + f.same.length + "개" + nm(f.same) + " / " + f.cn + "개. "
+      + "서로 겹치지 않는 " + U.bar + U.ga + " " + f.nmin + "번 이상인 종목 " + f.enough.length + "개" + nm(f.enough) + " — 차이는 우연일 수 있음.")
+    + (f.now.length ? " " + U.lastT + U.ga + " " + sn + "인 종목: " + f.now.join("·") + "." : ""), "");
+  if (U.w && f.cutW) L.push("아직 덜 끝난 마지막 주(" + f.cutW.from + "~" + f.cutW.to + ", " + f.cutW.days + "거래일)는 빼고 끝난 주만 셈.", "");
+  if (!U.w && f.ex === "ex") L.push(f.exState === "ok" ? "실적 발표에 처음 반응한 날(장 마감 뒤 발표는 다음 거래일)을 " + sn + "에서 뺌" + (f.skipped.length ? ": " + rows.filter(r => r.ok && f.skipped.indexOf(r.sym) >= 0).map(r => r.sym + " " + (r.cut || 0) + "일").join(" · ") + " 빠짐." : ".")
     + (f.noRec.length ? " 발표일 기록이 없어 그대로 센 종목: " + f.noRec.join(" · ") + "." : "") + " 발표 기록은 2025-05 무렵부터라 그 전 발표 날은 빼지 못함."
     : "실적 발표일 파일을 " + (f.exState === "failed" ? "읽지 못해" : "아직 읽는 중이라") + " 발표 날을 포함한 값임.", "");
   rows.forEach((r, i) => {
-    L.push((i + 1) + ". " + r.sym + (r.name ? " " + r.name : "") + (r.ok && r.date && f.last && r.date !== f.last ? " (" + r.date + "까지)" : ""));
+    L.push((i + 1) + ". " + r.sym + (r.name ? " " + r.name : "") + (r.ok && r.date && f.last && r.date !== f.last ? " (" + r.date + (U.w ? "에 끝난 주" : "") + "까지)" : ""));
     if (!r.ok) { L.push("   " + cxpBmvNote(r, f)); return; }
-    L.push("   마지막 날 " + cxpBmvX(r.z) + "(하루 " + cxpPct(r.r, 1) + " · 평소 ±" + (cxpNum(r.sd) ? r.sd.toFixed(1) : "–") + "%)" + (r.now ? "(그날이 " + sn + ")" : "") + " · " + sn + " " + r.cnt + "일" + (r.cut ? "(발표 날 " + r.cut + "일 뺌)" : "")
-      + (r.lastDay ? " · 최근 " + r.lastDay + (r.ago ? "(" + r.ago + "거래일 전)" : "(마지막 거래일)") : " · 센 기간에 없음") + (f.span && r.total < f.span ? " · 기록 " + r.total + "거래일" : ""),
-      "   " + h + "일 뒤 그런 날 뒤 가운데 " + (r.med == null ? "–" + (r.cnt ? "(아직 " + h + "거래일 안 지남)" : "") : cxpPct(r.med, 1) + "(오른 " + cxpBmvPer(r.upR) + " · 평균 " + cxpPct(r.mean, 1) + " · " + r.spN + "번" + (r.wait ? ", 대기 " + r.wait : "") + ")")
-      + " · 모든 날 " + cxpPct(r.allMed, 1) + "(오른 " + cxpBmvPer(r.allUp) + ")" + (r.gap == null ? "" : " · 차이 " + (Math.abs(r.gap) < 0.05 ? "0.0" : (r.gap < 0 ? "\u2212" : "+") + Math.abs(r.gap).toFixed(1)) + "%p")
-      + (r.spN ? " · " + (r.apN >= f.nmin && r.ci ? "겹침 없이 " + r.apN + "번 오른 " + cxpBmvPer(r.apUp) + "(95% " + cxpBmvPer(r.ci[0]) + "~" + cxpBmvPer(r.ci[1]) + ")" : "겹침 없는 날 " + r.apN + "번 — 표본 부족") : ""));
+    L.push("   " + U.last + " " + cxpBmvX(r.z) + "(" + (U.w ? "그 주 " : "하루 ") + cxpPct(r.r, 1) + " · 평소 ±" + (cxpNum(r.sd) ? r.sd.toFixed(1) : "–") + "%)" + (r.now ? (U.w ? "(그 주가 " : "(그날이 ") + sn + ")" : "") + " · " + sn + " " + r.cnt + U.u + (r.cut ? "(발표 날 " + r.cut + "일 뺌)" : "")
+      + (r.lastDay ? " · 최근 " + r.lastDay + (U.w ? "에 끝난 주" : "") + ago(r) : " · 센 기간에 없음") + (f.span && r.total < f.span ? " · 기록 " + r.total + "거래일" : ""),
+      "   " + h + U.u + " 뒤 그런 " + U.bar + " 뒤 가운데 " + (r.med == null ? "–" + (r.cnt ? "(아직 " + h + U.t + " 안 지남)" : "") : cxpPct(r.med, 1) + "(오른 " + cxpBmvPer(r.upR) + " · 평균 " + cxpPct(r.mean, 1) + " · " + r.spN + "번" + (r.wait ? ", 대기 " + r.wait : "") + ")")
+      + " · 모든 " + U.bar + " " + cxpPct(r.allMed, 1) + "(오른 " + cxpBmvPer(r.allUp) + ")" + (r.gap == null ? "" : " · 차이 " + (Math.abs(r.gap) < 0.05 ? "0.0" : (r.gap < 0 ? "\u2212" : "+") + Math.abs(r.gap).toFixed(1)) + "%p")
+      + (r.spN ? " · " + (r.apN >= f.nmin && r.ci ? "겹침 없이 " + r.apN + "번 오른 " + cxpBmvPer(r.apUp) + "(95% " + cxpBmvPer(r.ci[0]) + "~" + cxpBmvPer(r.ci[1]) + ")" : "겹침 없는 " + U.bar + " " + r.apN + "번 — 표본 부족") : ""));
   });
-  L.push("", "평소 흔들림 = 그날을 뺀 직전 " + f.w + "거래일 하루 등락률의 표준편차, 하루 등락이 그 " + f.k + "배 이상이면 크게 오른 · 내린 날(" + f.w + "일 · " + f.k + "배는 관습값으로 고정, 종목에 맞춰 고른 값 아님 — 차트 탭 \"크게 오른 날 · 내린 날 뒤\" 칸과 같은 셈). "
+  if (U.w) L.push("", "주봉 = 월~금 한 주로 묶은 봉, 주 등락 = 전 주 마지막 종가 → 그 주 마지막 종가. 평소 흔들림 = 그 주를 뺀 직전 " + f.w + "주 주간 등락률의 표준편차, 주 등락이 그 " + f.k + "배 이상이면 크게 오른 · 내린 주(" + f.w + "주 · " + f.k + "배는 관습값으로 고정, 종목에 맞춰 고른 값 아님 — 차트 탭 \"크게 오른 날 · 내린 날 뒤\" 칸의 \"주봉으로 보면\"과 같은 셈). "
+    + h + "주 뒤 = 그 주 마지막 종가에서 " + h + "주 뒤 마지막 종가까지 등락의 가운데 값, 모든 주 = 저장된 끝난 주 전체의 같은 값(견줄 기준). 대기 = 아직 " + h + "주가 안 지난 주. 95% 구간(윌슨) = 서로 " + h + "주 이상 떨어진 주가 " + f.nmin + "번 이상일 때만. "
+    + "주봉은 1년 · 전체 고르기와 실적 발표 날 빼기를 쓰지 않음(발표가 낀 주도 셈). 크게 움직인 주는 시장 전체 급변과 겹쳐 몰려 나오고 종목끼리 같이 움직여 서로 독립인 셈이 아님. 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아닙니다.");
+  else L.push("", "평소 흔들림 = 그날을 뺀 직전 " + f.w + "거래일 하루 등락률의 표준편차, 하루 등락이 그 " + f.k + "배 이상이면 크게 오른 · 내린 날(" + f.w + "일 · " + f.k + "배는 관습값으로 고정, 종목에 맞춰 고른 값 아님 — 차트 탭 \"크게 오른 날 · 내린 날 뒤\" 칸과 같은 셈). "
     + h + "일 뒤 = 그날 종가에서 " + h + "거래일 뒤 종가까지 등락의 가운데 값, 모든 날 = 같은 기간 모든 날의 같은 값(견줄 기준). 대기 = 아직 " + h + "거래일이 안 지난 날. 95% 구간(윌슨) = 서로 " + h + "거래일 이상 떨어진 날이 " + f.nmin + "번 이상일 때만. "
     + "크게 움직인 날은 실적 발표 · 시장 전체 급변과 겹쳐 몰려 나오고 종목끼리 같이 움직여 서로 독립인 셈이 아님. 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아닙니다.");
   return L;
@@ -893,7 +899,7 @@ if (typeof document !== "undefined") (() => {
       else if (kind === "trl") note.textContent = "화면에 고른 보기 그대로 " + rows.length + "종목" + (now.trl.view === "mine" ? " · 내 산 기록에서 나온 값이 들어 있음" : "") + (fmt === "csv" ? " · 가격은 달러, 등락과 거리는 %, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "adx") note.textContent = "화면에 고른 기간 · 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 일봉 · 주봉 ADX · DI · 구간별 날 수를 모두 담음 · 몫은 %, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "cdl") note.textContent = "화면에 고른 모양 · 기간 · 며칠 뒤 · 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 나온 날 · 그 모양 뒤 · 모든 날 · 겹침 없는 날 · 95% 구간 · 마지막 봉 · 주봉(마지막 주)을 모두 담음 · 등락은 %, 차이는 %p, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
-      else if (kind === "bmv") note.textContent = "화면에 고른 쪽 · 기간 · 며칠 뒤 · 발표 날 · 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 마지막 날 · 그런 날 수 · 그런 날 뒤 · 모든 날 · 겹침 없는 날 · 95% 구간을 모두 담음 · 등락은 %, 차이는 %p, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
+      else if (kind === "bmv") note.textContent = "화면에 고른 일봉 · 주봉 · 쪽 · 기간 · 며칠 뒤 · 발표 날 · 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 마지막 날 · 그런 날 수 · 그런 날 뒤 · 모든 날 · 겹침 없는 날 · 95% 구간을 모두 담음 · 등락은 %, 차이는 %p, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "emv" || kind === "avx" || kind === "tgd") note.textContent = "화면에 고른 보기와 정렬 그대로 " + rows.length + "종목" + (fmt !== "csv" ? " · 기준일 · 출처가 글에 함께 들어감" : (kind === "avx" ? " · 종목과 시작 날마다 한 줄, 거리 · 평균 가격 · 며칠째를 모두 담음" : kind === "emv" && now.emv.view === "flow" ? " · 종목마다 한 줄, 보통과 최근 발표를 모두 담음" : " · 종목마다 한 줄") + " · 등락과 비율은 %, 없는 값은 빈칸");
       else note.textContent = "지금 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 표 프로그램에 붙여 넣을 때. " + (kind === "fin" ? "돈은 백만 달러, 비율은 %" : kind === "rel" ? "섹터 대비는 %p" : "등락률은 %") + ", 없는 값은 빈칸" + (kind === "ret" ? (() => { const fl = cxpFeeLine(rows, feeState, true); return fl ? ". " + fl : ""; })() : "") : " · 기준일 · 출처가 글에 함께 들어감");
     }
