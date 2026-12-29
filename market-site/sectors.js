@@ -81,14 +81,14 @@ function sectorVolume(items, snapItems) {
 function sectorVolumeAll(stocks, rows, snapItems) {
   const all = sectorVolume(stocks, snapItems); if (!all) return null;
   const groups = {}; (stocks || []).forEach(x => { const k = x.sector || "none"; (groups[k] = groups[k] || []).push(x); });
-  (rows || []).forEach(r => { const v = sectorVolume(groups[r.id] || [], snapItems); if (v) { v.dvShare = all.dv > 0 ? v.dv / all.dv * 100 : null; v.tilt = v.dvShare != null && r.share > 0 ? v.dvShare / r.share : null; } r.vol = v; });
+  (rows || []).forEach(r => { r.dvTop = sectorDvTop(groups[r.id] || [], snapItems); const v = sectorVolume(groups[r.id] || [], snapItems); if (v) { v.dvShare = all.dv > 0 ? v.dv / all.dv * 100 : null; v.tilt = v.dvShare != null && r.share > 0 ? v.dvShare / r.share : null; } r.vol = v; });
   return all;
 }
 // 테마 줄마다 vol 을 붙인다(2026-12-29 16:51 개발 작업, 16:40 섹터 줄의 짝). 전체 = 수집 주식 전체(섹터 줄과 같은 분모).
 // tilt = 거래대금 비중 ÷ 시가총액 비중(테마 시가총액 합 r.cap ÷ 수집 주식 전체 회사 시가총액 합 totalCap). 테마끼리 겹치는 종목이 있어도 각 테마에서 따로 센다
 function themeVolumeAll(stocks, rows, snapItems, totalCap) {
   const all = sectorVolume(stocks, snapItems); if (!all) return null;
-  (rows || []).forEach(r => { const v = sectorVolume(r.members || [], snapItems); if (v) { v.dvShare = all.dv > 0 ? v.dv / all.dv * 100 : null; const cs = totalCap > 0 && r.cap > 0 ? r.cap / totalCap * 100 : null; v.tilt = v.dvShare != null && cs ? v.dvShare / cs : null; } r.vol = v; });
+  (rows || []).forEach(r => { r.dvTop = sectorDvTop(r.members || [], snapItems); const v = sectorVolume(r.members || [], snapItems); if (v) { v.dvShare = all.dv > 0 ? v.dv / all.dv * 100 : null; const cs = totalCap > 0 && r.cap > 0 ? r.cap / totalCap * 100 : null; v.tilt = v.dvShare != null && cs ? v.dvShare / cs : null; } r.vol = v; });
   return all;
 }
 const secDvText = m => (typeof capText === "function" ? capText(m / 1000) : "$" + (m / 1000).toFixed(1) + "B");   // 백만 달러 → 시가총액과 같은 모양
@@ -99,6 +99,31 @@ function secVolLine(v, day) {
     + `<span>거래량 배수 가운데 <b class="num">${v.vrMed != null ? v.vrMed.toFixed(2) + "배" : "–"}</b> · <small>평소 2배 이상 ${v.hot}개${v.miss ? " · 값 없음 " + v.miss : ""}</small></span></div>`;
 }
 const SEC_VOL_NOTE = " 거래대금 줄: 같은 거래일 하루의 종가 × 거래량(근사)을 티커마다 더한 값이고(주식 종류가 둘인 회사도 둘 다 셈), '시가총액 비중의 몇 배'는 이 섹터가 거래대금에서 차지한 비율을 시가총액에서 차지한 비율로 나눈 값입니다(1배보다 크면 크기에 비해 그날 거래가 많았음). 거래량 배수는 그날 거래량 ÷ 직전 20거래일 평균의 가운데 값, '평소 2배 이상'은 그 배수가 2 이상인 티커 수입니다. 하루치 거래를 센 것일 뿐 돈이 들어오거나 나간 방향, 앞으로의 움직임을 뜻하지 않습니다.";
+// ── 섹터 · 테마 카드 "그날 거래대금이 큰 종목" 줄 + 거래대금 큰 순 목록 바로가기 (2026-12-29 18:10 개발 작업, 16:40 거래대금 줄의 짝) ──
+// 거래대금 줄과 같은 값(market_snapshot.json 의 dv_m, 같은 거래일 하루)만 쓴다. check 종목 · 값 없는 종목은 뺀다. 티커마다 센다(거래대금 줄과 같음).
+// 결과 [{ sym, dv 백만 달러, pct 이 묶음 거래대금 합에서 차지하는 % }] — 큰 순, 같으면 티커 순. 하루치 값을 늘어놓은 것일 뿐 순위 · 추천이 아니다.
+const SEC_DV_TOP = 3;
+function sectorDvTop(items, snapItems, k) {
+  if (!snapItems) return [];
+  const got = []; let tot = 0;
+  (items || []).forEach(x => { const r = x && snapItems[x.sym]; if (!r || r.check || !(r.dv_m >= 0) || !isFinite(r.dv_m)) return; got.push({ sym: x.sym, dv: r.dv_m }); tot += r.dv_m; });
+  got.sort((a, b) => b.dv - a.dv || (a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : 0));
+  return got.slice(0, k == null ? SEC_DV_TOP : k).map(v => ({ sym: v.sym, dv: v.dv, pct: tot > 0 ? v.dv / tot * 100 : null }));
+}
+function secDvTopLine(top, kind, id, name) {
+  if (!top || !top.length) return "";
+  const rows = top.map(v => `<span><b>${esc(v.sym)}</b> ${secDvText(v.dv)}${v.pct != null ? ` <small>${v.pct.toFixed(0)}%</small>` : ""}</span>`).join("");
+  return `<div class="stop sdvtop"><small>그날 거래대금이 큰 종목 (% = 이 묶음 거래대금 중 비중)</small>${rows}`
+    + `<button type="button" class="wbtn sdvgo" data-sdv="${kind}" data-sid="${esc(id)}" aria-label="${esc(name)} 종목을 거래대금 큰 순으로 보기">거래대금 큰 순으로 종목 보기</button></div>`;
+}
+// 단추 → 그 섹터(테마) 종목 목록을 "거래대금 큰 순"으로 연다(explore.js 의 SNAP_SORTS "dv-desc" — 시세 요약이 있을 때만 그 정렬이 있다)
+function secDvGo(kind, id) {
+  if (kind === "theme") { const t = (THEME.list || []).find(v => v.id === id); if (!t || typeof exploreShowTheme !== "function") return; exploreShowTheme(t); }
+  else { if (typeof exploreShow !== "function") return; exploreShow(id, "all"); }
+  const sel = $("xSort");
+  if (sel && sel.querySelector('option[value="dv-desc"]')) { X.sort = "dv-desc"; sel.value = "dv-desc"; }
+  paintExplore(); $("xMode").scrollIntoView({ block: "start" });
+}
 // 정렬: "cap" 시가총액 합 큰 순, "n" 종목 많은 순, "median" 가운데 값 큰 순,
 // "r5w"/"r21w" 5·21거래일 시가총액 가중 수익률 높은 순("-asc" 가 붙으면 낮은 순, 값이 없으면 맨 뒤). 분류 미확인은 늘 맨 끝.
 function sortSectors(rows, by) {
@@ -191,7 +216,7 @@ function sortThemes(rows, by) {
   if (by === "cap") return rows.slice().sort((a, b) => b.cap - a.cap || a.order - b.order);
   return rows.slice().sort((a, b) => a.order - b.order);
 }
-if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, themeVolumeAll, SEC_VOL_HOT };
+if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, themeVolumeAll, SEC_VOL_HOT, sectorDvTop, SEC_DV_TOP };
 const SEC_RET_SORTS = [["r5w", "5거래일 수익률(시가총액 가중) 높은 순"], ["r5w-asc", "5거래일 수익률(시가총액 가중) 낮은 순"], ["r21w", "21거래일 수익률(시가총액 가중) 높은 순"], ["r21w-asc", "21거래일 수익률(시가총액 가중) 낮은 순"],
   ["up3p", "모두 오른 종목 비율 큰 순"], ["dn3p", "모두 내린 종목 비율 큰 순"], ["dvsh", "거래대금 비중 큰 순(하루)"], ["vrmed", "거래량 배수(가운데 값) 큰 순"]];
 
@@ -231,6 +256,7 @@ function sectorCard(r, maxCap) {
     <div class="smeta"><span>종목 <b>${r.n}개</b></span><span>회사 시가총액 가운데 값 <b class="num">${capText(r.median)}</b></span></div>
     ${ret}
     ${r.vol !== undefined ? secVolLine(r.vol, r.volDay) : ""}
+    ${r.vol !== undefined ? secDvTopLine(r.dvTop, "sector", r.id, name) : ""}
     ${secFlowBox(r.flow, "sector", r.id, name)}
     <div class="stop"><small>시가총액이 큰 회사</small>${top}</div>
     <div class="xacts">${r.inds.length ? `<button type="button" class="wbtn" data-sopen="${id}" aria-expanded="${opened}">${opened ? "산업별 접기" : "산업별 보기 (" + r.inds.length + ")"}</button>` : ""}
@@ -271,14 +297,15 @@ function fillSecSort(ok) {
   if (sel.value !== SEC.sort) sel.value = SEC.sort;
 }
 if (typeof document !== "undefined") { const st = document.createElement("style");
-  st.textContent = ".sret{display:flex;flex-direction:column;gap:2px;padding:0 14px;font-size:12px;color:var(--soft)}.sret b{font-weight:600}.sret small{font-size:11.5px;color:var(--muted)}.sret .up{color:var(--up)}.sret .down{color:var(--down)}.svol small{white-space:nowrap}"
+  st.textContent = ".sret{display:flex;flex-direction:column;gap:2px;padding:0 14px;font-size:12px;color:var(--soft)}.sret b{font-weight:600}.sret small{font-size:11.5px;color:var(--muted)}.sret .up{color:var(--up)}.sret .down{color:var(--down)}.svol small{white-space:nowrap}.sdvtop .sdvgo{flex-basis:100%;margin-top:2px}"
     + ".sflow{display:flex;flex-direction:column;gap:6px;padding:0 14px}.sflow small{font-size:11.5px;color:var(--muted)}.sfbar{display:flex;justify-content:space-between;height:6px;border-radius:3px;overflow:hidden;background:var(--line)}.sfbar i{display:block;height:100%}.sfbar .u{background:var(--up)}.sfbar .d{background:var(--down)}"
     + ".sfbtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.sfbtns button{display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:12px;color:var(--soft);text-align:left}.sfbtns b{font-weight:600;font-size:13px;color:var(--ink)}.sfbtns button:disabled{opacity:.45}";
   document.head.appendChild(st); }
 
 if (typeof document !== "undefined") {
   $("sSort").addEventListener("change", e => { SEC.sort = e.target.value; paintSectors(); });
-  $("xSecView").addEventListener("click", e => { const b = e.target.closest("button[data-sflow]"); if (b) secFlowGo(b.dataset.skind, b.dataset.sid, b.dataset.sflow); });   // 섹터 · 테마 카드 공통
+  $("xSecView").addEventListener("click", e => { const b = e.target.closest("button[data-sflow]"); if (b) { secFlowGo(b.dataset.skind, b.dataset.sid, b.dataset.sflow); return; }
+    const g = e.target.closest("button[data-sdv]"); if (g) secDvGo(g.dataset.sdv, g.dataset.sid); });   // 섹터 · 테마 카드 공통
   $("sList").addEventListener("click", e => {
     const open = e.target.closest("button[data-sopen]");
     if (open) { SEC.open = SEC.open === open.dataset.sopen ? "" : open.dataset.sopen; paintSectors(); return; }
@@ -345,6 +372,7 @@ function themeCard(r, snapItems, inWatch) {
     <div class="shead"><b>${esc(r.name)}</b><span class="num"><b>${capText(r.cap)}</b><small>종목 ${r.n}개</small></span></div>
     ${ret}
     ${r.vol !== undefined ? secVolLine(r.vol, r.volDay) : ""}
+    ${r.vol !== undefined ? secDvTopLine(r.dvTop, "theme", r.id, r.name) : ""}
     ${secFlowBox(r.flow, "theme", r.id, r.name)}
     <div class="stop"><small>묶은 산업 (출처의 영문 표기 · 숫자는 종목 수)</small>${inds}</div>
     <div class="stop"><small>시가총액이 큰 회사</small>${top}</div>
