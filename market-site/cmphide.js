@@ -10,7 +10,7 @@
 const CMH_KEY = "cmp-hide-v1", CMH_FIXED = ["cmpPick", "cmpTable", "cmpRelBox"];
 const CMH_NAMES = { cmp24Box: "24시간 등락", cmpDdBox: "낙폭 · 변동성", cmpMonBox: "월별 수익률", cmpUdBox: "나스닥이 내린 날 · 오른 날", cmpEmBox: "실적 발표 때 움직임", cmpKrwBox: "원화로 보면", cmpDcaBox: "매달 나눠 샀다면", cmpStkBox: "연속 오른 날 · 내린 날", cmpWkdBox: "요일별 하루 등락",
   cmpGapBox: "밤사이 · 장중", cmpMavBox: "이동평균선과의 거리", cmpVspBox: "거래량 많았던 날", cmpHilBox: "신고가 · 신저가", cmpHoldBox: "들고 있었다면", cmpMixBox: "섞어 담았다면", cmpFinBox: "실적 · 주가 배수", cmpZonBox: "RSI · 볼린저 밴드", cmpYtdBox: "올해 들어 · 분기별", cmpWkyBox: "한 주 단위",
-  cmpDrgBox: "하루 폭", cmpMcxBox: "MACD · 신호선", cmpVrlBox: "요즘 흔들림", cmpRtdBox: "등락 분포", cmpRkrBox: "수익과 흔들림", cmpDgrBox: "날마다 등락", cmpMpcBox: "시장 몫 · 종목 몫", cmpFlpBox: "지표가 바뀔 값", cmpTrlBox: "고점에서 떨어지면 팔았다면", cmpAvxBox: "그날부터 거래된 평균 가격", cmpTgdBox: "같은 날 함께 내린 정도", cmpAdxBox: "ADX 추세 세기", cmpCdlBox: "캔들 모양", cmpBmvBox: "크게 오른 날 · 내린 날 뒤" };
+  cmpDrgBox: "하루 폭", cmpMcxBox: "MACD · 신호선", cmpVrlBox: "요즘 흔들림", cmpRtdBox: "등락 분포", cmpRkrBox: "수익과 흔들림", cmpDgrBox: "날마다 등락", cmpMpcBox: "시장 몫 · 종목 몫", cmpFlpBox: "지표가 바뀔 값", cmpTrlBox: "고점에서 떨어지면 팔았다면", cmpAvxBox: "그날부터 거래된 평균 가격", cmpTgdBox: "같은 날 함께 내린 정도", cmpAdxBox: "ADX 추세 세기", cmpCdlBox: "캔들 모양", cmpBmvBox: "크게 오른 날 · 내린 날 뒤", cmpNxdBox: "다음 날 이어짐 · 되돌림" };
 // 바로가기 목록 [[짧은 이름, id], …] → 감출 수 있는 표 [{id, short, name}] (화면 순서 그대로, 늘 보이는 것·모양이 다른 줄·겹친 id 는 뺀다)
 function cmhItems(jumps) {
   const out = [], seen = Object.create(null);
