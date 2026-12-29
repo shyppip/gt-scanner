@@ -211,6 +211,16 @@ function lsFundMore(F, base, px) {
   out.pass = out.checked >= 4 ? out.fails.length === 0 : null; return out;
 }
 // 제21장: 콜 매수 점검 — 만기 45일 이상 중 가장 가까운 만기, 델타 0.60~0.75 중 0.675 에 가장 가까운 콜
+// 2026-12-29 09:31 개발 작업: ⑥ 옵션 칸이 결과를 못 받았을 때의 글 — 예전엔 저장 모드(커넥터 없음 · 실패)에서 "대기 중"(설명 없음)에 멈췄다.
+// state: L.optState, optErr: L.opt && L.opt.err, saved: 저장 일봉으로 계산 중인지(L.saved), noConn: 이 화면에 커넥터 자체가 없는지 → {v, note, warn}
+function lsOptWait(state, optErr, saved, noConn) {
+  if (state === "loading") return { v: "불러오는 중…", note: "Alpaca 옵션 호가를 받는 중입니다(몇 초).", warn: false };
+  if (state === "ok" && optErr) return { v: "없음", note: optErr + " (옵션이 없는 종목일 수 있습니다)", warn: false };
+  if (state === "bad") return { v: "받지 못함", note: "커넥터(Stock Relay)로 옵션 호가를 받지 못했습니다. '다시 계산'을 누르면 다시 받습니다.", warn: true };
+  if (saved && noConn) return { v: "받지 않음", note: "이 화면에는 커넥터가 없어 옵션 호가를 받지 않습니다(옵션 칸은 저장본이 없습니다). Claude 앱에서 열면 받습니다.", warn: false };
+  if (saved) return { v: "받지 못함", note: "커넥터로 일봉부터 받지 못해 옵션 호가도 받지 않았습니다 — 이 탭 위 안내 줄에 이유가 있습니다. 옵션 칸은 저장본이 없습니다.", warn: true };
+  return { v: "대기 중", note: "일봉 계산이 끝나면 옵션 호가를 받습니다.", warn: false };
+}
 function lsLongCall(payload, px, atr20, now) {
   const js = v => { if (v && typeof v === "object") return v; try { return JSON.parse(String(v)); } catch (e) { return null; } };
   let o = js(payload); if (!o) return null; if (typeof o.body === "string") { if (o.status !== 200) return { err: "Alpaca 응답 " + o.status }; o = js(o.body); if (!o) return null; }
@@ -301,7 +311,7 @@ function lsFundSaved(fin) {
   ["ocf", "capex", "shares", "equity", "sbc"].forEach(k => { F[k] = null; });
   return any ? { F, filed: fin.latest_filed || "", at: fin.collected_at_kst || "", missing: ["ROE", "희석률", "FCF 전환율"] } : null;
 }
-if (typeof module !== "undefined") module.exports = { lsFundSaved, lsFromSaved, lsSpyCsv, lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro, lsMacroCut };
+if (typeof module !== "undefined") module.exports = { lsOptWait, lsFundSaved, lsFromSaved, lsSpyCsv, lsSumPick, LS_SUM, lsSma, lsWilder, lsRsi, lsAtr, lsSwings, lsStage, lsVolume, lsPreRun, lsProfile, lsZones, lsSize, lsEarnHint, lsFrames, lsQuarters, lsYoyQ, lsTtm, lsYoy, lsFund, lsNcdf, lsOcc, lsOptions, lsFib, lsEma, lsMacd, lsAdx, lsLayers, lsCandle, lsStops, lsTargets, lsSell, lsPivot, lsFundMore, lsLongCall, lsMacro, lsMacroCut };
 
 if (typeof document !== "undefined") (function () {
   const box = document.getElementById("lensBody"); if (!box || typeof onShow === "undefined") return;
@@ -324,9 +334,9 @@ if (typeof document !== "undefined") (function () {
     return rows;
   }
   async function load() {
-    if (L.busy) return; if (typeof state === "undefined" || !state.sym) { clearTimeout(L.wait); if ((L.tries = (L.tries || 0) + 1) < 40) L.wait = setTimeout(load, 800); return; } L.tries = 0; const sym = state.sym; L.busy = true; L.err = ""; L.saved = null; if (L.sym !== sym) { L.sym = sym; L.daily = null; L.weekly = null; L.fund = null; L.fundState = ""; L.opt = null; L.optState = ""; L.call = null; L.rawEps = null; L.payout = null; } render();
+    if (L.busy) return; if (typeof state === "undefined" || !state.sym) { clearTimeout(L.wait); if ((L.tries = (L.tries || 0) + 1) < 40) L.wait = setTimeout(load, 800); return; } L.tries = 0; const sym = state.sym; L.busy = true; L.err = ""; L.saved = null; L.noConn = false; if (L.sym !== sym) { L.sym = sym; L.daily = null; L.weekly = null; L.fund = null; L.fundState = ""; L.opt = null; L.optState = ""; L.call = null; L.rawEps = null; L.payout = null; } render();
     try {
-      const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; if (!mcp) { L.err = typeof connNone === "function" ? connNone("Stock Relay", "렌즈 값을 계산합니다") : "Claude 앱에서 이 화면을 열면 계산합니다."; return; }
+      const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; L.noConn = !mcp; if (!mcp) { L.err = typeof connNone === "function" ? connNone("Stock Relay", "렌즈 값을 계산합니다") : "Claude 앱에서 이 화면을 열면 계산합니다."; return; }
       const d = await bars(mcp, sym, "1Day", 560, 830), w = await bars(mcp, sym, "1Week", 280, 1960); if (state.sym !== sym) return;
       if (!d.length) { L.err = d.relay && typeof connRelayWhy === "function" ? connRelayWhy(SERVER, d.relay, { what: "일봉", again: "'다시 계산'을 누르면" })
         : d.empty ? SERVER + " 커넥터 · 일봉 자료 없음 — " + sym + " 로 받은 일봉이 0개입니다(상장 전·거래 정지이거나 티커 표기가 다를 수 있음). '다시 계산'을 누르면 다시 받습니다."
@@ -496,7 +506,7 @@ if (typeof document !== "undefined") (function () {
         row(c, "4장벽 게이트", b4.some(x => x[1] === false) ? "미달 있음" : b4.every(x => x[1] === true) ? "네 조건 충족" : "판정 불가 항목 있음", b4.map(x => x[0] + " " + (x[1] == null ? "판정 불가" : x[1] ? "충족" : "미달")).join(" · "), b4.some(x => x[1] === false) ? "warn" : ""); }
       else if (L.call && L.call.err) row(c, "콜 매수 점검(제21장)", "없음", L.call.err);
       c.appendChild(el("p", "foot", "호가 시각 " + (o.at ? kstDay(o.at) : "–") + " 한국시간. 무료 자료는 참고 호가라 실제 체결 가능한 값과 다를 수 있고, 장이 닫혀 있으면 마지막 장의 값입니다. 옵션은 원금 전부를 잃을 수 있습니다.")); }
-    else row(c, "옵션 자료", L.optState === "loading" ? "불러오는 중…" : L.optState === "ok" && L.opt && L.opt.err ? "없음" : L.optState === "bad" ? "받지 못함" : "대기 중", L.opt && L.opt.err ? L.opt.err + " (옵션이 없는 종목일 수 있습니다)" : "");
+    else { const ow = lsOptWait(L.optState, L.opt && L.opt.err, !!L.saved, !!L.noConn); row(c, "옵션 자료", ow.v, ow.note, ow.warn ? "warn" : ""); }
     // ⑦ 거시
     c = card("⑦ 거시 — 금리 국면", "문서 제4장: 국면 = 정책금리 방향 × 신용스프레드 방향. 자료: 연방기금금리·국채 수익률(Alpha Vantage, 하루 한 번 저장) · 신용은 HYG÷IEF 가격 비율로 대신 봄.");
     if (mac) { row(c, "금리 국면", mac.phase, "문서의 네 구간(인상 · 동결 · 인하 초기 · 인하 후기)"); row(c, "정책금리 방향", mac.dir, "연방기금금리 " + mac.ffNow.toFixed(2) + "% (" + mac.ffDay.slice(0, 7) + ") · 3개월 전 " + mac.ffWas.toFixed(2) + "% · ±0.10%p 넘으면 인상·인하로 봄(이 화면이 정한 기준)");
