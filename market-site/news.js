@@ -28,9 +28,21 @@ function newsSymCounts(items) {
   const n = {}; (items || []).forEach(it => (Array.isArray(it.tickers) ? it.tickers : []).forEach(s => { n[s] = (n[s] || 0) + 1; }));
   return Object.keys(n).sort((a, b) => n[b] - n[a] || (a < b ? -1 : 1)).map(s => ({ sym: s, n: n[s] }));
 }
-if (typeof module !== "undefined") module.exports = { newsUrl, newsWhen, newsFilter, newsSymCounts };
+// 2026-12-30 02:31 개발 작업: 뉴스 파일이 얼마나 오래됐나. updated = "YYYY-MM-DD HH:MM"(한국시간), now = ms.
+// 돌려주는 것: { h: 지난 시간, text: "35분 전" · "5시간 전" · "11일 전", stale: NEWS_STALE_H 시간 넘게 안 바뀜 } 또는 읽을 수 없으면 null.
+// "매시간 자동 업데이트"라고만 적으면 며칠째 멈춘 파일도 새것처럼 읽혀, 오래되면 그렇다고 적기 위해 쓴다. 미래 시각(기기 시계 어긋남)은 0 으로 본다.
+const NEWS_STALE_H = 3;
+function newsAge(updated, now) {
+  const m = typeof updated === "string" && /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(updated.trim()); if (!m || !isFinite(now)) return null;
+  const t = Date.parse(m[1] + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":00+09:00"); if (!isFinite(t)) return null;
+  const min = Math.max(0, Math.floor((now - t) / 60000)), h = min / 60;
+  const text = min < 60 ? min + "분 전" : min < 48 * 60 ? Math.floor(min / 60) + "시간 전" : Math.floor(min / 1440) + "일 전";
+  return { h, text, stale: h > NEWS_STALE_H };
+}
+if (typeof module !== "undefined") module.exports = { newsUrl, newsWhen, newsFilter, newsSymCounts, newsAge };
 
 if (typeof document !== "undefined") (function () {
+  { const st = document.createElement("style"); st.textContent = ".rbanner span.nstale,.nhead span.nstale{color:var(--ma5)}"; document.head.appendChild(st); }   // 02:31: 오래된 뉴스 파일 경고 색
   const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const watchSyms = () => { try { return watchItems(order, W.docs).map(x => x.sym); } catch (e) { return typeof order !== "undefined" ? order.slice() : []; } };
 
@@ -78,8 +90,12 @@ if (typeof document !== "undefined") (function () {
     if (NW.pick !== "all" && NW.pick !== "watch" && NW.pick !== "market" && !counts.some(c => c.sym === NW.pick)) NW.pick = "all";
 
     const ban = el("div", "rbanner");
-    ban.appendChild(el("b", "", "마지막 갱신 " + (d.updated_at_kst || "–") + " 한국시간 · 실시간 아님"));
-    ban.appendChild(el("span", "", "출처: " + (d.source || "–") + " · 기사 " + d.items.length + "건. 매시간 자동 업데이트가 새로 찾습니다. 그 사이에 나온 기사는 여기에 없습니다."));
+    // 02:31 개발 작업: 갱신이 몇 시간 · 며칠 전인지 붙이고, 오래되면 "매시간 새로 찾습니다" 대신 멈춘 것을 그대로 적는다(직접 찾은 기사 수도 따로)
+    const age = newsAge(d.updated_at_kst, Date.now()), nLive = d.items.filter(it => it && it.live).length;
+    ban.appendChild(el("b", "", "마지막 갱신 " + (d.updated_at_kst || "–") + " 한국시간" + (age ? " (" + age.text + ")" : "") + " · 실시간 아님"));
+    ban.appendChild(el("span", "", "출처: " + (d.source || "–") + " · 기사 " + d.items.length + "건" + (nLive ? "(이 기기에서 직접 찾은 기사 " + nLive + "건 포함)" : "") + ". "
+      + (age && age.stale ? "자동 업데이트는 매시간 새로 찾게 되어 있지만, 옮겨 둔 목록이 " + age.text + "부터 바뀌지 않았습니다. 그 뒤에 나온 기사는 여기에 없을 수 있습니다." : "매시간 자동 업데이트가 새로 찾습니다. 그 사이에 나온 기사는 여기에 없습니다.")));
+    if (age && age.stale) ban.appendChild(el("span", "nstale", "더 새 기사는 위 \"지금 뉴스 새로 찾기\"(이 화면에서 쓸 수 있을 때)로 찾거나 원래 매체에서 확인해 주세요."));
     box.appendChild(ban);
 
     const chips = el("div", "nchips"); chips.setAttribute("role", "group"); chips.setAttribute("aria-label", "뉴스 거르기");
@@ -110,12 +126,12 @@ if (typeof document !== "undefined") (function () {
     const sym = typeof state !== "undefined" ? state.sym : null;
     const list = NW.state === "ok" && sym ? newsFilter(NW.data.items, sym) : [];
     box.hidden = !list.length; if (!list.length) return;
-    const h = el("div", "nhead"); h.appendChild(el("b", "", sym + " 관련 뉴스")); h.appendChild(el("span", "", "갱신 " + (NW.data.updated_at_kst || "–") + " · 실시간 아님")); box.appendChild(h);
+    const h = el("div", "nhead"); h.appendChild(el("b", "", sym + " 관련 뉴스")); { const a = newsAge(NW.data.updated_at_kst, Date.now()); h.appendChild(el("span", a && a.stale ? "nstale" : "", "갱신 " + (NW.data.updated_at_kst || "–") + (a ? " (" + a.text + ")" : "") + " · 실시간 아님")); } box.appendChild(h);
     const ul = el("ul", "nlist"); list.slice(0, NEWS_ON_CHART).forEach(it => ul.appendChild(newsRow(it, true))); box.appendChild(ul);
     const more = el("button", "wbtn", list.length > NEWS_ON_CHART ? "뉴스 탭에서 " + list.length + "건 모두 보기" : "뉴스 탭 열기"); more.type = "button"; more.id = "chartNewsMore"; box.appendChild(more);
   }
   window.paintChartNews = paintChartNews;
-  window.newsStatusText = () => NW.state === "ok" ? "기사 " + NW.data.items.length + "건 · 마지막 갱신 " + (NW.data.updated_at_kst || "–") + " 한국시간 · " + (NW.data.source || "") : NW.state === "loading" ? "불러오는 중" : NW.state === "failed" ? "읽지 못함" : "아직 없음";
+  window.newsStatusText = () => NW.state === "ok" ? "기사 " + NW.data.items.length + "건 · 마지막 갱신 " + (NW.data.updated_at_kst || "–") + " 한국시간" + ((a => (a ? " (" + a.text + (a.stale ? " — 오래됨" : "") + ")" : ""))(newsAge(NW.data.updated_at_kst, Date.now()))) + " · " + (NW.data.source || "") : NW.state === "loading" ? "불러오는 중" : NW.state === "failed" ? "읽지 못함" : "아직 없음";
 
   const body = $("newsBody");
   if (body) body.addEventListener("click", e => {
