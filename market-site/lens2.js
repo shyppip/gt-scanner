@@ -66,6 +66,16 @@ function l2EarnClean(dates, item, checked) {
 }
 // 2026-12-29 08:50 개발 작업: 저장 모드(커넥터 없음 · SEC 공시 목록 받기 실패)의 실적일 — data/earn_days.json 의 한 종목 항목(사람이 확인한 8-K 2.02 분기 실적 발표일)을
 // l2EarnDates 와 같은 모양 [{date, when}](최신이 앞)으로 바꾼다. 날짜 형식이 아니거나 when 이 after · before · during 이 아닌 줄은 버린다. 같은 날은 한 번만. 쓸 줄이 없으면 null
+// 옵션 칸(⑧ · ⑨)이 비었을 때 보일 말(2026-12-29 09:10 개발 작업): 받지 못함(커넥터 실패) · 받지 않음(커넥터 없음) · 계산 중 · 정말 자료 없음을 나눈다.
+// 예전엔 커넥터가 실패해도 "옵션이 없거나 거래가 드문 종목"으로 보였고, 커넥터가 없으면 "불러오는 중…"이 끝나지 않았다.
+// state: M.ivState / M.flowState, err: M.cerr.iv / M.cerr.flow, noConn: 이 화면에 커넥터가 없음, kind: "iv" | "flow"
+function l2OptWait(state, err, noConn, kind) {
+  const none = kind === "iv" ? { v: "계산 불가", note: "1년치 옵션 일봉이 40일보다 적습니다(옵션이 없거나 거래가 드문 종목)." } : { v: "없음", note: "옵션이 없거나 오늘 거래가 없는 종목입니다." };
+  if (err) return { v: "받지 못함", note: "커넥터로 " + (kind === "iv" ? "옵션 일봉 1년치를" : "옵션 호가 · 미결제약정을") + " 받지 못해 계산하지 않았습니다 — 이 탭 위 '받지 못한 칸' 줄에 이유가 있습니다. 옵션 자료는 저장본이 없습니다.", warn: true };
+  if (state === "ok") return none;
+  if (noConn) return { v: "받지 않음", note: "이 화면에는 커넥터가 없어 옵션 자료를 받지 않습니다(옵션 칸은 저장본이 없습니다). Claude 앱에서 열면 받습니다.", warn: false };
+  return { v: "불러오는 중…", note: kind === "iv" ? "옵션 일봉 1년치를 받는 중입니다(처음 한 번만 오래 걸림)." : "" };
+}
 function l2EarnFromDays(item) {
   if (!item || !Array.isArray(item.days)) return null; const seen = new Set(), out = [];
   item.days.forEach(x => { if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.d)) || !isFinite(Date.parse(x.d)) || !/^(after|before|during)$/.test(String(x.when)) || seen.has(x.d)) return; seen.add(x.d); out.push({ date: x.d, when: x.when }); });
@@ -384,7 +394,7 @@ function l2FxParse(payload) {
   if (o && typeof o === "object" && (o.status === "error" || o.code >= 400)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(o.message || "") } };
   return { err: { ok: false, why: !t.trim() ? "shape" : o ? "shape" : "json", raw } };
 }
-if (typeof module !== "undefined") module.exports = { l2EarnFromDays, l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdFromBreadth, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse, l2FxFromFile };
+if (typeof module !== "undefined") module.exports = { l2OptWait, l2EarnFromDays, l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdFromBreadth, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse, l2FxFromFile };
 
 // ───────────────────────── 화면 ─────────────────────────
 (function () {
@@ -427,7 +437,7 @@ if (typeof module !== "undefined") module.exports = { l2EarnFromDays, l2DupWhy, 
   async function more(sym) {
     const X = window.LENS; if (!X || !X.L.daily || M.busy) return; M.busy = true; const L = X.L, m = await mcp(), fresh = () => X.L.sym === sym && typeof state !== "undefined" && state.sym === sym;
     try {
-      if (M.sym !== sym) { X.L.earnHist = null; X.L.earnSince = null; Object.assign(M, { sym, iv: null, ivState: "", oi: null, flow: null, flowState: "", earn: null, earnState: "", earnSaved: null, earnSavedNone: "", av: null, peers: null, peersState: "", cstop: {}, cerr: {}, adState: M.cerr.ad ? "" : M.adState }); }   // 커넥터 실패 기록은 종목을 바꾸면 비우고 다시 받는다(시장 폭도 실패했던 경우만 다시)
+      if (M.sym !== sym) { X.L.earnHist = null; X.L.earnSince = null; Object.assign(M, { sym, iv: null, ivState: "", oi: null, flow: null, flowState: "", earn: null, earnState: "", earnSaved: null, earnSavedNone: "", noConn: false, av: null, peers: null, peersState: "", cstop: {}, cerr: {}, adState: M.cerr.ad ? "" : M.adState }); }   // 커넥터 실패 기록은 종목을 바꾸면 비우고 다시 받는다(시장 폭도 실패했던 경우만 다시)
       if (!M.tax) { try { const r = await fetch("data/tax_kr.json"); if (r.ok) M.tax = await r.json(); } catch (e) {} }
       if (M.trades == null) await loadTrades();
       // 4′) 저장 모드(lens.js useSaved — 커넥터로 봉을 못 받음)에서는 동종업계 PER 을 저장 파일로(l2PeersSaved). 커넥터 경로의 4) 는 peersState 가 차 있어 건너뜀
@@ -443,7 +453,8 @@ if (typeof module !== "undefined") module.exports = { l2EarnFromDays, l2DupWhy, 
       if (L.saved && !M.earnState) { M.earnState = "loading"; M.step = "실적 발표일(저장본)"; soft(); await earnFromFile(sym); if (!fresh()) return; }
       // 4‴) 저장 모드의 환율(⑭): 커넥터 대신 data/usdkrw.json(krwview.js krwFxFile · krwFxRows). 커넥터 경로의 5) 가 실패했을 때도 아래에서 같은 함수로 — 08:10 개발 작업
       if (L.saved && !m && !M.fx) await fxFromFile();
-      if (!m) { M.step = ""; return; }
+      M.noConn = !m;   // 09:10 개발 작업: 옵션 칸이 "불러오는 중…"에 멈추지 않게(l2OptWait)
+      if (!m) { M.step = ""; soft(); return; }   // 09:10: 커넥터가 없을 때도 저장본(① · ⑩ · ⑭)을 채운 뒤 한 번 다시 그림 — 예전엔 "보완 자료를 받는 중…"에 멈춰 보였음
       const d = L.daily.map(r => ({ t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v })), px = d[d.length - 1].c;
       // 1) IV 이력
       if (!M.ivState) { M.ivState = "loading"; M.step = "내재변동성 1년 이력"; soft(); const key = "l2-iv-" + sym, c = read(key, null);
@@ -509,7 +520,7 @@ if (typeof module !== "undefined") module.exports = { l2EarnFromDays, l2DupWhy, 
   // ── 그리기: lens.js 가 카드를 다 그린 뒤 이 함수를 부른다 ──
   window.lensMore = function (C) {
     const X = window.LENS, L = X.L, { el, row, f2, pc, x1, ok } = X, card = C.card, sym = C.sym, d = L.daily, w = L.weekly || [], px = C.px, st = C.st;
-    if (M.sym !== sym || (!M.busy && (!M.ivState || !M.adState))) setTimeout(() => more(sym), 0);
+    if (M.sym !== sym || (!M.busy && !M.noConn && (!M.ivState || !M.adState))) setTimeout(() => more(sym), 0);   // 09:10: 커넥터 없음(M.noConn)이면 같은 종목에서 다시 부르지 않음(다시 그림 → 다시 부름 되풀이 막기)
     const inp = (form, group, k, name, val, type) => { const lab = el("label", "", name), i = el("input"); i.type = type || "number"; if (i.type === "number") { i.inputMode = "decimal"; i.step = "any"; } i.value = val == null ? "" : val; i.dataset[group] = k; lab.appendChild(i); form.appendChild(lab); return i; };
     const sel = (form, group, k, name, opts, val) => { const lab = el("label", "", name), s = el("select"); opts.forEach(o => { const e = el("option", "", Array.isArray(o) ? o[1] : o); e.value = Array.isArray(o) ? o[0] : o; s.appendChild(e); }); s.value = val == null ? "" : val; s.dataset[group] = k; lab.appendChild(s); form.appendChild(lab); return s; };
     let c;
@@ -523,7 +534,7 @@ if (typeof module !== "undefined") module.exports = { l2EarnFromDays, l2DupWhy, 
       const view = st ? (st.stage === 2 ? "강세" : st.stage === 4 ? "약세" : st.flat ? "박스권" : "완만·보합") : null; if (view) row(c, "국면에 맞는 칸(도표 63)", view, mx.rows.find(r => r.view === view).pick + " — 주봉 국면을 방향 전망으로 바꿔 읽은 것(이 화면이 정한 대응)");
       const ul = el("ul", "ltags"); mx.rows.forEach(r => ul.appendChild(el("li", "", r.view + " → " + r.pick))); c.appendChild(ul);
       c.appendChild(el("p", "foot", "계산 방법: 지난 1년의 월물(셋째 금요일 만기) 가운데 만기까지 20~50일 남고 그날 종가에 가장 가까운 행사가의 콜 종가(일봉)에서 IV 를 거꾸로 계산(무위험금리 4%, 배당 없음 가정). 증권사 화면의 IV Rank 와 값이 다를 수 있습니다. 전략 이름은 문서의 표를 옮긴 것이며 추천이 아닙니다.")); }
-    else row(c, "IV Rank", M.ivState === "ok" ? "계산 불가" : "불러오는 중…", M.ivState === "ok" ? "1년치 옵션 일봉이 40일보다 적습니다(옵션이 없거나 거래가 드문 종목)." : "옵션 일봉 1년치를 받는 중입니다(처음 한 번만 오래 걸림).");
+    else { const w = l2OptWait(M.ivState, M.cerr.iv, M.noConn, "iv"); row(c, "IV Rank", w.v, w.note, w.warn ? "warn" : ""); }   // 09:10: 받지 못함 · 받지 않음을 "옵션 없음"과 나눔
     L.tool = rk ? { rank: rk.rank, zone: mx.zone } : null; L.ivRank = rk ? rk.rank : null;
     // ⑨ 미결제약정·체결 흐름
     c = card("⑨ 옵션 미결제약정과 체결 흐름", "문서 제14·20장: 미결제약정(OI) 100 미만은 체결 위험. 등급 A = 외가격 · 만기 30~90일 · 매도호가 체결 · 거래량이 OI 의 3배 이상. 진입 신호가 아니라 포지션 크기 가중치(A ×1.3)로만 쓴다.");
@@ -533,7 +544,7 @@ if (typeof module !== "undefined") module.exports = { l2EarnFromDays, l2DupWhy, 
       const ul = el("ul", "ltags"); M.flow.top.forEach(r => ul.appendChild(el("li", "", r.exp.slice(5).replace("-", "/") + " " + f2(r.K) + (r.type === "C" ? " 콜" : " 풋") + " · 거래 " + r.v.toLocaleString("en-US") + " · OI " + (r.oi == null ? "–" : r.oi.toLocaleString("en-US")) + (r.volOi != null ? " (" + r.volOi.toFixed(1) + "배)" : "") + " · " + (r.side === "ask" ? "매도호가 체결" : r.side === "bid" ? "매수호가 체결" : r.side === "mid" ? "중간 체결(방향 미상)" : "체결 방향 자료 없음") + " · " + (r.otm ? "외가격" : "내가격") + " " + r.dte + "일 · 등급 " + r.grade))); c.appendChild(ul);
       const A = M.flow.all.filter(r => r.grade === "A 후보"); row(c, "A 후보", A.length + "개", A.length ? A.slice(0, 3).map(r => r.exp.slice(5).replace("-", "/") + " " + f2(r.K) + (r.type === "C" ? "콜" : "풋")).join(", ") + " — 단일 대형 체결인지는 확인하지 못함" : "조건에 맞는 계약 없음 → 가중치 ×1.0");
       c.appendChild(el("p", "foot", "OI 는 다음 날 갱신되므로 당일 판정은 잠정입니다. 체결 방향은 마지막 체결 1건과 마지막 호가를 견준 것이라 하루 전체를 대표하지 않습니다. 등급 B(여러 만기 누적)·C(콜·풋 동시 + 주식 동반)는 체결 전체 기록이 있어야 해 판정하지 않습니다.")); }
-    else row(c, "옵션 거래 자료", M.flowState === "ok" ? "없음" : "불러오는 중…", M.flowState === "ok" ? "옵션이 없거나 오늘 거래가 없는 종목입니다." : "");
+    else { const w = l2OptWait(M.flowState, M.cerr.flow, M.noConn, "flow"); row(c, "옵션 거래 자료", w.v, w.note, w.warn ? "warn" : ""); }
     // ⑩ 실적
     c = card("⑩ 실적 — 예상 변동폭과 실제 변동", "문서 제3·23장: 예상 변동폭 ÷ 과거 실적일 평균 변동폭이 1.2 초과면 옵션이 과거보다 비싸고 0.8 미만이면 싸다. 실적 뒤에는 IV 가 꺼진다(기본 가정 −40%).");
     const mv = M.earn && M.earn.dates ? l2EarnMoves(M.earn.dates, d, 8) : null;
@@ -544,7 +555,7 @@ if (typeof module !== "undefined") module.exports = { l2EarnFromDays, l2DupWhy, 
       const o = L.opt && !L.opt.err ? L.opt : null, ev = o ? l2EmVsHist(o.movePct, mv) : null; if (ev) row(c, "예상 ÷ 과거", ev.ratio.toFixed(2), "예상 변동폭 ±" + o.movePct.toFixed(1) + "% (" + o.exp.slice(5).replace("-", "/") + " 만기 스트래들) · " + ev.verdict + (since != null && since < 30 ? " · 방금 실적이 지나간 뒤라 다음 실적 전에 다시 볼 값" : ""), ev.ratio > 1.2 ? "warn" : "");
       const cr = o && o.call.iv ? l2Crush(px, o.strike, o.dte, o.call.iv, o.put.iv || o.call.iv) : null; if (cr) row(c, "IV −40% 일 때 스트래들", pc(cr.lossPct), "주가가 그대로이고 IV 만 40% 줄면 $" + f2(cr.before) + " → $" + f2(cr.after) + " (이론값). 양매수는 예상 변동폭을 넘게 움직여야 이익", "warn");
       const ul = el("ul", "ltags"); mv.list.forEach(x => { const a = (M.av || []).find(q => q.d === x.date); ul.appendChild(el("li", "", x.date + " · 발표 뒤 " + pc(x.move) + " (시가 갭 " + pc(x.gap) + ")" + (x.pre30 != null ? " · 발표 전 약 30일 " + pc(x.pre30) : "") + (x.post5 != null ? " · 그 뒤 4거래일 " + pc(x.post5) : "") + (a && isFinite(a.sp) ? " · EPS " + a.eps + " / 예상 " + a.est + " (" + pc(a.sp) + ")" : ""))); }); c.appendChild(ul);
-      c.appendChild(el("p", "foot", (M.av ? "예상 EPS·서프라이즈: Alpha Vantage(무료, 하루 25회 한도 — 종목마다 7일 보관). " : M.cerr.av ? "예상 EPS·서프라이즈를 받지 못했습니다 — 이 탭 위 '받지 못한 칸' 줄에 이유가 있습니다. " : "예상 EPS·서프라이즈는 아직 없습니다 — 'Alpha Vantage 접근 허용' 창이 뜨면 허용을 한 번 눌러야 받습니다(무료, 하루 25회 한도). ") + "다음 실적 예정일은 일정 탭 자료를 씁니다. 멀티레그 주문은 다리별로 따로 체결될 수 있습니다.")); }
+      c.appendChild(el("p", "foot", (M.av ? "예상 EPS·서프라이즈: Alpha Vantage(무료, 하루 25회 한도 — 종목마다 7일 보관). " : M.cerr.av ? "예상 EPS·서프라이즈를 받지 못했습니다 — 이 탭 위 '받지 못한 칸' 줄에 이유가 있습니다. " : M.earnSaved ? "예상 EPS·서프라이즈는 받지 않았습니다 — 실적일을 저장본으로 셀 때는 Alpha Vantage 를 부르지 않습니다(커넥터가 되는 Claude 앱에서 받습니다). " : "예상 EPS·서프라이즈는 아직 없습니다 — 'Alpha Vantage 접근 허용' 창이 뜨면 허용을 한 번 눌러야 받습니다(무료, 하루 25회 한도). ") + "다음 실적 예정일은 일정 탭 자료를 씁니다. 멀티레그 주문은 다리별로 따로 체결될 수 있습니다.")); }
     else row(c, "실적 발표일", M.earnState === "ok" ? "자료 없음" : "불러오는 중…", M.earnState === "ok" ? (M.earnSavedNone ? M.earnSavedNone + " — 저장 모드에서는 이 파일만 봅니다(ETF 는 실적 발표가 없습니다)." : "SEC 에 8-K 실적 공시가 없는 종목입니다(ETF 등).") : "");
     // ⑪ 배수와 유형
     c = card("⑪ 배수와 유형 — 지금 값이 자기 이력의 어디인가", "문서 제2장: 절대값이 아니라 위치로 본다. 자기 이력 백분위 · 동종업계 백분위 · PEG · 유형별 지표 3개.");
