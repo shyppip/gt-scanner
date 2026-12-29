@@ -11,6 +11,8 @@
 // 지킬 것: 지난 기록을 센 것일 뿐 다음 날 방향 · 확률 · 예측 · 점수 · 순위 · 매수 · 매도 판단이 아니다. 5개 간격을 한꺼번에 보면 우연히 하나쯤 범위를 넘을 수 있음을 적는다.
 //   기간(1년 · 전체), 간격 5, 1.96 은 관습값으로 고정(고정 규칙 7-9). 비율은 표본 10번 미만이면 "표본 부족"(7-5), 범위에 50% 가 들면 "정확하다 · 예측력" 같은 말 금지(7-10).
 // 2026-12-29 19:50: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartNxdGo, data-n = 기간) — nxdcmp.js 가 듣고 비교 탭 "다음 날 이어짐 · 되돌림" 표를 같은 기간으로 연다(nxdcmp.js 의 nxcCount 가 없으면 단추 없음).
+// 2026-12-29 20:10: 표 아래 "시장 국면별로 나눠 보기"(접어 둠) — 조건이 된 날(오른 날 · 내린 날)의 SPY(없으면 QQQ, 고정 규칙 7-8) 종가가 그날까지의 200거래일 평균 위인지 아래인지로 나눠 ① 표를 다시 센다
+//   (nxdMkt · nxdCondReg, 앞을 보지 않음 — odds.js odRegime 과 같은 200일 방식). 200일이 쌓이기 전 날은 "빠짐"으로 센다. 국면 기준(200일)도 관습값 고정.
 // movesize.js(mvReturns) · bigmove.js 다음에 불러온다. nxdWilson · nxdCut · nxdCond · nxdAcf · nxdVr · nxdSame · nxdWord 는 node 로 테스트할 수 있다.
 const NXD_SPANS = [["1년", 252], ["전체", 0]], NXD_MIN = 60, NXD_LAGS = 5, NXD_Q = 5, NXD_WMIN = 10, NXD_Z = 1.96;
 // 95% 윌슨 구간(k / n). n 이 NXD_WMIN 보다 작으면 null
@@ -66,15 +68,39 @@ function nxdSame(a, b) {
   const set = Object.create(null); (Array.isArray(a) ? a : []).forEach(o => { set[o.d] = 1; });
   return (Array.isArray(b) ? b : []).filter(o => set[o.d]);
 }
+// 시장 국면: SPY(또는 QQQ) 일봉 rows([{d, c}], 오래된 날이 앞) → {날짜: true(종가 > 그날까지 200거래일 평균) | false}. 200일이 안 되는 앞쪽 날은 넣지 않는다. rows 가 200개 이하면 null
+const NXD_MA = 200;
+function nxdMkt(rows) {
+  const R = (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0);
+  if (R.length < NXD_MA) return null;
+  const m = Object.create(null); let sum = 0;
+  R.forEach((r, i) => { sum += r.c; if (i >= NXD_MA) sum -= R[i - NXD_MA].c; if (i >= NXD_MA - 1) m[r.d] = r.c > sum / NXD_MA; });
+  return m;
+}
+// 국면별 nxdCond: 짝(전날 → 다음 날)을 전날(조건이 된 날)의 국면으로 나눈다. mkt[전날] 이 없으면 na 로 센다
+function nxdCondReg(rets, mkt) {
+  const R = Array.isArray(rets) ? rets : [], mk = () => ({ up: { n: 0, up: 0, sum: 0 }, down: { n: 0, up: 0, sum: 0 }, all: { n: 0, up: 0, sum: 0 } }), G = { hi: mk(), lo: mk() };
+  let na = 0;
+  for (let i = 1; i < R.length; i++) {
+    const p = R[i - 1].r, x = R[i].r, g = mkt ? mkt[R[i - 1].d] : undefined;
+    if (g !== true && g !== false) { na++; continue; }
+    const o = G[g ? "hi" : "lo"], put = q => { q.n++; if (x > 0) q.up++; q.sum += x; };
+    put(o.all); if (p > 0) put(o.up); else if (p < 0) put(o.down);
+  }
+  const fin = o => ({ n: o.n, up: o.up, ratio: o.n ? o.up / o.n * 100 : null, mean: o.n ? o.sum / o.n : null, ci: nxdWilson(o.up, o.n) });
+  const F = o => ({ up: fin(o.up), down: fin(o.down), all: fin(o.all) });
+  return { hi: F(G.hi), lo: F(G.lo), na };
+}
 // 자기상관 한 칸 → "이어지는 쪽" | "되돌아가는 쪽" | "0 과 구분 안 됨"
 function nxdWord(o) {
   if (!o || o.z == null) return "셀 수 없음";
   return Math.abs(o.z) < NXD_Z ? "0 과 구분 안 됨" : o.rho > 0 ? "이어지는 쪽" : "되돌아가는 쪽";
 }
-if (typeof module !== "undefined") module.exports = { NXD_SPANS, NXD_LAGS, NXD_Q, NXD_Z, nxdWilson, nxdCut, nxdCond, nxdAcf, nxdVr, nxdSame, nxdWord };
+if (typeof module !== "undefined") module.exports = { NXD_SPANS, NXD_LAGS, NXD_Q, NXD_Z, NXD_MA, nxdMkt, nxdCondReg, nxdWilson, nxdCut, nxdCond, nxdAcf, nxdVr, nxdSame, nxdWord };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "chart-nxd-n";
+  let regOpen = false;   // "시장 국면별" 접기 상태(다시 그려도 유지, 저장하지 않음)
   let span = 252; try { const v = localStorage.getItem(KEY); if (v != null && NXD_SPANS.some(x => String(x[1]) === v)) span = +v; } catch (e) { /* 기본 1년 */ }
   const add = (to, tag, text, c) => { const x = document.createElement(tag); if (c) x.className = c; if (text != null) x.textContent = text; to.appendChild(x); return x; };
   const pct = v => (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%", tone = v => (Math.abs(v) < 0.005 ? "" : v < 0 ? "down" : "up");
@@ -89,7 +115,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + B + " .nxbar .band{position:absolute;top:0;bottom:0;background:var(--line)}" + B + " .nxbar .mid{position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--muted)}"
       + B + " .nxbar i{position:absolute;top:3px;bottom:3px;border-radius:2px}" + B + " .nxbar i.up{background:var(--up)}" + B + " .nxbar i.down{background:var(--down)}" + B + " .nxbar i.flat{background:var(--muted)}"
       + B + " .nxr.out .num{color:var(--ink);font-weight:600}"
-      + "@media (max-width:359.98px){" + B + " .nxt{gap:4px 5px;font-size:11.5px}" + B + " .nxr{grid-template-columns:40px minmax(0,1fr) 52px;gap:6px;font-size:11.5px}}";
+      + B + " details.nxreg{border:1px solid var(--line);border-radius:10px;padding:6px 10px}" + B + " details.nxreg summary{cursor:pointer;font-size:13px;color:var(--ink);min-height:32px;display:flex;align-items:center}"
+      + B + " .nxg{display:grid;grid-template-columns:minmax(0,1.05fr) repeat(3,minmax(0,1fr));gap:4px 6px;font-size:12px;color:var(--soft);align-items:start;margin-top:6px}"
+      + B + " .nxg .h{font-size:11px;color:var(--muted);line-height:1.3}" + B + " .nxg .num{text-align:right;font-variant-numeric:tabular-nums}" + B + " .nxg small{display:block;font-size:10.5px;color:var(--muted);line-height:1.35}"
+      + "@media (max-width:359.98px){" + B + " .nxg{gap:4px 4px;font-size:11px}" + B + " .nxt{gap:4px 5px;font-size:11.5px}" + B + " .nxr{grid-template-columns:40px minmax(0,1fr) 52px;gap:6px;font-size:11.5px}}";
     document.head.appendChild(st);
     const box = document.createElement("section"); box.id = "chartNxd"; box.className = "cdd"; box.setAttribute("aria-label", "오른 날 내린 날 다음 날");
     box.addEventListener("click", e => { const b = e.target.closest("button[data-nxdn]"); if (!b) return; span = +b.dataset.nxdn; try { localStorage.setItem(KEY, String(span)); } catch (x) { /* 기억만 못 함 */ }
@@ -121,6 +150,27 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       add(t, "span", o.mean == null ? "—" : pct(o.mean), "num" + (o.mean == null ? "" : " " + tone(o.mean)));
     };
     line("오른 날 다음 날", C.up); line("내린 날 다음 날", C.down); line("모든 날 (기준선)", C.all, true);
+    // ①-2 시장 국면별(접어 둠, 2026-12-29 20:10): 조건이 된 날의 SPY(없으면 QQQ) 가 200일 평균 위 · 아래
+    const mSym = ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdMkt(books[k].rows)), mkt = mSym ? nxdMkt(books[mSym].rows) : null;   // 고정 규칙 7-8: SPY 200일선, SPY 가 없으면 QQQ
+    if (mkt) {
+      const G = nxdCondReg(R, mkt), dt = add(box, "details", null, "nxreg"); dt.open = regOpen;
+      dt.addEventListener("toggle", () => { regOpen = dt.open; });
+      add(dt, "summary", "시장 국면별로 나눠 보기 (" + mSym + " 200일선 위 · 아래)");
+      const g = add(dt, "div", null, "nxg"); g.setAttribute("aria-label", "시장 국면별 다음 날 오른 비율");
+      ["전날 국면", "오른 날 다음 날", "내린 날 다음 날", "모든 날 다음 날"].forEach((h, i) => add(g, "span", h, "h" + (i ? " num" : "")));
+      const cell = (o, base) => {
+        const c = add(g, "span", o.n < NXD_WMIN ? (o.n ? "표본 부족" : "—") : o.ratio.toFixed(1) + "%", "num");
+        add(c, "small", o.n + "번"); if (o.n >= NXD_WMIN && o.mean != null) add(c, "small", "평균 " + pct(o.mean));
+        if (o.ci) add(c, "small", o.ci.lo.toFixed(0) + "~" + o.ci.hi.toFixed(0) + "%");
+        if (!base && o.ci && G[o._g].all.ratio != null) add(c, "small", o.ci.lo <= G[o._g].all.ratio && G[o._g].all.ratio <= o.ci.hi ? "기준선 안" : "기준선 밖");
+      };
+      [["hi", mSym + " 200일선 위"], ["lo", mSym + " 200일선 아래"]].forEach(([k, name]) => {
+        const q = G[k]; add(g, "span", name, "base");
+        q.up._g = q.down._g = k; cell(q.up); cell(q.down); cell(q.all, true);
+      });
+      add(dt, "p", "칸 = 다음 날 오른 비율 · 번 수 · 다음 날 평균 등락 · 95% 윌슨 구간 · 그 국면 \"모든 날\"(기준선)이 구간 안인지. 같은 국면 안에서 오른 날 · 내린 날 다음 날을 그 국면의 \"모든 날\"과 견줍니다. 국면 = 조건이 된 날(전날) " + mSym + "(" + (mSym === "SPY" ? "S&P 500 추종 ETF" : "나스닥 100 추종 ETF — SPY 시세가 없어 대신 씀") + ") 종가가 그날까지 200거래일 평균보다 위인지 아래인지 — 그날까지의 값만 씁니다(앞을 보지 않음)."
+        + (G.na ? " " + mSym + " 200일이 쌓이기 전 또는 " + mSym + " 날짜가 없는 " + G.na + "번은 빠짐." : "") + " 한 국면이 " + NXD_WMIN + "번 미만이면 \"표본 부족\". 국면을 나누면 표본이 줄어 범위가 넓어지고, 두 국면 차이가 우연일 수도 있습니다. 200일은 관습값으로 고정했습니다.", "cddq");
+    }
     // ② 자기상관 막대 1 ~ 5거래일
     if (A) {
       add(box, "p", "간격별 자기상관 — 막대가 회색 띠(0 과 구분 안 되는 범위)를 넘으면 그 간격에서 이어짐(+) · 되돌림(−)이 우연으로 보기엔 컸다는 뜻입니다.", "cddq");
