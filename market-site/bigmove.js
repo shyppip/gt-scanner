@@ -1,0 +1,119 @@
+// bigmove.js — 차트 탭 "크게 오른 날 · 내린 날 뒤" 칸 (2026-12-29 개발 작업).
+// 하루 등락률이 그 종목의 "직전 60거래일 하루 등락률 표준편차"의 2배 이상 오르거나(크게 오른 날) 2배 이상 내린(크게 내린 날) 날을 찾고,
+// 그날 종가에서 1·5·20거래일 뒤 종가까지 몇 % 움직였는지를 같은 기간 "모든 날"의 같은 거래일 수 뒤 움직임과 나란히 견준다.
+// "크게 빠지면 다음 날 되돌린다 · 크게 오르면 더 간다" 같은 흔한 말이 이 종목의 지난 기록에서는 어땠는지를 그대로 세어 보이는 칸이다.
+// 기준(표준편차)은 그날을 뺀 직전 60거래일만으로 셈한다(그날 · 뒤의 날을 쓰지 않음). 60일 · 2배는 널리 쓰는 관습값으로 고정이며 결과를 보고 바꾸지 않는다(고정 규칙 7-9).
+// 고정 퍼센트(예: −5%)가 아니라 종목 자신의 평소 흔들림으로 나누는 까닭: TSLA 의 −5% 와 SPY 의 −5% 는 드문 정도가 크게 다르기 때문.
+// 지난 기록을 센 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수 · 매도 판단을 만들지 않는다. 커넥터 · db 는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 셈 도구(며칠 뒤 등락 · 겹침 없이 · 윌슨 구간 · 요약)는 rsizone.js 의 rszFwd · rszApart · rszWilson · rszSum 을 그대로 쓴다(rsizone.js 다음에 불러온다).
+// bmvRows · bmvRets · bmvZ · bmvDays · bmvTable 은 node 로 테스트할 수 있다(rsizone.js 를 먼저 require).
+const BMV_W = 60, BMV_K = 2, BMV_HS = [1, 5, 20], BMV_SPANS = [["1년", 252], ["전체", 0]], BMV_NMIN = 10, BMV_LIST = 6;   // 표시용 관습값
+const bmvRows = rows => (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0);
+// 확정 일봉(오래된 날이 앞) → 날마다 하루 등락률 %(첫날 null)
+function bmvRets(R) { return R.map((x, i) => (i ? (x.c / R[i - 1].c - 1) * 100 : null)); }
+// 날마다 {r, sd, z}: sd = 그날을 뺀 직전 W 거래일 하루 등락률의 표본 표준편차(n−1), z = r ÷ sd. 직전 W 일이 다 없으면 null
+function bmvZ(R, w) {
+  const W = w || BMV_W, r = bmvRets(R), out = R.map(() => null);
+  for (let i = W + 1; i < R.length; i++) {
+    let s = 0; for (let j = i - W; j < i; j++) s += r[j]; const m = s / W; let q = 0; for (let j = i - W; j < i; j++) q += (r[j] - m) * (r[j] - m);
+    const sd = Math.sqrt(q / (W - 1)); out[i] = { r: r[i], sd, z: sd > 0 ? r[i] / sd : null };
+  }
+  return out;
+}
+// side "dn" = z ≤ −K(크게 내린 날), "up" = z ≥ K(크게 오른 날)의 위치(from 부터)
+function bmvDays(Z, side, from, k) { const K = k || BMV_K, out = []; for (let i = Math.max(0, from || 0); i < Z.length; i++) { const v = Z[i]; if (!v || v.z == null) continue; if (side === "up" ? v.z >= K : v.z <= -K) out.push(i); } return out; }
+// 한 종목 · 기간 한 벌. span = 최근 거래일 수(0 = 기준을 셀 수 있는 날 전부)
+function bmvTable(rows, span) {
+  const R = bmvRows(rows), first = BMV_W + 1, L = R.length - 1;
+  if (R.length < first + 1) return { ok: false, R, n: R.length, need: first + 1 };
+  const Z = bmvZ(R), from = span ? Math.max(first, R.length - span) : first, all = []; for (let i = from; i <= L; i++) all.push(i);
+  const side = k => {
+    const idx = bmvDays(Z, k, from), last = idx.length ? idx[idx.length - 1] : null;
+    return { idx, last, since: last == null ? null : L - last, after: last == null || last === L ? null : (R[L].c / R[last].c - 1) * 100,
+      hs: BMV_HS.map(h => { const ap = rszApart(idx.filter(i => i + h < R.length), h), as = rszSum(rszFwd(R, ap, h));
+        return { h, sp: rszSum(rszFwd(R, idx, h)), apart: as, ci: as.n >= BMV_NMIN ? rszWilson(as.up, as.n) : null, wait: idx.filter(i => i + h >= R.length).length }; }) };
+  };
+  return { ok: true, R, Z, from, total: all.length, now: Z[L], up: side("up"), dn: side("dn"), base: BMV_HS.map(h => rszSum(rszFwd(R, all, h))) };
+}
+if (typeof module !== "undefined") module.exports = { BMV_W, BMV_K, BMV_HS, BMV_NMIN, bmvRows, bmvRets, bmvZ, bmvDays, bmvTable };
+
+if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
+  const KEY = "chart-bmv"; let span = 252, side = "dn";
+  try { const t = localStorage.getItem(KEY), v = /^\d+\|(up|dn)$/.test(t || "") ? t.split("|") : []; if (BMV_SPANS.some(x => String(x[1]) === v[0])) span = +v[0]; if (v[1]) side = v[1]; } catch (e) { /* 기본 1년 · 크게 내린 날 */ }
+  const pct = v => (v == null ? "–" : (Math.abs(v) < 0.05 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%");
+  const sg = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1);
+  const tone = v => (v == null || Math.abs(v) < 0.05 ? "" : v > 0 ? "up" : "down"), ymd = d => d.slice(2).replace(/-/g, "/"), per = r => (r == null ? "–" : Math.round(r * 100) + "%");
+  const add = (to, tag, text, c) => { const x = document.createElement(tag); if (c) x.className = c; if (text != null) x.textContent = text; to.appendChild(x); return x; };
+  const SIDES = [["크게 내린 날", "dn"], ["크게 오른 날", "up"]], nameOf = k => (k === "up" ? "크게 오른 날" : "크게 내린 날");
+  function make() {
+    const st = document.createElement("style"), B = "#chartBmv";
+    st.textContent = B + "{align-items:stretch}" + B + " .wbtn{align-self:flex-start}" + B + " .bmvbig{font-size:15px;color:var(--ink);font-weight:500}" + B + " .bmvsegs{display:flex;flex-wrap:wrap;gap:8px}" + B + " .seg{align-self:flex-start;background:var(--bg);flex-wrap:wrap}" + B + " .seg button{min-height:40px;padding:6px 12px}"
+      + B + " .bmvh{font-size:13px;color:var(--ink);font-weight:600;margin-top:6px}" + B + " table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;margin:4px 0}" + B + " th," + B + " td{padding:7px 2px;text-align:right;border-bottom:1px solid var(--line);font-weight:500;vertical-align:top;overflow-wrap:anywhere}"
+      + B + " thead th{font-size:11.5px;color:var(--soft)}" + B + " th:first-child{text-align:left;width:22%}" + B + " td small," + B + " th small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.35}" + B + " td.bmvm{font-weight:600}"
+      + B + " tr[data-on] th{color:var(--ink);font-weight:700}" + B + " details summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var(--soft)}" + B + " details summary::before{content:\"▸\";margin-right:6px}" + B + " details[open] summary::before{content:\"▾\"}";
+    document.head.appendChild(st);
+    const box = document.createElement("section"); box.id = "chartBmv"; box.className = "cdd"; box.setAttribute("aria-label", "크게 오른 날 · 내린 날 뒤 움직임");
+    box.addEventListener("click", e => {
+      const n = e.target.closest("button[data-bmvn]"), s = e.target.closest("button[data-bmvs]"); if (!n && !s) return;
+      if (n) span = +n.dataset.bmvn; else side = s.dataset.bmvs;
+      try { localStorage.setItem(KEY, span + "|" + side); } catch (x) { /* 기억만 못 함 */ }
+      paint(); const f = box.querySelector(n ? '[data-bmvn="' + span + '"]' : '[data-bmvs="' + side + '"]'); if (f) f.focus({ preventScroll: true });
+    });
+    return box;
+  }
+  const segOf = (to, label, list, cur, key) => { const g = add(to, "div", null, "seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
+    list.forEach(([t, v]) => { const x = add(g, "button", t); x.type = "button"; x.dataset[key] = String(v); x.setAttribute("aria-pressed", String(v === cur)); }); };
+  function paint() {
+    if (typeof books === "undefined" || typeof state === "undefined" || typeof rszFwd !== "function") return;
+    const prevEl = ["chartCdl", "chartAdx", "chartAvf", "chartDvw", "chartBdz", "chartRsz"].map(i => document.getElementById(i)).find(Boolean); if (!prevEl || !prevEl.parentNode) return;
+    const box = document.getElementById("chartBmv") || make(); if (prevEl.nextElementSibling !== box) prevEl.after(box);
+    const sym = state.sym, b = sym ? books[sym] : null; if (!b || !b.rows) { box.hidden = true; box.textContent = ""; return; }
+    const T = bmvTable(b.rows, span); box.hidden = false; box.textContent = ""; add(box, "b", "크게 오른 날 · 내린 날 뒤 · " + sym);
+    if (!T.ok) { add(box, "p", "기록이 모자랍니다", "bmvbig"); add(box, "p", "저장 일봉이 " + T.n + "일뿐이라 평소 흔들림(직전 " + BMV_W + "거래일)을 아직 셀 수 없습니다(" + T.need + "일 이상일 때 셉니다).", "cddw"); return; }
+    const R = T.R, L = R.length - 1, N = T.now, big = add(box, "p", ymd(R[L].d) + " 하루 ", "bmvbig");
+    add(big, "span", pct(N.r), "num " + tone(N.r)); big.appendChild(document.createTextNode(" · 평소 흔들림의 "));
+    add(big, "span", N.z == null ? "–" : sg(N.z) + "배", "num"); big.appendChild(document.createTextNode(N.z == null ? "" : N.z >= BMV_K ? " — 크게 오른 날" : N.z <= -BMV_K ? " — 크게 내린 날" : " — 평소 범위"));
+    add(box, "p", "평소 흔들림 = 그날을 뺀 직전 " + BMV_W + "거래일 하루 등락률의 표준편차(" + ymd(R[L].d) + " 기준 ±" + N.sd.toFixed(2) + "%). 하루 등락이 그 " + BMV_K + "배(±" + (N.sd * BMV_K).toFixed(1) + "%) 이상이면 크게 오른 · 내린 날로 셉니다. "
+      + (span && T.total === span ? "최근 1년" : span ? "저장된 기록 전체(1년보다 짧음)" : "저장된 전체") + "(" + ymd(R[T.from].d) + " ~ " + ymd(R[L].d) + ", " + T.total + "거래일)에 크게 오른 날 " + T.up.idx.length + "일 · 크게 내린 날 " + T.dn.idx.length + "일.", "cddn");
+    const w = add(box, "div", null, "bmvsegs"); segOf(w, "센 기간", BMV_SPANS, span, "bmvn"); segOf(w, "어느 쪽", SIDES, side, "bmvs");
+    const Q = T[side], lab = nameOf(side);
+    if (!Q.idx.length) add(box, "p", "이 기간에는 " + lab + "이 없었습니다. 견줄 기록이 없어 아래에는 모든 날의 움직임만 적습니다.", "cddw");
+    else add(box, "p", "가장 최근 " + lab + ": " + ymd(R[Q.last].d) + " (" + pct(T.Z[Q.last].r) + " · 평소의 " + sg(T.Z[Q.last].z) + "배)" + (Q.since ? " — 그 뒤 " + Q.since + "거래일 동안 " + pct(Q.after) + "(" + ymd(R[L].d) + " 종가까지)." : " — 마지막 거래일입니다."), "cddn");
+    const t = add(box, "table"); t.setAttribute("aria-label", lab + "과 모든 날의 며칠 뒤 등락");
+    const hr = add(add(t, "thead"), "tr"); [["뒤", ""], [lab, "가운데 값"], ["오른 비율", "겹침 없이"], ["모든 날", "가운데 · 오른"]].forEach(([a, c]) => { const th = add(hr, "th", a); th.scope = "col"; if (c) add(th, "small", c); });
+    const tb = add(t, "tbody");
+    Q.hs.forEach((x, j) => {
+      const tr = add(tb, "tr"), th = add(tr, "th", x.h + "거래일"); th.scope = "row"; add(th, "small", x.sp.n + "번" + (x.wait ? " · 대기 " + x.wait : ""));
+      const a = add(tr, "td", pct(x.sp.med), "num bmvm " + tone(x.sp.med)); add(a, "small", x.sp.n ? "평균 " + pct(x.sp.mean) : "기록 없음");
+      const r = add(tr, "td", per(x.sp.ratio), "num"); add(r, "small", !x.sp.n ? "" : x.apart.n < BMV_NMIN ? "표본 부족(" + x.apart.n + "번)" : per(x.apart.ratio) + " (" + per(x.ci[0]) + "~" + per(x.ci[1]) + ")");
+      const base = T.base[j], c = add(tr, "td", pct(base.med), "num " + tone(base.med)); add(c, "small", "오른 " + per(base.ratio) + " · " + base.n + "번");
+    });
+    const few = Q.hs.filter(x => x.sp.n && x.apart.n < BMV_NMIN);
+    if (few.length) add(box, "p", few.map(x => x.h + "거래일").join("·") + "은 서로 겹치지 않는 날이 " + BMV_NMIN + "번이 안 돼 구간을 계산하지 않았습니다(표본 부족). 이 표만으로 되돌렸다 · 이어졌다를 말하기 어렵습니다.", "cddw");
+    if (Q.idx.length) {
+      const dt = add(box, "details"); add(dt, "summary", "최근 " + lab + " (" + Math.min(BMV_LIST, Q.idx.length) + "일)");
+      const t2 = add(dt, "table"); t2.setAttribute("aria-label", "최근 " + lab);
+      const h2 = add(add(t2, "thead"), "tr"); [["날", "평소의 몇 배"], ["그날", ""], ["1일 뒤", ""], ["5일 뒤", ""], ["20일 뒤", ""]].forEach(([a, c]) => { const th = add(h2, "th", a); th.scope = "col"; if (c) add(th, "small", c); });
+      const tb2 = add(t2, "tbody");
+      Q.idx.slice(-BMV_LIST).reverse().forEach(i => { const tr = add(tb2, "tr"), th = add(tr, "th", ymd(R[i].d), "num"); th.scope = "row"; add(th, "small", sg(T.Z[i].z) + "배");
+        add(tr, "td", pct(T.Z[i].r), "num " + tone(T.Z[i].r)); BMV_HS.forEach(h => { const f = i + h < R.length ? (R[i + h].c / R[i].c - 1) * 100 : null; add(tr, "td", f == null ? "아직" : pct(f), "num " + tone(f)); }); });
+    }
+    const list = typeof stripOrder === "function" ? stripOrder().filter(s => books[s] && books[s].rows) : [];
+    if (list.length > 1) {
+      add(box, "p", "관심종목을 같은 기간으로 세면", "bmvh"); const t3 = add(box, "table"); t3.setAttribute("aria-label", "관심종목마다 크게 오른 날 · 내린 날 수와 그 뒤 5거래일");
+      const h3 = add(add(t3, "thead"), "tr"); [["종목", "거래일"], ["평소 흔들림", "하루 ±"], ["크게 오른", "날 · 5일 뒤"], ["크게 내린", "날 · 5일 뒤"]].forEach(([a, c]) => { const th = add(h3, "th", a); th.scope = "col"; if (c) add(th, "small", c); });
+      const tb3 = add(t3, "tbody"); let diff = false;
+      list.forEach(s => { const P = s === sym ? T : bmvTable(books[s].rows, span), tr = add(tb3, "tr"), th = add(tr, "th", s); th.scope = "row"; if (s === sym) tr.dataset.on = "1";
+        if (!P.ok) { add(th, "small", P.n + "일"); add(tr, "td", "기록 부족", "").colSpan = 3; diff = true; return; }
+        if (P.total !== T.total) diff = true; add(th, "small", P.total + "일"); add(tr, "td", P.now.sd.toFixed(1) + "%", "num");
+        ["up", "dn"].forEach(k => { const h5 = P[k].hs[1].sp, c = add(tr, "td", P[k].idx.length + "일", "num"); add(c, "small", h5.n ? "가운데 " + pct(h5.med) : "–"); }); });
+      add(box, "p", "관심종목 목록 순서 그대로이며 순위가 아닙니다. 5일 뒤 = 그런 날들의 5거래일 뒤 등락 가운데 값(겹친 날 포함)." + (diff ? " 거래일 수가 다른 종목은 기록이 짧아 지나온 시기가 다릅니다." : ""));
+    }
+    add(box, "small", "하루 등락 = 전일 종가 → 그날 종가. 평소 흔들림 = 그날을 뺀 직전 " + BMV_W + "거래일 하루 등락률의 표준편차(그날 · 뒤의 날을 쓰지 않음). " + BMV_W + "일 · " + BMV_K + "배는 널리 쓰는 관습값으로 고정했으며 이 종목에 맞춰 고른 값이 아닙니다. "
+      + "N거래일 뒤 = 그날 종가에서 N거래일 뒤 종가까지의 등락, 모든 날 = 센 기간의 모든 날에서 같은 N거래일 뒤 등락(견줄 기준). \"오른 비율\" 아래 작은 글씨 = 서로 N거래일 이상 떨어진 날만 남겨 센 비율과 95% 윌슨 구간(" + BMV_NMIN + "번 이상일 때만). "
+      + "크게 움직인 날은 실적 발표 · 시장 전체 급변 같은 일과 겹쳐 몰려 나오는 일이 많아 서로 독립이 아닙니다. 대기 = 아직 N거래일이 안 지난 날. 저장된 확정 일봉(분할 조정, 배당 미반영) " + R[0].d + " ~ " + R[L].d + " 기준이며 1년 = 최근 252거래일. "
+      + "지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며, 매수 · 매도 추천이 아닙니다.");
+  }
+  window.paintChartBmv = paint;
+  if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
+})();
