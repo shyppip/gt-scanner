@@ -11,6 +11,9 @@
 // earnmove.js emvMoves 와 같은 뜻)을 크게 오른 · 내린 날에서 뺀다. 발표일은 data/earn_days.json(window.emvDays, earnmove.js 가 한 번 받은 것)만 쓴다.
 // 발표 기록이 시작된 날보다 옛날 발표는 알 수 없어 빼지 못한다(화면에 그 날짜를 적는다). "모든 날" 기준은 그대로 둔다.
 // 2026-12-29 14:10: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartBmvGo, data-n = 기간 · data-s = 쪽 · data-x = 발표 날) — bigcmp.js 가 듣고 비교 탭 "크게 오른 날 · 내린 날 뒤 견주기" 표를 같은 설정으로 연다(bigcmp.js 가 없으면 단추를 그리지 않음).
+// 2026-12-29 14:50: 주봉 판(bmvWkTable · #chartBmvWf) — 일봉을 월~금 한 주로 묶고(timeframe.js weeklyOf), 덜 끝난 마지막 주는 뺀 끝난 주만으로
+// "한 주 등락이 그 종목의 직전 26주 주간 등락률 표준편차의 2배 이상"인 주를 찾아 1 · 4주 뒤를 모든 주와 견줌. 26주 · 2배는 관습값으로 고정(결과를 보고 고르지 않음).
+// 덜 끝난 주 판정은 candle.js cdlWeek · cdlWkFwd 와 같음(마지막 주가 5거래일 미만이고 마지막 거래일이 금요일 전). 실적 발표 날 빼기는 주봉에 쓰지 않음(화면에 적음).
 const BMV_W = 60, BMV_K = 2, BMV_HS = [1, 5, 20], BMV_SPANS = [["1년", 252], ["전체", 0]], BMV_NMIN = 10, BMV_LIST = 6;   // 표시용 관습값
 const bmvRows = rows => (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0);
 // 확정 일봉(오래된 날이 앞) → 날마다 하루 등락률 %(첫날 null)
@@ -46,10 +49,27 @@ function bmvTable(rows, span, skip) {
   };
   return { ok: true, R, Z, from, total: all.length, now: Z[L], up: side("up"), dn: side("dn"), base: BMV_HS.map(h => rszSum(rszFwd(R, all, h))) };
 }
-if (typeof module !== "undefined") module.exports = { BMV_W, BMV_K, BMV_HS, BMV_NMIN, bmvRows, bmvRets, bmvZ, bmvDays, bmvTable, bmvEarnSet };
+// 주봉 판. rows = 일봉, wf = 일봉 → 주봉 함수(없으면 weeklyOf). → {ok, W(끝난 주), Z, partial, from, total, now(마지막 끝난 주), up, dn, base} (hs 는 BMV_WK_HS 주 뒤)
+const BMV_WK_W = 26, BMV_WK_HS = [1, 4];
+function bmvWkTable(rows, wf) {
+  const R = bmvRows(rows), f = typeof wf === "function" ? wf : typeof weeklyOf === "function" ? weeklyOf : null;
+  if (!f) return { ok: false, n: 0, need: BMV_WK_W + 2, nofn: true };
+  const W0 = R.length ? f(R) : [], n0 = W0.length, lastW = n0 ? W0[n0 - 1] : null;
+  const partial = !!lastW && lastW.days < 5 && new Date(lastW.d + "T00:00:00Z").getUTCDay() < 5, W = partial ? W0.slice(0, n0 - 1) : W0, first = BMV_WK_W + 1, L = W.length - 1;
+  if (W.length < first + 1) return { ok: false, W, partial, n: W.length, need: first + 1 };
+  const Z = bmvZ(W, BMV_WK_W), all = []; for (let i = first; i <= L; i++) all.push(i);
+  const side = k => {
+    const idx = bmvDays(Z, k, first), last = idx.length ? idx[idx.length - 1] : null;
+    return { idx, last, since: last == null ? null : L - last, after: last == null || last === L ? null : (W[L].c / W[last].c - 1) * 100,
+      hs: BMV_WK_HS.map(h => { const ap = rszApart(idx.filter(i => i + h < W.length), h), as = rszSum(rszFwd(W, ap, h));
+        return { h, sp: rszSum(rszFwd(W, idx, h)), apart: as, ci: as.n >= BMV_NMIN ? rszWilson(as.up, as.n) : null, wait: idx.filter(i => i + h >= W.length).length }; }) };
+  };
+  return { ok: true, W, Z, partial, cut: partial ? lastW : null, from: first, total: all.length, now: Z[L], up: side("up"), dn: side("dn"), base: BMV_WK_HS.map(h => rszSum(rszFwd(W, all, h))) };
+}
+if (typeof module !== "undefined") module.exports = { BMV_W, BMV_K, BMV_HS, BMV_NMIN, BMV_WK_W, BMV_WK_HS, bmvRows, bmvRets, bmvZ, bmvDays, bmvTable, bmvEarnSet, bmvWkTable };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
-  const KEY = "chart-bmv"; let span = 252, side = "dn", ex = "in";
+  const KEY = "chart-bmv"; let span = 252, side = "dn", ex = "in", wOpen = false;   // wOpen = 주봉 판 펼침(다시 그려도 유지)
   try { const t = localStorage.getItem(KEY), v = /^\d+\|(up|dn)(\|(in|ex))?$/.test(t || "") ? t.split("|") : []; if (BMV_SPANS.some(x => String(x[1]) === v[0])) span = +v[0]; if (v[1]) side = v[1]; if (v[2]) ex = v[2]; } catch (e) { /* 기본 1년 · 크게 내린 날 · 발표 날 포함 */ }
   const ED = { state: "idle", data: null };   // 실적 발표일(earn_days.json) — "빼기"를 고를 때만 받는다
   function needEarn() {
@@ -116,6 +136,32 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     });
     const few = Q.hs.filter(x => x.sp.n && x.apart.n < BMV_NMIN);
     if (few.length) add(box, "p", few.map(x => x.h + "거래일").join("·") + "은 서로 겹치지 않는 날이 " + BMV_NMIN + "번이 안 돼 구간을 계산하지 않았습니다(표본 부족). 이 표만으로 되돌렸다 · 이어졌다를 말하기 어렵습니다.", "cddw");
+    // 주봉 판(2026-12-29 14:50) — 끝난 주만, 직전 26주 기준. 고른 쪽(크게 내린 · 오른)을 그대로 따름. 기간 · 발표 날 고르기는 쓰지 않음
+    const WT = bmvWkTable(b.rows), wd = add(box, "details"); wd.id = "chartBmvWf"; wd.open = wOpen; wd.addEventListener("toggle", () => { wOpen = wd.open; });
+    const wlab = side === "up" ? "크게 오른 주" : "크게 내린 주";
+    if (!WT.ok) { add(wd, "summary", "주봉으로 보면 (끝난 주)"); add(wd, "p", WT.nofn ? "주봉을 만드는 함수(timeframe.js)를 읽지 못해 셀 수 없습니다." : "끝난 주가 " + WT.n + "주뿐이라 직전 " + BMV_WK_W + "주 흔들림을 아직 셀 수 없습니다(" + WT.need + "주 이상일 때 셉니다).", "cddw"); }
+    else {
+      const WW = WT.W, WL = WW.length - 1, WN = WT.now, WQ = WT[side];
+      add(wd, "summary", "주봉으로 보면 — " + wlab + " " + WQ.idx.length + "주 (끝난 주 " + WT.total + "주)");
+      const wb = add(wd, "p", ymd(WW[WL].d0) + "~" + ymd(WW[WL].d) + " 주 ", "bmvbig"); add(wb, "span", pct(WN.r), "num " + tone(WN.r)); wb.appendChild(document.createTextNode(" · 평소 흔들림의 "));
+      add(wb, "span", WN.z == null ? "–" : sg(WN.z) + "배", "num"); wb.appendChild(document.createTextNode(WN.z == null ? "" : WN.z >= BMV_K ? " — 크게 오른 주" : WN.z <= -BMV_K ? " — 크게 내린 주" : " — 평소 범위"));
+      add(wd, "p", "주 등락 = 전 주 마지막 종가 → 그 주 마지막 종가. 평소 흔들림 = 그 주를 뺀 직전 " + BMV_WK_W + "주 주간 등락률의 표준편차(±" + WN.sd.toFixed(2) + "%), 그 " + BMV_K + "배(±" + (WN.sd * BMV_K).toFixed(1) + "%) 이상이면 크게 오른 · 내린 주로 셉니다. 센 기간 "
+        + ymd(WW[WT.from].d0) + " ~ " + ymd(WW[WL].d) + "(끝난 주 " + WT.total + "주 · 저장된 전체)에 크게 오른 주 " + WT.up.idx.length + "주 · 크게 내린 주 " + WT.dn.idx.length + "주."
+        + (WT.cut ? " 마지막 주(" + ymd(WT.cut.d0) + "~" + ymd(WT.cut.d) + ", " + WT.cut.days + "거래일)는 아직 안 끝나 뺐습니다." : ""), "cddn");
+      if (!WQ.idx.length) add(wd, "p", "이 기간에는 " + wlab + "가 없었습니다. 아래에는 모든 주의 움직임만 적습니다.", "cddw");
+      else add(wd, "p", "가장 최근 " + wlab + ": " + ymd(WW[WQ.last].d0) + "~" + ymd(WW[WQ.last].d) + " (" + pct(WT.Z[WQ.last].r) + " · 평소의 " + sg(WT.Z[WQ.last].z) + "배)" + (WQ.since ? " — 그 뒤 " + WQ.since + "주 동안 " + pct(WQ.after) + "." : " — 마지막 끝난 주입니다."), "cddn");
+      const wt = add(wd, "table"); wt.setAttribute("aria-label", wlab + "와 모든 주의 몇 주 뒤 등락");
+      const wh = add(add(wt, "thead"), "tr"); [["뒤", ""], [wlab, "가운데 값"], ["오른 비율", "겹침 없이"], ["모든 주", "가운데 · 오른"]].forEach(([a, c]) => { const th = add(wh, "th", a); th.scope = "col"; if (c) add(th, "small", c); });
+      const wtb = add(wt, "tbody");
+      WQ.hs.forEach((x, j) => {
+        const tr = add(wtb, "tr"), th = add(tr, "th", x.h + "주"); th.scope = "row"; add(th, "small", x.sp.n + "번" + (x.wait ? " · 대기 " + x.wait : ""));
+        const a = add(tr, "td", pct(x.sp.med), "num bmvm " + tone(x.sp.med)); add(a, "small", x.sp.n ? "평균 " + pct(x.sp.mean) : "기록 없음");
+        const r = add(tr, "td", per(x.sp.ratio), "num"); add(r, "small", !x.sp.n ? "" : x.apart.n < BMV_NMIN ? "표본 부족(" + x.apart.n + "번)" : per(x.apart.ratio) + " (" + per(x.ci[0]) + "~" + per(x.ci[1]) + ")");
+        const base = WT.base[j], c = add(tr, "td", pct(base.med), "num " + tone(base.med)); add(c, "small", "오른 " + per(base.ratio) + " · " + base.n + "번");
+      });
+      if (WQ.idx.length && WQ.idx.length < BMV_NMIN) add(wd, "p", wlab + "가 " + WQ.idx.length + "주뿐이라 표본 부족입니다 — 이 표만으로 되돌렸다 · 이어졌다를 말하기 어렵습니다.", "cddw");
+      add(wd, "p", "주봉 판은 저장된 끝난 주 전체만 셉니다(위 1년 · 전체 고르기와 실적 발표 날 빼기는 쓰지 않음 — 발표가 낀 주도 그대로 셈). " + BMV_WK_W + "주 · " + BMV_K + "배는 관습값으로 고정했으며 결과를 보고 고른 값이 아닙니다.", "cddn");
+    }
     const ES = ex === "in" && ED.state === "ok" ? earnOf(sym, R) : null;   // 포함일 때 이미 받아 둔 발표일이 있으면 최근 목록에 "실적" 표시
     if (Q.idx.length) {
       const dt = add(box, "details"); add(dt, "summary", "최근 " + lab + " (" + Math.min(BMV_LIST, Q.idx.length) + "일)");
