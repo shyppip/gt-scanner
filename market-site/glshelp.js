@@ -12,6 +12,7 @@
 // 2026-12-28 00:10: 관심종목 탭 내보내기 칸 5곳(x:hcalexport · x:boughtexport · x:benchexport · x:soldexport · x:sumexport)과 일정 탭 "일정 내보내기"(x:calexport)에도 단다 — 펼친 칸 "복사" 바로 오른쪽(GH_WXP → GH_X · GH_AFTER). "목록 내보내기"(s:#wxBox)는 찾는 법 종류(s:)가 달라 달지 않는다.
 // 2026-12-28 01:31: 차트 탭 "캔들 모양이 이랬던 날 뒤"(j:캔들|#chartCdl) · 비교 탭 "캔들 모양 견주기"(c:캔들|cmpCdlBox)에도 단다 — 새 용어 "캔들 모양"의 쓰이는 곳 + GH_MORE 두 칸. 찾는 법은 예전 j: · c: 그대로.
 // 2026-12-28 06:10: 차트 탭 "한눈에 보기" 안 "이 종목 요약 복사"(x:symcopy)에도 단다 — 펼친 칸의 "복사" 단추 바로 오른쪽(#sycPanel > .cxpa, GH_AFTER). 말은 symcopy.js sycText · sycOpt · sycCdl 등이 글에 실제로 쓰는 것만(GH_MORE).
+// 2026-12-29 22:31: 차트 탭 "뉴스 분위기" 카드(o:뉴스 분위기)에도 단다 — glossary.js 새 말 "뉴스 분위기 (기사 어조 점수)"의 쓰이는 곳(카드 · 신호 모아보기 · 이 종목 요약 복사). 제목이 길어 "?" 는 오른쪽 위로 띄움(GH_ODDS_FL).
 // 2026-12-29 22:10: 차트 탭 "크게 오른 날 · 내린 날 뒤"(j:큰 등락|#chartBmv) · 비교 탭 "크게 오른 날 · 내린 날 견주기"(c:큰 등락|cmpBmvBox)에도 단다 — GH_MORE 두 칸만 더함(찾는 법은 예전 j: · c: 그대로).
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
@@ -145,6 +146,8 @@ Object.keys(GH_WXP).forEach(k => { if (!Object.prototype.hasOwnProperty.call(GH_
 // "s:" 칸(QF_LIST 의 "s:#상자 id") 중 "?" 를 달 곳 → 단추 줄 선택자. 지금은 관심종목 "목록 내보내기"(watch.js 가 [복사 · 알림 글] 줄을 한 번만 만듦)만 — "복사" 바로 오른쪽
 const GH_S = { "#wxBox": "#wxPanel > .wqbar" };
 Object.keys(GH_S).forEach(k => { if (!GH_AFTER.includes(GH_S[k])) GH_AFTER.push(GH_S[k]); });
+// 2026-12-29 22:31: 가능성 카드 중 제목이 한 줄을 다 채우는 카드(뉴스 분위기 — "뉴스 분위기는 지금 강한 부정이에요 (−0.40)")는 끝에 붙이면 "?" 혼자 다음 줄로 떨어진다 → 시장 탐색 p 제목처럼 맨 앞에 넣어 오른쪽 위로 띄운다(글이 그 옆을 돌아 흐름)
+const GH_ODDS_FL = ["뉴스 분위기"];
 // 칸 찾는 법: quickfind.js QF_LIST 의 "가는 법" — "j:이름|#id"(차트 탭 칸) · "c:이름|id"(비교 탭 표) · "o:제목"(가능성 카드) · "s:#상자"(GH_S 에 있는 칸만) · "x:이름"(GH_X 에 있는 시장 탐색 칸만). 다른 종류는 제목 모양이 달라 달지 않는다
 function ghWhere(go) {
   const kind = String(go || "").slice(0, 2), parts = String(go || "").slice(2).split("|"), arg = parts[0] || "", sel = parts[1] || "";
@@ -174,7 +177,7 @@ function ghCheck(terms, feats, more) {
   return bad;
 }
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -185,7 +188,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   st.textContent = ".ghq{flex:0 0 auto;width:40px;height:40px;padding:0;margin:0;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent;vertical-align:middle}"
     + ".ghq::before{content:\"?\";width:24px;height:24px;border-radius:50%;border:1px solid var(--line);color:var(--soft);font-size:13px;font-weight:600;line-height:22px;text-align:center;box-sizing:border-box}"
     + ".ghq:focus-visible{outline:none}.ghq:focus-visible::before{outline:2px solid var(--ma20);outline-offset:2px}"
-    + ".cfhead>.ghq{margin:-4px -4px -4px auto}.odds h3>.ghq{margin:-10px 0 -8px 2px}"
+    + ".cfhead>.ghq{margin:-4px -4px -4px auto}.odds h3>.ghq{margin:-10px 0 -8px 2px}.odds h3>.ghq.ghr{float:right;margin:-8px -8px -8px 4px}"
     // 시장 탐색 칸: 제목(p, 아래 small 은 줄 바꿈)에는 맨 앞에 넣어 오른쪽 위로 띄우고, 시장 지도 제목 줄(flex)에는 "접기" 단추 바로 왼쪽에
     + ".ghq.ghr{float:right;margin:-8px -8px 0 4px}.mkmtop>.ghq{margin:-4px -6px -4px auto}"
     // 섹터별 · 테마별 · ETF 종류별 보기: 안내 줄 첫 글 끝에 글줄 높이를 늘리지 않게
@@ -207,7 +210,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   function dress(m) {
     const h = hostOf(headOf(m)); if (!h) return;
     // 자리: 보통은 맨 끝. 시장 탐색 p 제목은 맨 앞(오른쪽으로 띄움), 시장 지도 제목 줄은 "접기" 단추(.wbtn) 바로 앞
-    const fl = m.kind === "sel" && h.tagName === "P" && !GH_TAIL.includes(m.key), wb = m.kind === "sel" && !fl ? [...h.children].find(x => x.classList.contains("wbtn")) || null : null;
+    const fl = (m.kind === "sel" && h.tagName === "P" && !GH_TAIL.includes(m.key)) || (m.kind === "odds" && GH_ODDS_FL.includes(m.key)), wb = m.kind === "sel" && !fl ? [...h.children].find(x => x.classList.contains("wbtn")) || null : null;
     const af = !!wb && GH_AFTER.includes(m.key);   // 내보내기 칸: "복사" 바로 오른쪽
     const old = [...h.children].filter(x => x.classList.contains("ghq")), spot = fl ? h.firstElementChild : af ? wb.nextElementSibling : wb ? (wb.previousElementSibling) : h.lastElementChild;
     if (old.length === 1 && old[0] === spot && old[0].dataset.gh === m.id) return;
