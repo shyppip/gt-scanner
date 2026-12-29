@@ -850,12 +850,18 @@ function cxpNxdLines(rows, o) {
 }
 // ── 등락 분포 견주기 표 (2026-12-30 04:50 개발 작업, 04:31 메모의 이어 할 후보 "비교 탭 내보내기에 치우침 · 꼬리 두께") — "dst" (distcmp.js give 가 넘긴 줄 그대로) ──
 // 새 계산 없음 — distcmp.js dscRow · dscCount(= retdist.js rtdStats · rtdPlace · rtdShape 셈)가 낸 값을 옮겨 적고 반올림만 한다(글: 화면과 같은 자릿수, CSV: 소수 둘째 · 넷째 자리).
-// rows[{sym, ok, n, full, from, to, q5, q25, q50, q75, q95, mid, wide, last, lastFrom, place, below, above, out, t2, t2dn, e2, sd, mean, skew, kurt, ses, sek, far, skewX, kurtX, flip}]
+// rows[{sym, ok, n, full, from, to, q5, q25, q50, q75, q95, mid, wide, last, lastFrom, place, below, above, out, t2, t2dn, e2, sd, mean, skew, kurt, ses, sek, far, skewX, kurtX, flip, esLo, esHi, esNLo, esNHi}]
+// 2026-12-30 06:50 개발 작업(06:31 메모의 이어 할 후보): 끝 5% 평균(esLo · esHi · 개수)을 글 · CSV 에 더함. 경계와의 차이는 q5 · q95 로 뺄셈만(cxpDstEs). 값이 없으면 "표본 부족"(개수는 있음) · "–"(개수도 없음).
 // o.dst = {span 252|0, spanName, h 1|5|20, hName, min, k, day, n, narrow{sym, mid}, broad{…}, lo[], hi[], odd[], few[], part[], shaped, fat[], flip[]}
 const cxpDstF2 = v => (cxpNum(v) ? (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) : "–");
 const cxpDstSg = v => (cxpNum(v) ? (Math.abs(v) < 0.05 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) : "–");
 // 화면(distcmp.js)과 같은 자리 반올림: 위로 더 큰 값이 있으면 100 대신 99, 아래로 더 작은 값이 있으면 0 대신 1
 const cxpDstPlace = r => (!cxpNum(r.place) ? null : r.above > 0 && r.place >= 99.5 ? 99 : r.below > 0 && r.place < 0.5 ? 1 : Math.round(r.place));
+// 끝 5% 평균 한쪽: {v 평균 | null, n 개수 | null, gap 경계와 차이(%p) | null}
+function cxpDstEs(r, lo) {
+  const v = lo ? r.esLo : r.esHi, n = lo ? r.esNLo : r.esNHi, q = lo ? r.q5 : r.q95;
+  return { v: cxpNum(v) ? v : null, n: cxpNum(n) ? n : null, gap: cxpNum(v) && cxpNum(q) ? v - q : null };
+}
 function cxpDstNote(r, f) {
   if (!r.ok) return "표본 부족: " + f.hName + " 등락을 " + r.n + "개밖에 셀 수 없음(" + f.min + "개 이상일 때 셈)";
   return [f.span && !r.full ? "기록이 고른 기간보다 짧아 " + r.n + "개만 셈" : "", f.k && r.to && r.to !== f.k ? "마지막 거래일이 다름(" + r.to + ") — 요약 셈에서 뺌" : ""].filter(Boolean).join(" / ");
@@ -864,15 +870,22 @@ function cxpDstCsv(rows, o) {
   const f = o.dst, P = v => (cxpNum(v) ? Number(v.toFixed(4)) + 0 : null);
   const out = [["ticker", "name", "type", "from", "to", "span", "horizon_trading_days", "count", "q5_pct", "q25_pct", "median_pct", "q75_pct", "q95_pct", "mid50_width_pp", "mid90_width_pp",
     "last_pct", "last_from", "last_place_pct", "last_outside", "mean_pct", "sd_pp", "beyond_2sd", "beyond_2sd_down", "expected_2sd_if_normal",
-    "skew", "excess_kurtosis", "skew_se", "kurtosis_se", "farthest_pct", "skew_without_farthest", "kurtosis_without_farthest", "skew_sign_flips", "note"]];
-  rows.forEach(r => { const k = r.ok && cxpNum(r.skew);
+    "skew", "excess_kurtosis", "skew_se", "kurtosis_se", "farthest_pct", "skew_without_farthest", "kurtosis_without_farthest", "skew_sign_flips",
+    "tail5_low_mean_pct", "tail5_low_count", "tail5_low_beyond_q5_pp", "tail5_high_mean_pct", "tail5_high_count", "tail5_high_beyond_q95_pp", "note"]];
+  rows.forEach(r => { const k = r.ok && cxpNum(r.skew), el = cxpDstEs(r, true), eh = cxpDstEs(r, false);
     out.push([r.sym, r.name || null, r.etf ? "ETF" : "주식", r.ok ? r.from : null, r.ok ? r.to : null, f.spanName, f.h, r.n,
       r.ok ? cxpR2(r.q5) : null, r.ok ? cxpR2(r.q25) : null, r.ok ? cxpR2(r.q50) : null, r.ok ? cxpR2(r.q75) : null, r.ok ? cxpR2(r.q95) : null, r.ok ? cxpR2(r.mid) : null, r.ok ? cxpR2(r.wide) : null,
       r.ok ? cxpR2(r.last) : null, r.ok && f.h > 1 ? r.lastFrom || null : null, r.ok ? cxpDstPlace(r) : null, r.ok ? (r.out === "lo" ? "below_q5" : r.out === "hi" ? "above_q95" : "inside") : null,
       r.ok ? P(r.mean) : null, r.ok ? P(r.sd) : null, r.ok ? r.t2 : null, r.ok ? r.t2dn : null, r.ok ? cxpR2(r.e2) : null,
       k ? P(r.skew) : null, k ? P(r.kurt) : null, k ? P(r.ses) : null, k ? P(r.sek) : null, k ? cxpR2(r.far) : null, k ? P(r.skewX) : null, k ? P(r.kurtX) : null, k ? (r.flip ? "Y" : "N") : null,
+      r.ok ? P(el.v) : null, r.ok ? el.n : null, r.ok ? P(el.gap) : null, r.ok ? P(eh.v) : null, r.ok ? eh.n : null, r.ok ? P(eh.gap) : null,
       cxpDstNote(r, f) || null]); });
   return out;
+}
+// 종목마다 끝 5% 평균 한 줄(화면 distcmp.js 칸과 같은 값, 글은 소수 둘째 자리)
+function cxpDstEsLine(r) {
+  const one = (e, lo) => (e.v == null ? (e.n == null ? "–" : "표본 부족(" + e.n + "개)") : cxpPct(e.v, 2) + "(" + e.n + "개" + (e.gap == null ? "" : " · 경계보다 " + Math.abs(e.gap).toFixed(2) + "%p 더 " + (lo ? "내림" : "오름")) + ")");
+  return "   끝 5% 평균 내림 쪽 " + one(cxpDstEs(r, true), true) + " · 오름 쪽 " + one(cxpDstEs(r, false), false);
 }
 function cxpDstLines(rows, o) {
   const f = o.dst, L = [], nm = a => (a && a.length ? "(" + a.join("·") + ")" : ""), many = f.h > 1;
@@ -891,12 +904,14 @@ function cxpDstLines(rows, o) {
     const p = cxpDstPlace(r);
     L.push("   절반의 폭 " + r.mid.toFixed(1) + "%p(" + cxpDstSg(r.q25) + " ~ " + cxpDstSg(r.q75) + "%) · 아홉의 폭 " + r.wide.toFixed(1) + "%p(" + cxpDstSg(r.q5) + " ~ " + cxpDstSg(r.q95) + "%)",
       "   마지막 " + (many && r.lastFrom ? r.lastFrom + " → " : "") + r.to + " " + cxpPct(r.last, 2) + "(" + p + "% 자리" + (r.out === "lo" ? " · 아래 5% 밖" : r.out === "hi" ? " · 위 5% 밖" : "") + ") · 2배 밖 " + r.t2 + "개(내림 쪽 " + r.t2dn + ", 종 모양이면 " + r.e2.toFixed(1) + ")",
-      cxpNum(r.skew) ? "   치우침 " + cxpDstF2(r.skew) + " · 꼬리 두께 " + cxpDstF2(r.kurt) + "(표준오차 " + r.ses.toFixed(2) + " · " + r.sek.toFixed(2) + ") · 가장 먼 값 " + cxpPct(r.far, 2) + " 을 빼면 " + cxpDstF2(r.skewX) + " · " + cxpDstF2(r.kurtX) + (r.flip ? " — 치우침 방향이 바뀜" : "") : "   치우침 · 꼬리 두께 –");
+      cxpNum(r.skew) ? "   치우침 " + cxpDstF2(r.skew) + " · 꼬리 두께 " + cxpDstF2(r.kurt) + "(표준오차 " + r.ses.toFixed(2) + " · " + r.sek.toFixed(2) + ") · 가장 먼 값 " + cxpPct(r.far, 2) + " 을 빼면 " + cxpDstF2(r.skewX) + " · " + cxpDstF2(r.kurtX) + (r.flip ? " — 치우침 방향이 바뀜" : "") : "   치우침 · 꼬리 두께 –",
+      cxpDstEsLine(r));
     const n = cxpDstNote(r, f); if (n) L.push("   " + n);
   });
   L.push("", (many ? f.hName + " 등락 = " + f.h + "거래일 전 종가 대비 그날 종가. " : "하루 등락 = 전일 종가 대비 그날 종가(정규장 종가끼리). ")
     + "절반의 폭 = 아래 25% 자리 값과 위 25% 자리 값 사이 너비(괄호 = 그 범위), 아홉의 폭 = 아래 5% 와 위 5% 자리 사이. 자리 = 마지막 등락이 같은 종목의 다른 값들 가운데 아래에서 몇 % 인지(0% = 가장 크게 내린 쪽). "
-    + "2배 밖 = 평균에서 표준편차의 2배 넘게 벗어난 개수(종 모양이면 전체의 4.55%). 치우침(왜도) = 0 이면 좌우 대칭, 음수면 내린 쪽 꼬리가 긺 · 꼬리 두께(초과 첨도) = 종 모양이면 0, 클수록 아주 큰 움직임이 잦았음(둘 다 표본 보정값). 큰 값 하나에 크게 흔들려 가장 먼 값 1개를 뺀 값을 함께 적음. 최소 " + f.min + "개.");
+    + "2배 밖 = 평균에서 표준편차의 2배 넘게 벗어난 개수(종 모양이면 전체의 4.55%). 치우침(왜도) = 0 이면 좌우 대칭, 음수면 내린 쪽 꼬리가 긺 · 꼬리 두께(초과 첨도) = 종 모양이면 0, 클수록 아주 큰 움직임이 잦았음(둘 다 표본 보정값). 큰 값 하나에 크게 흔들려 가장 먼 값 1개를 뺀 값을 함께 적음. "
+    + "끝 5% 평균 = 아래 5% 자리 값 이하였던 값들(위 쪽은 위 5% 자리 이상)의 평균 — 경계 너머로 갔을 때 평균 얼마나 더 갔나(끝 값이 10개 미만이면 표본 부족). 최소 " + f.min + "개.");
   if (many) L.push(f.hName + " 등락은 하루씩 옮겨 가며 센 것이라 서로 겹칩니다(겹치지 않게 세면 개수의 약 1/" + f.h + "). 그래서 표준오차를 믿기 어려워 \"두껍다\"는 판단은 적지 않았습니다.");
   L.push("셈은 차트 탭 \"분포\" 칸과 같음. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아님. 지난 기록을 센 것일 뿐 앞으로의 등락 범위나 확률이 아닙니다.");
   return L;
@@ -976,7 +991,7 @@ function cxpSource(metas, syms) {
   const s = new Set(); (metas || []).forEach(t => { if (syms.includes(t.sym)) (t.segments || []).forEach(x => { if (x && x.source) s.add(x.source); }); });
   return [...s].join(" · ");
 }
-if (typeof module !== "undefined") module.exports = { cxpH24Kst, cxpH24Lines, cxpH24Csv, CXP_FMTS, cxpFeeVal, cxpFeeCsvOn, cxpFeeLine, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cxpAdxCsv, cxpAdxLines, cxpAdxNote, cxpCdlCsv, cxpCdlLines, cxpCdlNote, cxpBmvCsv, cxpBmvLines, cxpBmvNote, cxpNxdCell, cxpNxdNote, cxpNxdCsv, cxpNxdLines, cxpDstPlace, cxpDstNote, cxpDstCsv, cxpDstLines, cmpExpText };
+if (typeof module !== "undefined") module.exports = { cxpDstEs, cxpDstEsLine, cxpH24Kst, cxpH24Lines, cxpH24Csv, CXP_FMTS, cxpFeeVal, cxpFeeCsvOn, cxpFeeLine, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cxpAdxCsv, cxpAdxLines, cxpAdxNote, cxpCdlCsv, cxpCdlLines, cxpCdlNote, cxpBmvCsv, cxpBmvLines, cxpBmvNote, cxpNxdCell, cxpNxdNote, cxpNxdCsv, cxpNxdLines, cxpDstPlace, cxpDstNote, cxpDstCsv, cxpDstLines, cmpExpText };
 
 let cmpExpGive = () => {};
 if (typeof document !== "undefined") (() => {
@@ -1012,7 +1027,7 @@ if (typeof document !== "undefined") (() => {
       else if (kind === "cdl") note.textContent = "화면에 고른 모양 · 기간 · 며칠 뒤 · 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 나온 날 · 그 모양 뒤 · 모든 날 · 겹침 없는 날 · 95% 구간 · 마지막 봉 · 주봉(마지막 주)을 모두 담음 · 등락은 %, 차이는 %p, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "bmv") note.textContent = "화면에 고른 일봉 · 주봉 · 쪽 · 기간 · 며칠 뒤 · 발표 날 · 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 마지막 날 · 그런 날 수 · 그런 날 뒤 · 모든 날 · 겹침 없는 날 · 95% 구간을 모두 담음 · 등락은 %, 차이는 %p, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "nxd") note.textContent = "화면에 고른 기간 · 국면 · 정렬 · 범위 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 자기상관 · 오른 날 · 내린 날 · 모든 날(번수 · 오른 번 · 95% 구간) · 분산비를 모두 담음 · 비율은 %, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
-      else if (kind === "dst") note.textContent = "화면에 고른 길이 · 기간 · 정렬 · 범위 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 분위수 · 폭 · 마지막 등락 자리 · 2배 밖 개수 · 치우침 · 꼬리 두께(표준오차 · 가장 먼 1개를 뺀 값)를 모두 담음 · 등락은 %, 폭은 %p, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
+      else if (kind === "dst") note.textContent = "화면에 고른 길이 · 기간 · 정렬 · 범위 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 분위수 · 폭 · 마지막 등락 자리 · 2배 밖 개수 · 치우침 · 꼬리 두께(표준오차 · 가장 먼 1개를 뺀 값) · 끝 5% 평균(개수 · 경계와 차이)을 모두 담음 · 등락은 %, 폭은 %p, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "emv" || kind === "avx" || kind === "tgd") note.textContent = "화면에 고른 보기와 정렬 그대로 " + rows.length + "종목" + (fmt !== "csv" ? " · 기준일 · 출처가 글에 함께 들어감" : (kind === "avx" ? " · 종목과 시작 날마다 한 줄, 거리 · 평균 가격 · 며칠째를 모두 담음" : kind === "emv" && now.emv.view === "flow" ? " · 종목마다 한 줄, 보통과 최근 발표를 모두 담음" : " · 종목마다 한 줄") + " · 등락과 비율은 %, 없는 값은 빈칸");
       else note.textContent = "지금 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 표 프로그램에 붙여 넣을 때. " + (kind === "fin" ? "돈은 백만 달러, 비율은 %" : kind === "rel" ? "섹터 대비는 %p" : "등락률은 %") + ", 없는 값은 빈칸" + (kind === "ret" ? (() => { const fl = cxpFeeLine(rows, feeState, true); return fl ? ". " + fl : ""; })() : "") : " · 기준일 · 출처가 글에 함께 들어감");
     }
