@@ -6,6 +6,7 @@
 // ETF 총보수(explore.js xFeeOf = etfkind.js EKF, 확인된 출처만)도 "자세히" 머리 줄과 글 끝 한 줄에 적는다(2026-12-27 04:50). 파일은 watch.js watchFeeEnsure 가 읽는다.
 // 평균 단가 · 주식 수 · 손익 · 메모는 넣지 않는다. 묶음을 골라 보고 있으면 그 묶음만 담고 묶음 이름이 글에 들어간다. 커넥터 호출 0, 저장하는 값 0.
 // 크게 오른 · 내린 날 한 마디(2026-12-29 16:10)는 bigmove.js bmvZ · bmvDays(그 파일이 앞에 불러와짐 — 없으면 그 줄만 빠짐).
+// 다음 날 이어짐 · 되돌림 한 마디(2026-12-29 23:31)는 nextday.js nxdCut · nxdAcf · nxdCond · nxdWord + movesize.js mvReturns(앞에 불러와짐 — 없으면 그 줄만 빠짐).
 // symcopy.js 다음에 불러온다. wacOne · wacText 는 node 로 테스트할 수 있다(전역 함수들을 먼저 넣어 줄 것).
 const WAC_SPANS = [["5거래일", 5], ["1개월", 22], ["3개월", 63], ["1년", 252]], WAC_LATE = 4;
 const WAC_ASK = "아래는 내 관심종목의 값이야. 이 값만 근거로 정리해 줘. ① 함께 움직인 종목과 따로 움직인 종목 ② 눈에 띄는 사실(1년 범위 끝에 가까움, 이동평균선 위아래가 엇갈림 등) ③ 가까운 일정 ④ 더 확인할 것 순서로 짧게. 기준일이 오래됐으면 먼저 알려 주고, 사실과 추정을 구분해 줘. 종목 순위, 매수·매도 결론, 가격 예측은 빼 줘.";
@@ -13,7 +14,7 @@ const WAC_ASK = "아래는 내 관심종목의 값이야. 이 값만 근거로 �
 function wacOne(rows) {
   const R = sycRows(rows), n = R.length; if (n < 2) return null;
   const z = R[n - 1], S = flpState(R.map(r => r.c)), va = volAvgOf(R)[n - 1];
-  return { n, d: z.d, c: z.c, big: wacBig(R), day: (z.c / R[n - 2].c - 1) * 100, back: WAC_SPANS.map(([, k]) => { const b = sycBack(R, k, null); return b ? b.pct : null; }), G: glRange(R), S, vol: va > 0 && z.v > 0 ? z.v / va : null };
+  return { n, d: z.d, c: z.c, big: wacBig(R), nxd: wacNxd(R), day: (z.c / R[n - 2].c - 1) * 100, back: WAC_SPANS.map(([, k]) => { const b = sycBack(R, k, null); return b ? b.pct : null; }), G: glRange(R), S, vol: va > 0 && z.v > 0 ? z.v / va : null };
 }
 // ETF 종류 글(2026-12-27 개발 작업): x.kind = glance.js glEtfKind 결과 | null. 나눔 규칙은 explore.js etfCat 한 곳 — 새 규칙 없음
 const wacKindOf = x => (x && x.kind && x.kind.text ? String(x.kind.text) : "");
@@ -99,6 +100,39 @@ function wacBigNote(A, long) {
     + (shy ? ". " + shy + "개 종목은 저장 일봉이 모자라 셈하지 않음" : "");
 }
 const wacSide = (c, m) => (m == null ? "–" : c > m ? "위" : c < m ? "아래" : "같음");
+// 2026-12-29 23:31 개발 작업: 하루 등락이 다음 날로 이어졌는지 · 되돌았는지(최근 1년 1거래일 자기상관). 차트 탭 "오른 날 · 내린 날 다음 날" 칸 ·
+// symcopy.js sycNxd 와 같은 셈(nextday.js nxdAcf · nxdWord · nxdCond, 기준 NXD_MIN · NXD_Z 그대로 — 새 기준 없음). 국면 나누기 · 분산비는 종목 하나 글에만.
+// R = 확정 일봉(sycRows 결과) → null(nextday.js · movesize.js 없음) | {ok:false, n, need} | {ok:true, from, to, T, full, rho, se, word, up, all}
+const WAC_NXD_SPAN = 252;
+function wacNxd(R) {
+  if (typeof nxdCut !== "function" || typeof nxdAcf !== "function" || typeof nxdCond !== "function" || typeof nxdWord !== "function" || typeof mvReturns !== "function") return null;
+  const X = nxdCut(mvReturns(R || []), WAC_NXD_SPAN).rets;
+  if (X.length < NXD_MIN) return { ok: false, n: X.length, need: NXD_MIN };
+  const A = nxdAcf(X, 1), a = A && A.list[0]; if (!a || a.z == null) return { ok: false, n: X.length, need: NXD_MIN };
+  const C = nxdCond(X);
+  return { ok: true, from: X[0].d, to: X[X.length - 1].d, T: X.length, full: X.length === WAC_NXD_SPAN, rho: a.rho, se: a.se, word: nxdWord(a), up: C.up, all: C.all };
+}
+const wacNxdRho = v => (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v).toFixed(2);
+const wacNxdHit = N => !!(N && N.ok && (N.word === "이어지는 쪽" || N.word === "되돌아가는 쪽"));
+// 한 줄씩: 0 과 구분될 때만 짧게 → "" | "지난 1년 다음 날 되돌아가는 쪽(자기상관 −0.14)"
+function wacNxdShort(N) { return wacNxdHit(N) ? (N.full ? "지난 1년" : "저장된 " + N.T + "거래일") + " 다음 날 " + N.word + "(자기상관 " + wacNxdRho(N.rho) + ")" : ""; }
+// 자세히: 늘 한 줄 → "" | 글
+function wacNxdLong(N) {
+  if (!N) return "";
+  if (!N.ok) return "다음 날 이어짐 · 되돌림: 센 거래일이 " + N.n + "일뿐이라 셀 수 없음(" + N.need + "일 이상일 때 셈)";
+  const r = o => (o && o.n >= NXD_WMIN && o.ratio != null ? o.ratio.toFixed(1) + "%(" + o.n + "번)" : o && o.n ? "표본 부족(" + o.n + "번)" : "없음");
+  return "다음 날 이어짐 · 되돌림(" + (N.full ? "최근 1년" : "저장된 " + N.T + "거래일") + "): 1거래일 자기상관 " + wacNxdRho(N.rho) + " (0 과 구분되는 크기 ±" + (NXD_Z * N.se).toFixed(2) + ") — "
+    + (N.word === "0 과 구분 안 됨" ? "어느 쪽이라 하기 어려움" : N.word) + " · 오른 날 다음 날 오른 비율 " + r(N.up) + " · 모든 날 " + r(N.all);
+}
+// 글 끝 한 줄. A = wacText 의 종목 값 배열(a.nxd)
+function wacNxdNote(A, long) {
+  const k = (A || []).filter(a => a && a.nxd), ok = k.filter(a => a.nxd.ok);
+  if (!k.length) return "";
+  const shy = k.length - ok.length, hit = ok.filter(a => wacNxdHit(a.nxd)).length;
+  return "다음 날 이어짐 · 되돌림 = 최근 1년 하루 등락률의 1거래일 자기상관(+ 이어지는 쪽 · − 되돌아가는 쪽). 0 과 구분되는 크기(±1.96 × 표준오차) 안이면 어느 쪽이라 하기 어려움(차트 탭 '오른 날 · 내린 날 다음 날' 칸과 같은 기준 · 지난 기록을 센 것일 뿐 다음 날 방향 · 확률 · 예측 아님)"
+    + (long ? "" : ". 한 줄씩 글에는 0 과 구분되는 종목에만 적음(" + ok.length + "개 가운데 " + hit + "개)")
+    + (shy ? ". " + shy + "개 종목은 센 거래일이 모자라 셈하지 않음" : "");
+}
 // o = {list [{sym, name, etf, rows, te(glThemeEtf 값 | null), fee(xFeeOf 결과 | null), live(trlLiveOf 결과 | null), next(glNext 결과 | null), base}] (내 순서), none [일봉이 없는 티커], group(묶음 이름 | ""), q(QQQ 일봉 | null), today(미국 동부 날짜), kst(ms → 글자), fed(날짜 | ""), evOk, divOk, source, long, ask, feeState(EKF.state), briefDay(report.json date_kst)}
 function wacText(o) {
   const P = (v, k = 1) => cxpPct(v, k), L = [], none = (o.none || []).slice(), A = [];
@@ -116,9 +150,10 @@ function wacText(o) {
   A.forEach(a => {
     const c = a.c, S = a.S, G = a.G, ma = [20, 50, 200].map(k => wacSide(c, S.ma[k])).join("/"), pos = G ? (G.full ? "1년 범위 " : "저장된 " + G.span + "거래일 범위 ") + G.pos.toFixed(0) + "%" : "";
     const te = wacTe(a.x.te, a.x.sym);
-    if (!o.long) { L.push([a.x.sym + " " + sycUsd(c) + off(a), "하루 " + P(a.day), WAC_SPANS.slice(0, 2).map(([t], i) => t + " " + P(a.back[i])).join(" · "), pos, "20/50/200일선 " + ma, S.rsi == null ? "" : "RSI " + S.rsi.toFixed(0), wacBigShort(a.big)].concat(sch(a.x.next), te && te.ok ? [te.short] : []).filter(Boolean).join(" · ")); return; }
+    if (!o.long) { L.push([a.x.sym + " " + sycUsd(c) + off(a), "하루 " + P(a.day), WAC_SPANS.slice(0, 2).map(([t], i) => t + " " + P(a.back[i])).join(" · "), pos, "20/50/200일선 " + ma, S.rsi == null ? "" : "RSI " + S.rsi.toFixed(0), wacBigShort(a.big), wacNxdShort(a.nxd)].concat(sch(a.x.next), te && te.ok ? [te.short] : []).filter(Boolean).join(" · ")); return; }
     L.push("[" + a.x.sym + "] " + (a.x.name || "") + (a.x.etf ? " (ETF" + (wacKindOf(a.x) ? " · " + wacKindOf(a.x) : "") + (o.feeState === "ok" && wacFeeOne(a.x.fee) ? " · 총보수 " + (Math.round(a.x.fee.er * 100) / 100).toFixed(2) + "%" : "") + ")" : ""), "종가 " + sycUsd(c) + off(a) + " · 하루 " + P(a.day, 2) + (a.vol == null ? "" : " · 거래량은 앞 20거래일 평균의 " + a.vol.toFixed(2) + "배"));
     const bl = wacBigLong(a.big); if (bl) L.push(bl);   // 2026-12-29 16:10: 평소 흔들림의 몇 배(bigmove.js 기준)
+    const nl = wacNxdLong(a.nxd); if (nl) L.push(nl);   // 2026-12-29 23:31: 다음 날 이어짐 · 되돌림(nextday.js 기준)
     const v = a.x.live; if (v && !v.why) L.push("지금 가격 " + sycUsd(v.px) + " (" + o.kst(v.at) + " 한국시간, " + (v.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ") · 종가보다 " + P((v.px / c - 1) * 100, 2));
     L.push(spans(a.back)); if (G) L.push(pos + " · 최고가 대비 " + P(G.fromHi) + " · 최저가 대비 " + P(G.fromLo));
     L.push("20/50/200일선 " + ma + (S.rsi == null ? "" : " · RSI 14 " + S.rsi.toFixed(1)) + (S.sig == null ? "" : " · MACD 는 신호선 " + wacSide(S.macd, S.sig) + ", 0선 " + wacSide(S.macd, 0)));
@@ -133,6 +168,7 @@ function wacText(o) {
   const fn = wacFeeNote(A, o.feeState); if (fn) L.push(fn);
   const tn = wacTeNote(A, o.briefDay); if (tn) L.push(tn);
   const bn = wacBigNote(A, o.long); if (bn) L.push(bn);
+  const nn = wacNxdNote(A, o.long); if (nn) L.push(nn);
   if (none.length) L.push("저장 일봉이 없어 뺀 종목: " + none.join(", "));
   L.push("범위 % = 장중 최저가 0% ~ 최고가 100% 사이 종가의 자리. 위/아래 = 종가가 그 이동평균선보다 위인지. – = 저장 일봉이 모자람", "1개월 22 · 3개월 63 · 1년 252거래일 전 종가와 견줌. 분할 조정, 배당 미반영");
   const w = cxpFill(A.map(a => ({ sym: a.x.sym, base: a.x.base || null }))); if (w) L.push(w);
@@ -140,7 +176,7 @@ function wacText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, wacText };
+if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, WAC_NXD_SPAN, wacNxd, wacNxdShort, wacNxdLong, wacNxdNote, wacText };
 
 if (typeof document !== "undefined") (() => {
   const after = document.getElementById("watchList"); if (!after || typeof books === "undefined" || typeof watchItems !== "function") return;
