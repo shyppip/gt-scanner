@@ -10,6 +10,7 @@
 // (2026-12-29 13:31 개발 작업) "실적 발표 날" 포함 · 빼기 — 빼기를 고르면 실적 발표에 처음 반응한 거래일(장 마감 뒤 발표 = 다음 거래일, 개장 전 · 장중 = 그날,
 // earnmove.js emvMoves 와 같은 뜻)을 크게 오른 · 내린 날에서 뺀다. 발표일은 data/earn_days.json(window.emvDays, earnmove.js 가 한 번 받은 것)만 쓴다.
 // 발표 기록이 시작된 날보다 옛날 발표는 알 수 없어 빼지 못한다(화면에 그 날짜를 적는다). "모든 날" 기준은 그대로 둔다.
+// 2026-12-29 14:10: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartBmvGo, data-n = 기간 · data-s = 쪽 · data-x = 발표 날) — bigcmp.js 가 듣고 비교 탭 "크게 오른 날 · 내린 날 뒤 견주기" 표를 같은 설정으로 연다(bigcmp.js 가 없으면 단추를 그리지 않음).
 const BMV_W = 60, BMV_K = 2, BMV_HS = [1, 5, 20], BMV_SPANS = [["1년", 252], ["전체", 0]], BMV_NMIN = 10, BMV_LIST = 6;   // 표시용 관습값
 const bmvRows = rows => (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0);
 // 확정 일봉(오래된 날이 앞) → 날마다 하루 등락률 %(첫날 null)
@@ -135,6 +136,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
         ["up", "dn"].forEach(k => { const h5 = P[k].hs[1].sp, c = add(tr, "td", P[k].idx.length + "일", "num"); add(c, "small", h5.n ? "가운데 " + pct(h5.med) : "–"); }); });
       add(box, "p", "관심종목 목록 순서 그대로이며 순위가 아닙니다. 5일 뒤 = 그런 날들의 5거래일 뒤 등락 가운데 값(겹친 날 포함)." + (ex === "ex" && ED.state === "ok" ? " 발표 날 빼기: 발표일 기록이 있는 종목만 빠지고, 없는 종목(ETF 등)은 그대로 셉니다." : "") + (diff ? " 거래일 수가 다른 종목은 기록이 짧아 지나온 시기가 다릅니다." : ""));
     }
+    if (typeof bgcCount === "function") { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartBmvGo"; go.dataset.n = String(span); go.dataset.s = side; go.dataset.x = ex; }   // 누르면 bigcmp.js 가 같은 기간 · 쪽 · 발표 날로 비교 탭 표를 연다(2026-12-29 14:10)
     add(box, "small", "하루 등락 = 전일 종가 → 그날 종가. 평소 흔들림 = 그날을 뺀 직전 " + BMV_W + "거래일 하루 등락률의 표준편차(그날 · 뒤의 날을 쓰지 않음). " + BMV_W + "일 · " + BMV_K + "배는 널리 쓰는 관습값으로 고정했으며 이 종목에 맞춰 고른 값이 아닙니다. "
       + "N거래일 뒤 = 그날 종가에서 N거래일 뒤 종가까지의 등락, 모든 날 = 센 기간의 모든 날에서 같은 N거래일 뒤 등락(견줄 기준). \"오른 비율\" 아래 작은 글씨 = 서로 N거래일 이상 떨어진 날만 남겨 센 비율과 95% 윌슨 구간(" + BMV_NMIN + "번 이상일 때만). "
       + "크게 움직인 날은 실적 발표 · 시장 전체 급변 같은 일과 겹쳐 몰려 나오는 일이 많아 서로 독립이 아닙니다. 대기 = 아직 N거래일이 안 지난 날. 발표 날 빼기 = SEC 8-K 항목 2.02 접수 시각으로 정한 실적 발표 첫 반응일(장 마감 뒤 발표는 다음 거래일)을 크게 오른 · 내린 날에서만 뺌(모든 날 기준은 그대로). 저장된 확정 일봉(분할 조정, 배당 미반영) " + R[0].d + " ~ " + R[L].d + " 기준이며 1년 = 최근 252거래일. "
