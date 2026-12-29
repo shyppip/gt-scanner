@@ -247,6 +247,15 @@ if (typeof document !== "undefined") (function () {
     const parts = [...sp.childNodes].map(n => (n.nodeType === 3 ? [n.textContent, ""] : [n.textContent, "b:" + (n.className || "")]));
     sp.textContent = ""; glPut(sp, parts, c => c.slice(2));
   }
+  // 2026-12-30 03:10 개발 작업: "내 브리핑" 칸 끝 줄에 브리핑을 가져온 뒤 지난 시간("12일 전")과, 오래됐으면 노란 알림 한 줄.
+  // 셈은 report.js 의 reportAge(fetched_at_kst, now) · RPT_STALE_H(84시간) 그대로 — 보고서 탭 맨 위 칸과 같은 글. reportAge 가 없거나 시각을 못 읽으면 예전 글 그대로.
+  // d = report.json 값, now = ms. 돌려주는 것: row() 에 넣을 줄 1~2개.
+  function glBriefAge(d, now) {
+    let A = null; try { A = typeof reportAge === "function" ? reportAge(d && d.fetched_at_kst, now) : null; } catch (e) { A = null; }
+    const out = [{ cls: "gls", text: "내 브리핑(" + (d && d.date_kst) + ") 내용을 옮김" + (A ? " · " + A.text + "에 가져옴" : "") + " · 전체는 보고서 탭" }];
+    if (A && A.stale) out.push({ cls: "gls glw", text: "이 브리핑은 " + A.text + "에 가져온 뒤로 바뀌지 않았습니다 — 역할 · 촉매 · 다음 일정이 지금과 다를 수 있으니 원문(내 Google Drive)의 최신 요약을 확인해 주세요." });
+    return out;
+  }
   function row(dl, name, lines) {
     const d = el("div", "glrow"); d.appendChild(el("dt", "", name)); const dd = el("dd");
     lines.forEach(l => { if (!l) return; if (l.node) { dd.appendChild(l.node); return; } const p = el("span", l.cls || "gll"); if (l.parts) glPut(p, l.parts, c => c); else p.appendChild(document.createTextNode(l.text)); dd.appendChild(p); });
@@ -383,7 +392,7 @@ if (typeof document !== "undefined") (function () {
         s.catalyst ? { cls: "gls", text: "촉매: " + s.catalyst } : null,
         s.next_event ? { cls: "gls", text: "다음 일정: " + glBriefDue(s.next_event, R.data.date_kst, today, window.RPD) } : null,
         glTeLine(s, sym, b.rows),
-        { cls: "gls", text: "내 브리핑(" + R.data.date_kst + ") 내용을 옮김 · 전체는 보고서 탭" }]); } catch (e) {}
+        ...glBriefAge(R.data, Date.now())]); } catch (e) {}
 
     const go = el("button", "wbtn glgo", "기업 정보에서 재무·회사 소개 더 보기"); go.type = "button"; go.dataset.glgo = "1"; body.appendChild(go);
     // "이 종목 요약 복사"(symcopy.js) — 위에서 읽은 자료를 그대로 넘긴다
