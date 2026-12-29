@@ -4,6 +4,7 @@
 // 한계를 그대로 밝힌다: 지수 ETF 는 비중 큰 10개만 알고, RAM 은 스왑으로 운용해 종목별로 풀 수 없다. 모르는 몫을 추정해 채우지 않는다.
 // 2026-12-24 21:00 회차: "회사마다, 하루 움직임으로 본 크기"(hmxDeep). SOXL 도 스왑이지만 같은 지수를 직접 담는 SOXX 의 비중을 빌려(hearn.js 의 HERN_SAME) 회사별로 푼다. 보유 금액(전체의 몇 %)이 아니라 하루 움직임으로 본 크기라 위의 겹침 표와 섞지 않는다.
 // 곱하기·더하기일 뿐 — 비중을 권하거나 사고팔라는 말, 예측은 만들지 않는다(고정 규칙 1-6). 커넥터는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-29 10:31 회차: "내 ETF 끼리 겹침"(hmxEtfPairs — company.js etfOverlap 를 보유 ETF 끼리만).
 // holdtax.js 다음, status.js 앞에 불러온다. hmxCalc 는 node 로 테스트할 수 있다(보유 항목 이름 ↔ 티커는 company.js 의 etfHoldSyms).
 const HMX_SEMI_IND = ["Semiconductors", "Semiconductor Materials & Equipment"];   // data/themes.json 의 "반도체" 테마와 같은 산업
 const HMX_SEMI_ETF = ["SOXL", "RAM", "SMH", "SOXX"];                              // 자료 파일의 "따라가는 대상"이 반도체·메모리인 ETF(통째로 반도체 쪽으로 셈)
@@ -53,7 +54,22 @@ function hmxDeep(rows, etfs, symsOf, P) {
   const all = [...at.values()].map(g => { const exp = g.direct + g.via.reduce((s, v) => s + v.usd, 0); return { ...g, exp, pct: exp / value * 100 }; }).sort((a, b) => b.exp - a.exp || (a.sym < b.sym ? -1 : 1));
   return { value, rows: all, open, shut, borrowed };
 }
-if (typeof module !== "undefined") module.exports = { HMX_SEMI_IND, HMX_SEMI_ETF, hmxCalc, hmxDeep };
+// 2026-12-29 10:31 개발 작업: 보유한 ETF 끼리 겹침(company.js etfOverlap 를 보유 ETF 끼리만 씀). ovl = etfOverlap(sym, etfs, map).
+// → {rows: [{a, b, sum, common: [{sym, a, b}], ofA, ofB}], noStock: [주식을 직접 담지 않는 보유 ETF]} | null(주식을 직접 담는 보유 ETF 가 2개 미만)
+// sum = 공통 종목마다 두 ETF 비중 중 작은 값의 합 — 비중 큰 10개만 알아 실제는 이보다 클 수 있다(하한).
+function hmxEtfPairs(etfs, map, ovl) {
+  if (!etfs || typeof ovl !== "function") return null;
+  const syms = Object.keys(etfs).filter(s => etfs[s] && typeof etfs[s] === "object").sort(), rows = [], seen = new Set(), noStock = new Set(); let withStock = 0;
+  syms.forEach(a => {
+    const R = ovl(a, etfs, map); if (!R) { noStock.add(a); return; } withStock++;
+    R.rows.forEach(r => { const k = [a, r.etf].sort().join("|"); if (seen.has(k) || !syms.includes(r.etf)) return; seen.add(k);
+      rows.push({ a, b: r.etf, sum: r.sum, common: r.common, ofA: R.base.of, ofB: r.of }); });
+  });
+  if (withStock < 2) return null;
+  rows.sort((x, y) => y.sum - x.sum || (x.a + x.b < y.a + y.b ? -1 : 1));
+  return { rows, noStock: [...noStock] };
+}
+if (typeof module !== "undefined") module.exports = { HMX_SEMI_IND, HMX_SEMI_ETF, hmxCalc, hmxDeep, hmxEtfPairs };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const form = document.getElementById("watchForm"); if (!form || typeof books === "undefined" || typeof window.hsmGet !== "function" || typeof loadEtfAll !== "function") return;
@@ -101,6 +117,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       if (R.both.length) { const u = el(out, "ul"); R.both.forEach(x => row(u, x.sym, usd(x.total), "직접 " + usd(x.direct) + " + " + x.via.map(v => v.etf + " 속 " + usd(v.usd)).join(" + "), "전체의 " + pct(x.pct))); }
       else el(out, "p", "", "비중 큰 항목 안에는 따로 가진 종목이 없습니다.");
       if (R.hidden.length) el(out, "p", "", "따로 사지 않았지만 ETF 로 갖게 된 큰 종목: " + R.hidden.slice(0, 5).map(x => x.sym + " " + usd(x.inside)).join(" · ") + (R.hidden.length > 5 ? " 외 " + (R.hidden.length - 5) + "개" : ""));
+    }
+    const PR = typeof etfOverlap === "function" ? hmxEtfPairs(etfs, map, etfOverlap) : null;
+    if (PR && PR.rows.length) {
+      el(out, "h3", "", "내 ETF 끼리 겹침"); const u = el(out, "ul"); u.setAttribute("aria-label", "보유한 ETF 두 개씩, 같은 회사를 함께 담은 비중(하한), 큰 순");
+      PR.rows.forEach(x => row(u, x.a + " ↔ " + x.b, x.common.length ? "≥ " + pct(x.sum) : "겹침 없음", x.common.length ? "공통 " + x.common.length + "개: " + x.common.slice(0, 3).map(c => c.sym + " " + c.a.toFixed(1) + "%·" + c.b.toFixed(1) + "%").join(" · ") + (x.common.length > 3 ? " 외 " + (x.common.length - 3) + "개" : "") : "비중 큰 항목 중 같은 회사 없음", x.common.length ? "겹치는 비중" : ""));
+      el(out, "p", "", "겹치는 비중 = 같은 회사마다 두 ETF 비중 중 작은 값의 합입니다. 두 ETF 모두 비중 큰 항목(각 " + [...new Set(PR.rows.flatMap(x => [x.ofA, x.ofB]))].join("·") + "개)만 알아 실제 겹침은 이보다 클 수 있습니다." + (PR.noStock.length ? " " + PR.noStock.join("·") + "은(는) 스왑·현금으로 운용해 여기서 셈하지 않았습니다." : ""));
     }
     if (R.lev.length) {
       el(out, "h3", "", "레버리지까지 셈한 크기"); const u = el(out, "ul");
