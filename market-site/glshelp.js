@@ -14,6 +14,7 @@
 // 2026-12-28 06:10: 차트 탭 "한눈에 보기" 안 "이 종목 요약 복사"(x:symcopy)에도 단다 — 펼친 칸의 "복사" 단추 바로 오른쪽(#sycPanel > .cxpa, GH_AFTER). 말은 symcopy.js sycText · sycOpt · sycCdl 등이 글에 실제로 쓰는 것만(GH_MORE).
 // 2026-12-29 22:31: 차트 탭 "뉴스 분위기" 카드(o:뉴스 분위기)에도 단다 — glossary.js 새 말 "뉴스 분위기 (기사 어조 점수)"의 쓰이는 곳(카드 · 신호 모아보기 · 이 종목 요약 복사). 제목이 길어 "?" 는 오른쪽 위로 띄움(GH_ODDS_FL).
 // 2026-12-29 22:10: 차트 탭 "크게 오른 날 · 내린 날 뒤"(j:큰 등락|#chartBmv) · 비교 탭 "크게 오른 날 · 내린 날 견주기"(c:큰 등락|cmpBmvBox)에도 단다 — GH_MORE 두 칸만 더함(찾는 법은 예전 j: · c: 그대로).
+// 2026-12-29 23:50: 관심종목 탭 "관심종목 한 번에 요약"(x:watchcopy)에도 단다 — 펼친 칸의 "복사" 단추 바로 오른쪽(#wacPanel > .cxpa, GH_AFTER). 말은 watchcopy.js 글을 만드는 줄(주석 아닌 줄)에 실제로 나오는 것만(GH_MORE).
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
   // 2026-12-29 22:10: "크게 오른 날 · 내린 날 뒤" 칸(bigmove.js #chartBmv) · 비교 탭 견주기 표(bigcmp.js cmpBmvBox) — 전에는 "?" 가 없었음(쓰이는 곳에 잡힌 말 0개).
@@ -115,6 +116,13 @@ const GH_MORE = {
     "매출 · 영업이익 · 순이익", "EPS (주당순이익)", "TTM (최근 4분기 합)", "배당락일 · 지급일", "FOMC",
     "옵션 · 콜 · 풋", "행사가 · 만기", "위험중립 확률", "내재변동성 (IV)", "스큐", "호가 · 참고 호가", "실현변동성 (RV)",
     "분할 조정", "배당 미반영", "정규장 · 프리장 · 애프터장"],
+  // 2026-12-29 23:50: 관심종목 한 번에 요약(watchcopy.js 글을 만드는 줄 — 주석 아닌 줄에 그 말이 있는 것만, 나오는 차례대로)
+  // 머리("확정 종가 · 실시간 아님" · "15분 늦은 체결가" · "실시간 참고 호가") · 등락("5거래일 · 1개월 · 3개월 · 1년", "분할 조정, 배당 미반영") · 1년 범위("장중 최저가 0% ~ 최고가 100%")
+  // · "20/50/200일선" · "RSI 14" · "MACD 는 신호선" · "거래량은 앞 20거래일 평균의" · 크게 오른 날(wacBig "표준편차") · 다음 날(wacNxd "자기상관" · "모든 날" · "표본 부족" · "지난 기록")
+  // · ETF 종류(레버리지 · 인버스 ETF) · 총보수 · 테마 ETF 차이("%p") · 다음 일정("배당락" · "FOMC")
+  "watch:관심종목 한 번에 요약": ["종가", "실시간 · 15분 지연", "등락률", "거래일", "분할 조정", "배당 미반영", "시가 · 고가 · 저가", "이동평균선", "RSI", "MACD",
+    "신호선 · 골든크로스 · 데드크로스", "거래량 · 거래대금", "표준편차 · 2배 밖", "자기상관 (이어짐 · 되돌림)", "기준선 · 모든 날", "표본 부족", "지난 기록",
+    "ETF", "레버리지 ETF", "총보수 · 운용자산", "%p (퍼센트포인트)", "배당락일 · 지급일", "FOMC"],
   // 관심종목 탭 "목록 내보내기"(watch.js watchExportText · wxNote): 표 칸 close · change_pct_1d · sector · type(ETF) · etf_kind(레버리지 안내) · expense_ratio_pct, 안내 글 "종가 기준(분할 조정·배당 미조정)" · "실시간 아님"
   "watch:목록 내보내기": ["종가", "등락률", "분할 조정", "배당 미반영", "실시간 · 15분 지연", "섹터 · 산업 · 테마", "ETF", "레버리지 ETF", "총보수 · 운용자산"]
 };
@@ -134,11 +142,13 @@ const GH_X = { breadth: "#brdBox > .brdt", secbreadth: "#sbwBox > .sbwt", sectur
   // 내보내기 두 칸: 펼친 칸의 단추 줄(복사 · 알림 글). 단추(.wbtn = "복사") 바로 오른쪽에 붙인다(GH_AFTER)
   export: "#xexPanel > .xexa", secexport: "#sexPanel > .sexa",
   // 차트 탭 "이 종목 요약 복사"(symcopy.js): 펼친 칸의 단추 줄(.cxpa = 복사 · 알림 글) — "복사" 바로 오른쪽(GH_AFTER)
-  symcopy: "#sycPanel > .cxpa" };
+  symcopy: "#sycPanel > .cxpa",
+  // 2026-12-29 23:50: 관심종목 탭 "관심종목 한 번에 요약"(watchcopy.js): 펼친 칸의 단추 줄(.cxpa = 복사 · 알림 글, 한 번만 만듦) — "복사" 바로 오른쪽(GH_AFTER)
+  watchcopy: "#wacPanel > .cxpa" };
 // 제목이 p 여도 오른쪽으로 띄우지 않고 글 끝에 붙일 자리(띄우면 아래 단추 줄이 밀린다)
 const GH_TAIL = ["#xFlowHead"];
 // 단추(.wbtn) 왼쪽이 아니라 바로 오른쪽에 붙일 자리 — 내보내기 칸의 "복사" 단추 줄(왼쪽부터 복사 · "?" · 알림 글)
-const GH_AFTER = ["#xexPanel > .xexa", "#sexPanel > .sexa", "#sycPanel > .cxpa"];
+const GH_AFTER = ["#xexPanel > .xexa", "#sexPanel > .sexa", "#sycPanel > .cxpa", "#wacPanel > .cxpa"];
 // 비교 탭 내보내기 칸: 단추 줄(.cxpa = 복사 · 알림 글) — 시장 탐색 내보내기와 같이 "복사" 바로 오른쪽
 Object.keys(GH_CXP).forEach(k => { const sel = "#" + GH_CXP[k] + "Panel > .cxpa"; GH_X[k] = sel; GH_AFTER.push(sel); });
 // 관심종목 · 일정 탭 내보내기 칸: 칸 이름(QF_LIST 의 x: 뒤) → 단추 줄 선택자. 여섯 파일 모두 [복사 · 알림 글] 줄을 한 번만 만들고 다시 그리지 않는다
