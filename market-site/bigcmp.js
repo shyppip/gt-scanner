@@ -123,7 +123,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof b
     document.querySelectorAll("#cmpBmvH button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.bgch === S.h)));
     document.querySelectorAll("#cmpBmvEx button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.bgcx === S.ex)));
     const t = $id("cmpBmvTable"), sum = $id("cmpBmvSum"), wrap = $id("cmpBmvWrap"), foot = $id("cmpBmvFoot"), en = $id("cmpBmvEarn"); t.textContent = ""; foot.textContent = ""; en.textContent = ""; en.hidden = true; wrap.hidden = true;
-    const syms = cmpScopeNow().filter(s => books[s] && books[s].rows); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow().filter(s => books[s] && books[s].rows); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give(null); return; }
     if (S.ex === "ex") needEarn();
     const lab = sideName(S.side), h = S.h, skipped = [], noRec = [];
     const rows = syms.map(s => { const R0 = bmvRows(books[s].rows), E = S.ex === "ex" ? earnOf(s, R0) : null; if (S.ex === "ex" && ED.state === "ok") (E && E.first ? skipped : noRec).push(s);
@@ -144,7 +144,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof b
       bt.setAttribute("aria-label", c[0] === "order" ? "내 순서로 되돌리기" : c[1] + " " + c[2] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S.dir > 0 ? "ascending" : "descending");
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
-    bgcSort(rows, S.key, S.dir).forEach(x => {
+    const sorted = bgcSort(rows, S.key, S.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.bgco = x.sym; go.setAttribute("aria-label", x.sym + " 차트 탭 크게 오른 날 · 내린 날 칸에서 보기");
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (!x.ok) { const td = make("td", "저장 일봉이 " + x.have + "일뿐이라 평소 흔들림(직전 " + BMV_W + "거래일)을 셀 수 없음", "soft"); td.colSpan = 4; tr.appendChild(td); return; }
@@ -174,6 +175,27 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof b
       + "크게 움직인 날은 실적 발표 · 시장 전체 급변과 겹쳐 몰려 나오고 종목끼리도 같이 움직여 서로 독립이 아닙니다. 계산은 차트 탭 \"크게 오른 날 · 내린 날 뒤\" 칸과 같습니다. "
       + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영)" + (last ? " " + ymd(last) + "까지" : "") + ", 1년 = 최근 252거래일. 종목 이름을 누르면 그 종목 차트 탭의 같은 칸으로 가고 기간 · 쪽 · 발표 날이 이 표와 같게 맞춰집니다(왼쪽 아래 \"← 비교 탭\"으로 돌아옴). "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며 매수·매도 추천이 아닙니다.";
+    give(sorted, C, last, tot, { skipped, noRec, odd: odd.map(x => x.sym + " " + x.date), short: short.map(x => x.sym + " " + x.total) });
+  }
+  // 2026-12-29 14:31 회차: cmpexport.js "큰 등락 표 내보내기"(cmpExpGive("bmv", …))에 넘긴다 — 화면 정렬 · 범위 · 쪽 · 기간 · 며칠 뒤 · 발표 날 그대로, 새 계산 없음(값만 옮겨 담음).
+  // 이름이 겹치지 않게(base · kind 는 내보내기 쪽이 다른 뜻으로 씀) allMed · allUp 으로 바꿔 담는다. 내보내기 칸이 실패해도 표는 그대로
+  function give(rows, C, last, tot, X) {
+    try {
+      if (typeof cmpExpGive !== "function") return;
+      if (!rows) { cmpExpGive("bmv", { rows: [] }); return; }
+      const h = S.h, hd = { z: "마지막 날 평소의 몇 배", cnt: sideName(S.side) + " 수", med: h + "일 뒤 그런 날 뒤", base: h + "일 뒤 모든 날" }[S.key];
+      const exOn = S.ex === "ex" && ED.state === "ok";
+      cmpExpGive("bmv", { scope: cmpScopeName(), sort: S.key === "order" || !hd ? "내 순서" : hd + (S.dir < 0 ? " 높은 순" : " 낮은 순"),
+        rows: rows.map(x => { if (!x.ok) return { sym: x.sym, ok: false, have: x.have };
+          const ap = x.H.apart;
+          return { sym: x.sym, ok: true, date: x.date, total: x.total, have: x.have, z: x.z, r: x.r, sd: x.sd, cnt: x.cnt, cut: exOn ? x.cut : 0, lastDay: x.lastDay, ago: x.ago,
+            med: x.med, mean: x.H.sp.n ? x.H.sp.mean : null, upR: x.H.sp.n ? x.H.sp.ratio : null, spN: x.H.sp.n, wait: x.H.wait || 0,
+            allMed: x.base, allUp: x.B.n ? x.B.ratio : null, allN: x.B.n, gap: x.gap, apN: ap.n, apUp: ap.n ? ap.ratio : null, ci: ap.n >= BMV_NMIN && x.H.ci ? x.H.ci.slice() : null,
+            now: x.z != null && (S.side === "up" ? x.z >= BMV_K : x.z <= -BMV_K) }; }),
+        bmv: { side: S.side, sideName: sideName(S.side), span: S.n, spanName: S.n ? "최근 " + ((SPANS.find(x => x[1] === S.n) || [""])[0]) : "저장 전체", h, w: BMV_W, k: BMV_K, nmin: BMV_NMIN,
+          ex: S.ex, exState: S.ex === "ex" ? ED.state : "", skipped: exOn ? X.skipped.slice() : [], noRec: exOn ? X.noRec.slice() : [], last: last || null, tot,
+          hi: C.hi, lo: C.lo, same: C.same, cn: C.n, enough: C.enough, now: C.now, odd: X.odd, short: X.short } });
+    } catch (e) { /* 내보내기 칸만 못 채움 */ }
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
