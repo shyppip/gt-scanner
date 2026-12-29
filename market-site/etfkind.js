@@ -5,7 +5,7 @@
 // 값은 market_snapshot.json(r5 · r21 · chg)을 그대로 쓴다. 저장하는 것은 없다.
 // 레버리지 · 인버스는 오르는 쪽(Bull)과 내리는 쪽(Bear) · 배수가 섞여 평균이 뜻이 없으므로 평균을 내지 않고 종목별 값만 보인다.
 // 운용사 공식 분류가 아니라 펀드 이름 기준이며, 과거 등락의 집계일 뿐 앞으로의 움직임 · 추천을 뜻하지 않는다.
-const EK = { sort: "aum", open: "", dedupe: false };
+const EK = { sort: "aum", open: "", dedupe: false, msort: "aum" };   // msort: 펼친 ETF 줄 정렬(17:50)
 const EK_SORTS = [["aum", "운용자산 합 큰 순"], ["n", "ETF 많은 순"], ["r5", "5거래일(가중) 높은 순"], ["r5-asc", "5거래일(가중) 낮은 순"], ["r21", "21거래일(가중) 높은 순"], ["r21-asc", "21거래일(가중) 낮은 순"]];
 const EK_NOAVG = { lev: true };   // 평균을 내지 않는 종류
 // 시세 요약이 있을 때만 고를 수 있는 정렬(2026-12-29 17:10 거래대금 정렬 2개 더함 — 앞 6개 순서 · 뜻은 그대로)
@@ -188,6 +188,26 @@ function ekEtfVolText(e) {
 }
 const EK_VOL_NOTE = " 거래대금 줄: 같은 거래일 하루의 종가 × 거래량(근사)을 ETF 마다 더한 값입니다('같은 지수 ETF 한 번만 세기'와 상관없이 모두 셈). '운용자산 비중의 몇 배'는 이 종류가 수집 ETF 전체 거래대금에서 차지한 비율을 운용자산에서 차지한 비율로 나눈 값(1배보다 크면 크기에 비해 그날 거래가 많았음), '하루 회전율'은 거래대금 ÷ 운용자산(레버리지 · 인버스처럼 짧게 사고파는 ETF 는 크게 나옵니다)입니다. 거래량 배수는 그날 거래량 ÷ 직전 20거래일 평균의 가운데 값, '평소 2배 이상'은 그 배수가 2 이상인 ETF 수입니다. 하루치 거래를 센 것일 뿐 돈이 들어오거나 나간 방향(설정 · 환매), 앞으로의 움직임을 뜻하지 않습니다.";
 
+// ── 펼친 ETF 줄 정렬 (2026-12-29 17:50 개발 작업, 17:31 ★ 메모의 남은 후보) ──
+// 새 계산은 없다 — ekEtfVol(17:31) · 시세 요약의 r5 · r21 을 크기 순으로 늘어놓을 뿐이다. 값이 없는 ETF 는 맨 뒤(원래 순서 그대로).
+const EK_MSORTS = [["aum", "운용자산 큰 순", 0], ["dv", "거래대금 큰 순(하루)", 1], ["turn", "회전율 큰 순(하루)", 1], ["vr", "거래량 배수 큰 순", 1], ["r5", "5거래일 높은 순", 0], ["r21", "21거래일 높은 순", 0]];
+// members = 종류의 ETF 줄(운용자산 순), items = 시세 요약 items | null, kindDv = 종류 거래대금(r.vol.dv) | null, by = EK_MSORTS 값
+function ekMemSort(members, items, kindDv, by) {
+  const list = (members || []).slice();
+  if (!by || by === "aum") return list.sort((a, b) => (b.cap_b || 0) - (a.cap_b || 0));
+  const val = x => {
+    const q = items ? items[x.sym] : null;
+    if (by === "r5" || by === "r21") return q && !q.check && q[by] != null && isFinite(q[by]) ? q[by] : null;
+    const e = ekEtfVol(x, q, kindDv); return e && e[by] != null && isFinite(e[by]) ? e[by] : null;
+  };
+  return list.map((x, i) => ({ x, i, v: val(x) })).sort((a, b) => a.v == null ? (b.v == null ? a.i - b.i : 1) : b.v == null ? -1 : (b.v - a.v) || (a.i - b.i)).map(o => o.x);
+}
+function ekMemSortRow(r, snapOk) {
+  const opts = EK_MSORTS.filter(o => snapOk && (!o[2] || r.vol));
+  if (opts.length < 2 || !r.members || r.members.length < 2) return "";   // ETF 가 하나뿐이면 정렬할 것이 없음
+  if (!opts.some(o => o[0] === EK.msort)) EK.msort = "aum";
+  return `<div class="xsort ekms"><label>ETF 정렬 <select data-ekms="1">${opts.map(([v, t]) => `<option value="${v}"${v === EK.msort ? " selected" : ""}>${t}</option>`).join("")}</select></label><small>값이 없는 ETF 는 맨 뒤 · 하루치 · 순위 아님</small></div>`;
+}
 function ekCard(r, snapOk, ref) {
   const id = esc(r.id), opened = EK.open === r.id;
   const line = (lab, q, refv) => !q ? `<span>${lab} <b>값 없음</b></span>`
@@ -201,7 +221,7 @@ function ekCard(r, snapOk, ref) {
   const dup = !(snapOk && r.dups && r.dups.length) ? "" : `<div class="stop ekdup"><small>같은 지수로 묶어 한 번만 셈 (펀드 이름 기준 · 굵은 글이 값을 쓴 ETF)</small>`
     + r.dups.map(g => `<span>${esc(g.label)} <b>${esc(g.rep)}</b> ← ${g.syms.slice(1).map(esc).join(" · ")}</span>`).join("") + `</div>`;
   const top = r.members.slice(0, 3).map(x => `<span><b>${esc(x.sym)}</b> ${capText(x.cap_b)}</span>`).join("");
-  const mem = !opened ? "" : `<ul class="sinds tmem">` + r.members.map(x => {
+  const mem = !opened ? "" : ekMemSortRow(r, snapOk) + `<ul class="sinds tmem">` + ekMemSort(r.members, snapOk ? X.snap.items : null, r.vol ? r.vol.dv : null, snapOk ? EK.msort : "aum").map(x => {
     const q = snapOk ? X.snap.items[x.sym] : null;
     const nums = !snapOk ? capText(x.cap_b) : !q ? "시세 요약 없음" : q.check ? "큰 변동이라 확인 중"
       : `5일 <b class="${ekTone(q.r5)}">${ekPc(q.r5)}</b> · 21일 <b class="${ekTone(q.r21)}">${ekPc(q.r21)}</b>`;
@@ -229,6 +249,9 @@ function ensureEkBox() {
   pane.appendChild(box);
   document.getElementById("ekSort").addEventListener("change", e => { EK.sort = e.target.value; ekPaint(true); });
   document.getElementById("ekDedupe").addEventListener("change", e => { EK.dedupe = !!e.target.checked; ekPaint(true); });
+  document.getElementById("ekList").addEventListener("change", e => {   // 펼친 ETF 줄 정렬(17:50)
+    const m = e.target.closest("select[data-ekms]"); if (m) { EK.msort = m.value; ekPaint(true); }
+  });
   document.getElementById("ekList").addEventListener("click", e => {
     const o = e.target.closest("button[data-ekopen]");
     if (o) { EK.open = EK.open === o.dataset.ekopen ? "" : o.dataset.ekopen; ekPaint(true); return; }
@@ -282,7 +305,7 @@ function ekPaint(on) {
     + " ETF 를 누르면 종목 정보 화면이, '종목 목록에서 보기'를 누르면 그 종류 ETF 만 거른 종목 목록이 열립니다.";
 }
 if (typeof document !== "undefined") { const st = document.createElement("style");
-  st.textContent = "#xSecView.ekOn>:not(#sView):not(#ekBox){display:none!important}#ekList .eknb{white-space:nowrap}#ekSortRow .ekdl{display:inline-flex;align-items:center;gap:6px;min-height:40px}#ekSortRow .ekdl[hidden]{display:none}#ekDedupe{width:20px;height:20px}#ekList .stop span{overflow-wrap:anywhere}#ekList .ekfm{display:block;font-weight:400}#ekList .ekev{overflow-wrap:anywhere;white-space:normal;width:0;min-width:100%;text-align:right}#ekList .ekev>span{display:block}"
+  st.textContent = "#xSecView.ekOn>:not(#sView):not(#ekBox){display:none!important}#ekList .eknb{white-space:nowrap}#ekSortRow .ekdl{display:inline-flex;align-items:center;gap:6px;min-height:40px}#ekSortRow .ekdl[hidden]{display:none}#ekDedupe{width:20px;height:20px}#ekList .stop span{overflow-wrap:anywhere}#ekList .ekfm{display:block;font-weight:400}#ekList .ekev{overflow-wrap:anywhere;white-space:normal;width:0;min-width:100%;text-align:right}#ekList .ekev>span{display:block}#ekList .ekms{margin:6px 0 2px;gap:4px 10px;flex-wrap:wrap}#ekList .ekms select{min-height:40px;max-width:100%}"
     + "@media (min-width:820px){#ekList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;align-items:start}}";
   document.head.appendChild(st); }
 // ── ETF 종류별 표 내보내기 (2026-12-26 22:50 개발 작업, 로드맵 S · 21:10 메모의 다음 후보 "비교 표 내보내기에 ETF 종류별 표") ──
@@ -406,4 +429,4 @@ if (typeof document !== "undefined") (() => {
     box.hidden = !rows.length; fill();
   };
 })();
-if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS };
+if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS };
