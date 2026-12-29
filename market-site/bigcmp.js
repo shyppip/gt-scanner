@@ -238,9 +238,11 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined" && typeof b
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
-  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartBmvGo");
+  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartBmvGo"), wgo = e.target.closest("#chartBmvWgo");
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
     else if (go) { const n = +go.dataset.n; if (go.dataset.n !== "" && okN(n)) S.n = n; if (go.dataset.s === "up" || go.dataset.s === "dn") S.side = go.dataset.s; if (go.dataset.x === "in" || go.dataset.x === "ex") S.ex = go.dataset.x; S.tf = "d"; save();
+      if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpBmvBox"); }
+    else if (wgo) { if (wgo.dataset.s === "up" || wgo.dataset.s === "dn") S.side = wgo.dataset.s; if (wkOK) S.tf = "w"; save();   // 차트 탭 주봉 판의 단추(bigmove.js #chartBmvWgo, 2026-12-29 15:31): 같은 쪽 · 주봉(끝난 주)으로 연다. 기간 · 발표 날 · 며칠 뒤 · 몇 주 뒤는 이 표에 저장된 값 그대로(주봉은 기간 · 발표 날을 쓰지 않음)
       if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpBmvBox"); } }, true);   // 차트 탭 칸의 단추(bigmove.js #chartBmvGo): 같은 기간 · 쪽 · 발표 날로 이 표를 연다(며칠 뒤는 이 표에서 고른 값 그대로). 누른 단추가 다시 그려지며 사라지므로 먼저(capture) 듣는다(2026-12-29 14:10)
   document.addEventListener("books-ready", () => setTimeout(later, 0));
 })();

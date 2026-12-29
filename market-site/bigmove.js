@@ -11,6 +11,7 @@
 // earnmove.js emvMoves 와 같은 뜻)을 크게 오른 · 내린 날에서 뺀다. 발표일은 data/earn_days.json(window.emvDays, earnmove.js 가 한 번 받은 것)만 쓴다.
 // 발표 기록이 시작된 날보다 옛날 발표는 알 수 없어 빼지 못한다(화면에 그 날짜를 적는다). "모든 날" 기준은 그대로 둔다.
 // 2026-12-29 14:10: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartBmvGo, data-n = 기간 · data-s = 쪽 · data-x = 발표 날) — bigcmp.js 가 듣고 비교 탭 "크게 오른 날 · 내린 날 뒤 견주기" 표를 같은 설정으로 연다(bigcmp.js 가 없으면 단추를 그리지 않음).
+// 2026-12-29 15:31: 주봉 판 안 단추 #chartBmvWgo(data-s = 쪽) — bigcmp.js 가 듣고 비교 탭 견주기 표를 주봉(끝난 주)으로 연다(bigcmp.js 의 bgcCount 가 없으면 단추 없음)
 // 2026-12-29 14:50: 주봉 판(bmvWkTable · #chartBmvWf) — 일봉을 월~금 한 주로 묶고(timeframe.js weeklyOf), 덜 끝난 마지막 주는 뺀 끝난 주만으로
 // "한 주 등락이 그 종목의 직전 26주 주간 등락률 표준편차의 2배 이상"인 주를 찾아 1 · 4주 뒤를 모든 주와 견줌. 26주 · 2배는 관습값으로 고정(결과를 보고 고르지 않음).
 // 덜 끝난 주 판정은 candle.js cdlWeek · cdlWkFwd 와 같음(마지막 주가 5거래일 미만이고 마지막 거래일이 금요일 전). 실적 발표 날 빼기는 주봉에 쓰지 않음(화면에 적음).
@@ -161,6 +162,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       });
       if (WQ.idx.length && WQ.idx.length < BMV_NMIN) add(wd, "p", wlab + "가 " + WQ.idx.length + "주뿐이라 표본 부족입니다 — 이 표만으로 되돌렸다 · 이어졌다를 말하기 어렵습니다.", "cddw");
       add(wd, "p", "주봉 판은 저장된 끝난 주 전체만 셉니다(위 1년 · 전체 고르기와 실적 발표 날 빼기는 쓰지 않음 — 발표가 낀 주도 그대로 셈). " + BMV_WK_W + "주 · " + BMV_K + "배는 관습값으로 고정했으며 결과를 보고 고른 값이 아닙니다.", "cddn");
+      if (typeof bgcCount === "function") { const wg = add(wd, "button", "비교 탭에서 관심종목 전체 주봉으로 보기", "wbtn"); wg.type = "button"; wg.id = "chartBmvWgo"; wg.dataset.s = side; }   // 2026-12-29 15:31: 누르면 bigcmp.js 가 비교 탭 견주기 표를 "주봉(끝난 주)" · 같은 쪽으로 연다(몇 주 뒤는 그 표에서 고른 값 그대로)
     }
     const ES = ex === "in" && ED.state === "ok" ? earnOf(sym, R) : null;   // 포함일 때 이미 받아 둔 발표일이 있으면 최근 목록에 "실적" 표시
     if (Q.idx.length) {
