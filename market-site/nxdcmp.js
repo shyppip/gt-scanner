@@ -7,9 +7,12 @@
 // 2026-12-29 19:50: 차트 탭 칸의 단추 #chartNxdGo(data-n = 기간)를 듣고 이 표를 같은 기간으로 열어 그 자리로 옮긴다(정렬 · 범위는 이 표에 있던 값 그대로).
 // 2026-12-29 20:31: "시장 국면" 고르기(모든 날 · SPY 200일선 위 · 아래 — SPY 가 없으면 QQQ, 차트 탭 칸과 같은 nxdMkt · nxdCondReg). 국면을 고르면 오른 날 · 내린 날 · 모든 날 ↑ 세 칸만 그 국면(조건이 된 전날의 국면) 값으로 바뀌고,
 //   자기상관 · 분산비는 이어진 날이 있어야 하는 셈이라 나누지 않고 기간 전체 값 그대로(머리글에 "전체"로 밝힘).
+// 2026-12-29 21:31: "흔들림 국면" 고르기(흔들림 큼 · 작음 — 조건이 된 전날 SPY(없으면 QQQ) 최근 20거래일 변동성이 그날까지 1년 중앙값보다 큰지, 차트 탭 칸과 같은 nxdVolMkt · nxdCondReg).
+//   200일선 국면과 같은 자리(오른 날 · 내린 날 · 그 국면 ↑ 세 칸)만 바뀌고, 한 번에 국면 하나만 고른다(두 국면을 겹쳐 나누지 않음 — 표본이 너무 줄어듦). 차트 탭 흔들림 칸 단추 .nxdrgo(data-g = vhi|vlo)도 같은 길로 온다.
 // movesize.js · nextday.js · compare.js(cmpScope* · cddGoTo · cmpColor) · bigcmp.js 다음에 불러온다. nxcRow · nxcSort · nxcCount 는 node 로 테스트할 수 있다.
 const NXC_KEYS = ["order", "rho", "up", "down", "all", "vr"];
-const NXC_REGS = [["모든 날", "all"], ["200일선 위", "hi"], ["200일선 아래", "lo"]];   // 시장 국면 고르기(2026-12-29 20:31)
+const NXC_REGS = [["모든 날", "all"], ["200일선 위", "hi"], ["200일선 아래", "lo"], ["흔들림 큼", "vhi"], ["흔들림 작음", "vlo"]];   // 시장 국면 고르기(2026-12-29 20:31) · 흔들림 국면(21:31, mkt 자리에 nxdVolMkt 를 넘김)
+const NXC_VREG = g => g === "vhi" ? "hi" : g === "vlo" ? "lo" : g;   // 흔들림 국면 → nxdCondReg 의 hi · lo
 // rets = 이미 기간으로 자른 [{d, r(%)}], min = 셀 수 있는 최소 거래일 수 → 한 줄. 모자라면 ok:false
 // mkt = nxdMkt(SPY 또는 QQQ 일봉), reg = "hi" | "lo" 이면 오른 날 · 내린 날 · 모든 날 ↑ 를 그 국면 값(nxdCondReg)으로. 자기상관 · 분산비는 늘 기간 전체
 function nxcRow(sym, rets, min, mkt, reg) {
@@ -19,7 +22,8 @@ function nxcRow(sym, rets, min, mkt, reg) {
   const C = nxdCond(R), A = nxdAcf(R, NXD_LAGS), V = nxdVr(R, NXD_Q, A), a1 = A && A.list[0];
   r.ok = true; r.C = C;
   if (a1) { r.rho = a1.rho; r.se = a1.se; r.word = nxdWord(a1); }
-  if ((reg === "hi" || reg === "lo") && mkt && typeof nxdCondReg === "function") { const G = nxdCondReg(R, mkt); r.C = G[reg]; r.reg = reg; r.na = G.na; }
+  const rk = NXC_VREG(reg);   // vhi · vlo 이면 mkt 는 nxdVolMkt(흔들림 큼 = true) — 셈은 200일선과 같은 nxdCondReg
+  if ((rk === "hi" || rk === "lo") && mkt && typeof nxdCondReg === "function") { const G = nxdCondReg(R, mkt); r.C = G[rk]; r.reg = reg; r.na = G.na; }
   r.up = r.C.up.ratio; r.down = r.C.down.ratio; r.all = r.C.all.ratio;
   if (V) { r.vr = V.vr; r.vz = V.z; }
   return r;
@@ -35,7 +39,7 @@ function nxcCount(rows) {
   return { n: L.length, cont: by("이어지는 쪽"), rev: by("되돌아가는 쪽"), none: by("0 과 구분 안 됨"),
     vrOut: rows.filter(x => x.ok && x.vz != null && Math.abs(x.vz) >= NXD_Z).map(x => x.sym + (x.vr > 1 ? "(1 보다 큼)" : "(1 보다 작음)")) };
 }
-if (typeof module !== "undefined") module.exports = { NXC_KEYS, NXC_REGS, nxcRow, nxcSort, nxcCount };
+if (typeof module !== "undefined") module.exports = { NXC_KEYS, NXC_REGS, NXC_VREG, nxcRow, nxcSort, nxcCount };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S0 = { key: "order", dir: -1, n: 252, reg: "all" }, KEY = "cmp-nxd-n", RKEY = "cmp-nxd-reg", MIN = 60;
@@ -53,7 +57,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       if (!$id("cmpFoot")) return null;
       b = make("section"); b.id = "cmpNxdBox"; b.setAttribute("aria-label", "다음 날 이어짐 되돌림 견주기");
       const st = make("style"), T = "#cmpNxdTable";
-      st.textContent = "#cmpNxdBox{display:flex;flex-direction:column;gap:10px}#cmpNxdBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpNxdSpan,#cmpNxdReg{align-self:flex-start}#cmpNxdSpan button,#cmpNxdReg button{min-height:36px}#cmpNxdReg button{white-space:nowrap}@media (max-width:359.98px){#cmpNxdReg button{padding-left:10px;padding-right:10px;font-size:12.5px}}#cmpNxdRegL{margin:0 0 -6px;font-size:12px;color:var(--muted)}"
+      st.textContent = "#cmpNxdBox{display:flex;flex-direction:column;gap:10px}#cmpNxdBox .dsh{margin:8px 0 -2px;font-size:15px}#cmpNxdSpan,#cmpNxdReg,#cmpNxdVol{align-self:flex-start}#cmpNxdVol{margin-top:-4px}#cmpNxdSpan button,#cmpNxdReg button,#cmpNxdVol button{min-height:36px}#cmpNxdReg button,#cmpNxdVol button{white-space:nowrap}@media (max-width:359.98px){#cmpNxdReg button,#cmpNxdVol button{padding-left:10px;padding-right:10px;font-size:12.5px}}#cmpNxdRegL{margin:0 0 -6px;font-size:12px;color:var(--muted)}"
         + T + " th," + T + " td{white-space:nowrap}" + T + " thead th{padding:0;vertical-align:bottom}" + T + " thead th:first-child{width:19%}"
         + T + " thead th button{width:100%;min-height:44px;padding:9px 6px 9px 0;font-size:11.5px;line-height:1.3;text-align:right;color:var(--soft);white-space:normal;word-break:keep-all}" + T + " thead th:first-child button{text-align:left;padding-left:12px}"
         + T + " thead th button span," + T + " thead th button small{display:block}" + T + " thead th button small{font-size:10.5px;font-weight:400;color:var(--muted)}" + T + " thead th[aria-sort] button span{color:var(--ink);font-weight:600}"
@@ -68,7 +72,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       NXD_SPANS.forEach(([t, n]) => { const x = make("button", t); x.type = "button"; x.dataset.nxcn = String(n); seg.appendChild(x); }); b.appendChild(seg);
       const rl = make("p", "시장 국면 (조건이 된 전날)"); rl.id = "cmpNxdRegL"; b.appendChild(rl);
       const rg = make("div", null, "seg"); rg.id = "cmpNxdReg"; rg.setAttribute("role", "group"); rg.setAttribute("aria-labelledby", "cmpNxdRegL");
-      NXC_REGS.forEach(([t, g]) => { const x = make("button", t); x.type = "button"; x.dataset.nxcg = g; rg.appendChild(x); }); b.appendChild(rg);
+      const vg = make("div", null, "seg"); vg.id = "cmpNxdVol"; vg.setAttribute("role", "group"); vg.setAttribute("aria-label", "흔들림 국면");   // 2026-12-29 21:31: 흔들림 국면은 둘째 줄(한 줄에 다섯은 휴대폰 폭을 넘음)
+      NXC_REGS.forEach(([t, g]) => { const x = make("button", t); x.type = "button"; x.dataset.nxcg = g; (g === "vhi" || g === "vlo" ? vg : rg).appendChild(x); }); b.appendChild(rg); b.appendChild(vg);
       b.appendChild(cmpScopeSeg("cmpNxdScope", "다음 날 이어짐 · 되돌림"));
       const put = (tag, id, cls) => { const x = make(tag, null, cls); x.id = id; b.appendChild(x); return x; };
       put("p", "cmpNxdSum", "foot").setAttribute("role", "status");
@@ -93,10 +98,14 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     const t = $id("cmpNxdTable"), sum = $id("cmpNxdSum"), wrap = $id("cmpNxdWrap"), foot = $id("cmpNxdFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
     const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
     const mSym = typeof nxdMkt === "function" ? ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdMkt(books[k].rows)) : null, mkt = mSym ? nxdMkt(books[mSym].rows) : null;   // 차트 탭 칸과 같음(고정 규칙 7-8: SPY, 없으면 QQQ)
-    const reg = mkt ? S0.reg : "all";
-    document.querySelectorAll("#cmpNxdReg button").forEach(x => { const g = x.dataset.nxcg; x.textContent = g === "all" ? "모든 날" : g === "hi" ? "200일선 위" : "200일선 아래"; x.setAttribute("aria-label", g === "all" ? "시장 국면 나누지 않음" : "전날 " + (mSym || "SPY") + " " + x.textContent); x.disabled = !mkt && g !== "all"; x.setAttribute("aria-pressed", String(g === reg)); });
-    const rgl = $id("cmpNxdRegL"); if (rgl) rgl.textContent = mkt ? "시장 국면 (조건이 된 전날 " + mSym + " 종가가 200거래일 평균 위 · 아래)" : "시장 국면: SPY · QQQ 시세가 200거래일보다 짧아 나눌 수 없습니다";
-    const rows = syms.map(s => nxcRow(s, nxdCut(mvReturns(books[s].rows), S0.n).rets, MIN, mkt, reg));
+    const vSym = typeof nxdVolMkt === "function" ? ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdVolMkt(books[k].rows)) : null, vmk = vSym ? nxdVolMkt(books[vSym].rows) : null;   // 차트 탭 흔들림 칸과 같음(2026-12-29 21:31)
+    const isV = S0.reg === "vhi" || S0.reg === "vlo", reg = isV ? (vmk ? S0.reg : "all") : (mkt ? S0.reg : "all"), rSym = isV ? vSym : mSym;
+    const RT = { all: "모든 날", hi: "200일선 위", lo: "200일선 아래", vhi: "흔들림 큼", vlo: "흔들림 작음" };
+    document.querySelectorAll("#cmpNxdReg button, #cmpNxdVol button").forEach(x => { const g = x.dataset.nxcg, v = g === "vhi" || g === "vlo"; x.textContent = RT[g] || g;
+      x.setAttribute("aria-label", g === "all" ? "시장 국면 나누지 않음" : "전날 " + ((v ? vSym : mSym) || "SPY") + " " + (v ? "최근 20일 변동성 " + (g === "vhi" ? "큼" : "작음") : x.textContent)); x.disabled = g !== "all" && !(v ? vmk : mkt); x.setAttribute("aria-pressed", String(g === reg)); });
+    const rgl = $id("cmpNxdRegL"); if (rgl) rgl.textContent = (mkt ? "시장 국면 (조건이 된 전날 " + mSym + " 종가가 200거래일 평균 위 · 아래" : "시장 국면: SPY · QQQ 시세가 200거래일보다 짧아 200일선으로 나눌 수 없음 (")
+      + (vmk ? " · 아랫줄: 전날 " + vSym + " 최근 " + NXD_VD + "거래일 변동성이 1년 중앙값보다 큼 · 작음)" : " · 흔들림 국면은 SPY · QQQ 시세가 " + (typeof NXD_VD !== "undefined" ? NXD_VD + NXD_VY : 272) + "거래일보다 짧아 못 나눔)");
+    const rows = syms.map(s => nxcRow(s, nxdCut(mvReturns(books[s].rows), S0.n).rets, MIN, isV ? vmk : mkt, reg));
     wrap.hidden = false;
     const hr = make("tr");
     [["order", "종목", ""], ["rho", "자기상관", reg === "all" ? "1거래일" : "1거래일 · 전체"], ["up", "오른 날", "다음 날 ↑"], ["down", "내린 날", "다음 날 ↑"], ["all", reg === "all" ? "모든 날" : "그 국면", "기준선 ↑"], ["vr", "분산비", reg === "all" ? "5거래일" : "5거래일 · 전체"]].forEach(h => {
@@ -123,12 +132,15 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       cell(x.vr == null ? "—" : x.vr.toFixed(2), x.vz == null ? "" : "검정 " + sg2(x.vz), vo ? "nxcr" : "");
     });
     const C = nxcCount(rows), last = rows.filter(x => x.ok).map(x => x.to).sort().pop(), part = (l, w) => w + " " + l.length + "개" + (l.length ? "(" + l.join(", ") + ")" : "");
-    const regTxt = reg === "all" ? "" : " 다음 날 ↑ 세 칸은 전날 " + mSym + " 가 200일선 " + (reg === "hi" ? "위" : "아래") + "였던 날만 셌습니다(자기상관 · 분산비는 기간 전체 값).";
+    const regTxt = reg === "all" ? "" : " 다음 날 ↑ 세 칸은 전날 " + rSym + (isV ? " 최근 20일 변동성이 1년 중앙값보다 " + (reg === "vhi" ? "컸던" : "작았던") + " 날만" : " 가 200일선 " + (reg === "hi" ? "위" : "아래") + "였던 날만") + " 셌습니다(자기상관 · 분산비는 기간 전체 값).";
     if (!C.n) sum.textContent = "이 기간으로 셀 수 있는 종목이 없습니다(" + MIN + "거래일 미만).";
     else sum.textContent = (last ? ymd(last) + " 종가까지 " : "") + C.n + "개 종목의 1거래일 자기상관: " + part(C.cont, "이어지는 쪽") + ", " + part(C.rev, "되돌아가는 쪽") + ", " + part(C.none, "0 과 구분 안 됨") + ". "
       + (C.vrOut.length ? "5거래일 분산비가 1 과 구분된 종목: " + C.vrOut.join(", ") + "." : "5거래일 분산비는 모든 종목에서 1 과 구분되지 않았습니다.") + regTxt;
     const odd = rows.filter(x => x.ok && last && x.to !== last), cut = rows.filter(x => x.ok && S0.n && x.days < S0.n);
-    const naL = reg === "all" ? [] : rows.filter(x => x.ok && x.na), regFoot = reg === "all" ? "" : "시장 국면 = 조건이 된 날(전날) " + mSym + "(" + (mSym === "SPY" ? "S&P 500 추종 ETF" : "나스닥 100 추종 ETF — SPY 시세가 없어 대신 씀") + ") 종가가 그날까지 200거래일 평균보다 위인지 아래인지 — 그날까지의 값만 씁니다(앞을 보지 않음). "
+    const naL = reg === "all" ? [] : rows.filter(x => x.ok && x.na), regFoot = reg === "all" ? "" : isV ? "흔들림 국면 = 조건이 된 날(전날)까지 " + rSym + " 최근 " + NXD_VD + "거래일 하루 등락의 표준편차가 그날까지 " + NXD_VY + "거래일(약 1년) 동안 같은 값들의 중앙값보다 크면 \"흔들림 큼\", 아니면 \"흔들림 작음\" — 그날까지의 값만 씁니다(앞을 보지 않음). "
+      + "\"그 국면 기준선\" · \"기준선 밖\"은 그 국면 안에서 견준 것입니다. 국면을 나누면 표본이 줄어 범위가 넓어지고, 국면 차이가 우연일 수도 있습니다. 200일선 국면과 겹치는 날이 많아 서로 독립된 근거가 아니며, 두 국면을 겹쳐 나누지는 않습니다. 20일 · 1년 · 중앙값은 관습값으로 고정. "
+      + (naL.length ? rSym + " 시세가 " + (NXD_VD + NXD_VY) + "거래일 쌓이기 전 · 날짜가 없어 빠진 짝: " + naL.map(x => x.sym + " " + x.na + "번").join(", ") + ". " : "")
+      : "시장 국면 = 조건이 된 날(전날) " + mSym + "(" + (mSym === "SPY" ? "S&P 500 추종 ETF" : "나스닥 100 추종 ETF — SPY 시세가 없어 대신 씀") + ") 종가가 그날까지 200거래일 평균보다 위인지 아래인지 — 그날까지의 값만 씁니다(앞을 보지 않음). "
       + "\"그 국면 기준선\" = 그 국면에 든 모든 날의 다음 날 오른 비율이고, \"기준선 밖\"도 그 국면 기준선과 견준 것입니다. 국면을 나누면 표본이 줄어 범위가 넓어지고, 국면 차이가 우연일 수도 있습니다. 자기상관 · 분산비는 이어진 거래일이 필요해 국면으로 나누지 않았습니다. 200일은 관습값으로 고정. "
       + (naL.length ? mSym + " 200일이 쌓이기 전 · 날짜가 없어 빠진 짝: " + naL.map(x => x.sym + " " + x.na + "번").join(", ") + ". " : "");
     foot.textContent = regFoot + (odd.length ? "마지막 거래일이 다른 종목: " + odd.map(x => x.sym + " " + ymd(x.to)).join(", ") + ". " : "")

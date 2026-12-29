@@ -14,7 +14,7 @@
 // 2026-12-29 20:10: 표 아래 "시장 국면별로 나눠 보기"(접어 둠) — 조건이 된 날(오른 날 · 내린 날)의 SPY(없으면 QQQ, 고정 규칙 7-8) 종가가 그날까지의 200거래일 평균 위인지 아래인지로 나눠 ① 표를 다시 센다
 // 2026-12-29 20:50: 그 칸 맨 아래 "200일선 위 날만 · 200일선 아래 날만" 단추(.nxdrgo, data-n = 기간 · data-g = hi|lo) — nxdcmp.js 가 듣고 비교 탭 표를 같은 기간 · 같은 국면으로 연다.
 //   (nxdMkt · nxdCondReg, 앞을 보지 않음 — odds.js odRegime 과 같은 200일 방식). 200일이 쌓이기 전 날은 "빠짐"으로 센다. 국면 기준(200일)도 관습값 고정.
-// 2026-12-29 21:10: 그 아래 "흔들림 국면별로 나눠 보기"(접어 둠) — 조건이 된 날 SPY(없으면 QQQ) 최근 20거래일 변동성이 그날까지 1년(252거래일) 중앙값보다 큰지(nxdVolMkt). 비교 탭 단추는 아직 없음.
+// 2026-12-29 21:10: 그 아래 "흔들림 국면별로 나눠 보기"(접어 둠) — 조건이 된 날 SPY(없으면 QQQ) 최근 20거래일 변동성이 그날까지 1년(252거래일) 중앙값보다 큰지(nxdVolMkt). 21:31: 그 칸에도 비교 탭 단추(.nxdrgo data-g = vhi|vlo).
 // movesize.js(mvReturns) · bigmove.js 다음에 불러온다. nxdWilson · nxdCut · nxdCond · nxdAcf · nxdVr · nxdSame · nxdWord 는 node 로 테스트할 수 있다.
 const NXD_SPANS = [["1년", 252], ["전체", 0]], NXD_MIN = 60, NXD_LAGS = 5, NXD_Q = 5, NXD_WMIN = 10, NXD_Z = 1.96;
 // 95% 윌슨 구간(k / n). n 이 NXD_WMIN 보다 작으면 null
@@ -219,6 +219,14 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       });
       add(dt, "p", "국면 = 조건이 된 날(전날)까지 " + vSym + " 최근 " + NXD_VD + "거래일 하루 등락의 표준편차가, 그날까지 " + NXD_VY + "거래일(약 1년) 동안 같은 값들의 중앙값보다 크면 \"흔들림 큼\", 아니면 \"흔들림 작음\" — 그날까지의 값만 씁니다(앞을 보지 않음). 칸 읽는 법은 위 200일선 칸과 같습니다."
         + (G.na ? " " + vSym + " 시세가 " + (NXD_VD + NXD_VY) + "거래일 쌓이기 전 또는 날짜가 없는 " + G.na + "번은 빠짐." : "") + " 한 국면이 " + NXD_WMIN + "번 미만이면 \"표본 부족\". 20일 · 1년 · 중앙값은 관습값으로 고정했고, 200일선 국면과 겹치는 날이 많아 서로 독립된 근거가 아닙니다.", "cddq");
+      if (typeof nxcCount === "function" && typeof NXC_REGS !== "undefined" && NXC_REGS.some(x => x[1] === "vhi")) {   // 2026-12-29 21:31: 이 흔들림 국면 그대로 비교 탭 표로(nxdcmp.js 가 .nxdrgo 의 data-g = vhi|vlo 를 듣고 맞춤)
+        const gw = add(dt, "div", null, "nxrgo"); gw.setAttribute("aria-label", "비교 탭에서 흔들림 국면을 골라 관심종목 전체와 보기");
+        add(gw, "span", "비교 탭에서 관심종목 전체와 — ", "cddq");
+        [["vhi", "흔들림 큰 날만"], ["vlo", "흔들림 작은 날만"]].forEach(([k, name]) => {
+          const b = add(gw, "button", name, "wbtn nxdrgo"); b.type = "button"; b.dataset.n = String(span); b.dataset.g = k;
+          b.setAttribute("aria-label", "비교 탭 다음 날 표를 전날 " + vSym + " 최근 20일 변동성이 " + (k === "vhi" ? "컸던" : "작았던") + " 날만으로 보기");
+        });
+      }
     }
     // ② 자기상관 막대 1 ~ 5거래일
     if (A) {
