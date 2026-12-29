@@ -324,6 +324,36 @@ function etfHeldBy(sym, etfs, map) {
   return { found, absent, noStock };
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { etfNameKey, etfSymMap, etfShareClass, etfHoldSyms, etfWatchIn, etfHeldBy });
+// ── ETF ↔ ETF 겹침 (2026-12-29 10:10 개발 작업, 로드맵 R): 이 ETF 의 비중 큰 보유 항목이 수집된 다른 ETF 에도 얼마나 들어 있는지 ──
+// 계산만: 두 ETF 모두에서 티커 하나로 정해지는 주식 항목(etfHoldSyms 가 1개를 돌려준 것)만 쓴다. 같은 티커가 두 번 나오면 비중을 더한다.
+// 겹치는 비중 = 공통 티커마다 min(이 ETF 비중, 저 ETF 비중)의 합(%). 두 ETF 모두 상위 몇 개만 알기 때문에 "적어도 이만큼"(하한)이다.
+// 스왑·현금으로 운용해 종목을 직접 담지 않는 ETF 는 셈하지 않고 따로 돌려준다. 이름이 비슷하다고 같은 회사로 추측하지 않는다(티커를 못 붙인 항목은 개수만 센다).
+function etfOvlWeights(d, map) {   // → {w: Map(티커 → 비중 합), unk: 티커를 못 붙인 주식 항목 수, n: 주식 항목 수}
+  const w = new Map(); let unk = 0, n = 0;
+  ((d && d.top) || []).forEach(h => {
+    if (!h || etfKind(h.name) !== "stock" || !(h.w > 0)) return; n++;
+    const s = etfHoldSyms(h, map); if (s.length !== 1) { unk++; return; }
+    w.set(s[0], Math.round(((w.get(s[0]) || 0) + h.w) * 100) / 100);
+  });
+  return { w, unk, n };
+}
+function etfOverlap(sym, etfs, map) {   // → {rows: [{etf, sum, common: [{sym, a, b}], of, total, unk}], noStock: [티커], base: {n, unk, of, total}} | null(이 ETF 가 주식을 직접 담지 않음)
+  const d = etfs && etfs[sym]; if (!d || !Array.isArray(d.top)) return null;
+  const A = etfOvlWeights(d, map); if (!A.n) return null;
+  const rows = [], noStock = [];
+  Object.keys(etfs).sort().forEach(t => {
+    if (t === sym) return; const e = etfs[t]; if (!e || typeof e !== "object" || !Array.isArray(e.top)) return;
+    const B = etfOvlWeights(e, map); if (!B.n) { noStock.push(t); return; }
+    const common = [];
+    A.w.forEach((a, s) => { if (B.w.has(s)) common.push({ sym: s, a, b: B.w.get(s) }); });
+    common.sort((x, y) => Math.min(y.a, y.b) - Math.min(x.a, x.b) || (x.sym < y.sym ? -1 : 1));
+    const sum = Math.round(common.reduce((z, c) => z + Math.min(c.a, c.b), 0) * 100) / 100;
+    rows.push({ etf: t, sum, common, of: e.top.length, total: e.holdings_count ?? null, unk: B.unk });
+  });
+  rows.sort((x, y) => y.sum - x.sum || (x.etf < y.etf ? -1 : 1));
+  return { rows, noStock, base: { n: A.n, unk: A.unk, of: d.top.length, total: d.holdings_count ?? null } };
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfOvlWeights, etfOverlap });
 
 async function loadEtf(sym) {
   if (ETF_STATE.idxState === "idle") {
@@ -383,6 +413,25 @@ function etfWatchLine(d, smap, wsyms) {
   if (!r.hits.length) return `<p class="cosoon etfwl">내 관심종목 중 이 ${d.top.length}개 안에 든 종목은 없습니다.</p>`;
   return `<p class="cosoon etfwl"><b>내 관심종목 ${r.hits.length}개</b>가 이 ${d.top.length}개 안에 있습니다 — ${r.hits.map(h => esc(h.syms.join("·")) + " " + etfPct(h.w)).join(" · ")} <span class="num">(합 ${etfPct(r.sum)})</span></p>`;
 }
+// "ETF 구성" 칸 안 "다른 ETF 와 겹침"(2026-12-29 10:10). 다른 ETF 파일을 아직 읽는 중이면 그 안내, 이 ETF 가 주식을 직접 담지 않으면 그 까닭 한 줄
+function etfOverlapSection(s, smap) {
+  const head = `<h3 class="etfh">다른 ETF 와 겹침 <small>수집된 ETF 끼리 비중 큰 보유 항목으로 셈</small></h3>`;
+  const d = ETF_STATE.d[s]; if (!d || typeof d !== "object") return "";
+  if (!(d.top || []).some(h => etfKind(h.name) === "stock")) return head + `<p class="cosoon">이 ETF 는 스왑(파생 계약)·현금으로 운용해 종목을 직접 담지 않아 다른 ETF 와 겹침을 셀 수 없습니다.</p>`;
+  if (ETF_STATE.idxState !== "ok" || ETF_STATE.idx.list.some(t => ETF_STATE.d[t] === "loading" || !ETF_STATE.d[t])) return head + `<p class="cosoon">다른 ETF 구성 자료를 불러오는 중…</p>`;
+  if (!smap) return head + `<p class="cosoon">${X && X.failed ? "종목 목록 파일을 읽지 못해 보유 항목 이름을 티커와 맞출 수 없습니다." : "종목 목록을 불러오는 중…"}</p>`;
+  const etfs = {}; ETF_STATE.idx.list.forEach(t => { if (ETF_STATE.d[t] && typeof ETF_STATE.d[t] === "object") etfs[t] = ETF_STATE.d[t]; });
+  const bad = ETF_STATE.idx.list.filter(t => ETF_STATE.d[t] === "failed");
+  const r = etfOverlap(s, etfs, smap); if (!r) return "";
+  const rows = r.rows.map(x => {
+    const list = x.common.length ? x.common.map(c => esc(c.sym) + " " + etfPct(c.a, 1) + "·" + etfPct(c.b, 1)).join(" · ") : "비중 큰 항목 중 겹치는 종목 없음";
+    return `<li><button type="button" data-co-open="${esc(x.etf)}"><span class="cpn"><b>${esc(x.etf)}</b><small>${esc(etfs[x.etf].name || "")}</small></span><span class="num">${x.common.length ? "≥ " + etfPct(x.sum, 1) : "–"}</span><span class="etfrk num">${x.common.length}개</span></button><p class="etfovl">${list}</p></li>`;
+  }).join("");
+  const unk = r.base.unk ? ` 이 ETF 의 ${r.base.n}개 주식 항목 중 ${r.base.unk}개는 시장 탐색 목록(S&P 500 · 나스닥 100)에 없어 티커를 붙이지 못해 셈에서 뺐습니다(예: 해외 상장 · 비상장 회사).` : "";
+  return head
+    + (rows ? `<ul class="copeers etfheld">${rows}</ul>` : `<p class="cosoon">견줄 다른 ETF(주식을 직접 담은 것)가 없습니다.</p>`)
+    + `<p class="foot">겹치는 비중 = 두 ETF 에 함께 든 종목마다 두 비중 중 작은 쪽을 더한 값입니다(이 ETF 자산 가운데 저 ETF 와 같은 종목 · 같은 몫으로 겹치는 부분). 둘 다 비중 큰 ${r.base.of}개 안팎만 알아 실제 겹침은 이보다 클 수 있어 "≥"로 적었습니다. 종목 뒤 숫자는 이 ETF 비중·저 ETF 비중입니다.${unk}${r.noStock.length ? " " + esc(r.noStock.join("·")) + "는 스왑·현금 운용이라 셈하지 않았습니다." : ""}${bad.length ? " " + esc(bad.join("·")) + " 자료 파일은 읽지 못했습니다." : ""} 구성 비교일 뿐 매수·매도 추천이 아닙니다.</p>`;
+}
 // 기업 정보 화면의 "ETF 구성" 칸(HTML 글자). ETF 가 아니고 자료도 없으면 비운다
 function etfSection(s, isEtf) {
   const d = ETF_STATE.d[s], listed = ETF_STATE.idxState === "ok" && ETF_STATE.idx.list.includes(s);
@@ -411,6 +460,7 @@ function etfSection(s, isEtf) {
     + shape + facts
     + `<h3 class="etfh">비중 큰 보유 항목 <small>전체 ${d.holdings_count ?? "?"}개 중 ${top.length}개</small></h3>${etfWatchLine(d, smap, wsyms)}<ul class="etflist">${rows}</ul>`
     + `<p class="foot">위 ${top.length}개 비중 합 <b class="num">${etfPct(sum)}</b>${sumNote}${mixTxt ? " · 종류별: " + mixTxt : ""}. ${mix.swap ? "스왑은 운용사가 은행과 맺은 파생 계약으로, 기초 지수 수익을 받기로 한 몫입니다(주식을 직접 들고 있는 것이 아님). " : ""}${top.some(h => h.w < 0) ? "음수 비중은 레버리지를 위해 빌린 돈(현금 마이너스)입니다. " : ""}막대는 가장 큰 항목을 100% 로 둔 길이입니다.</p>`
+    + etfOverlapSection(s, smap)
     + bars(d.sectors, "섹터 비중") + bars(d.countries, "나라 비중") + divs + checks
     + `<p class="foot">출처: ${esc(d.source || "–")} · ${esc(d.collected_at_kst || "–")} 한국시간에 받음. ${esc(d.asof_note || "")}. 운용사·출처가 바꾸면 값이 달라질 수 있으며, 구성 정보일 뿐 매수·매도 추천이 아닙니다.</p>`;
 }
@@ -739,7 +789,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     // 2026-12-20 00:30 ETF ↔ 종목 겹침: 보유 항목 옆 티커 단추·관심종목 표시, 맨 위 한 줄, "이 종목을 담은 ETF" 줄(순위 칸이 하나 더라 3칸)
     + ".etflist .etfn button.etftk,.etflist .etfn button.etfme{font:inherit;font-size:11.5px;line-height:1;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--soft);cursor:pointer}"
     + ".etflist .etfn button.etfme{border-color:var(--accent,#7fb2ff);color:var(--ink);background:rgba(127,178,255,.14)}.cosoon.etfwl{font-size:13px;color:var(--ink);padding:11px 14px}.cosoon.etfwl b{font-weight:600}"
-    + ".copeers.etfheld button{grid-template-columns:minmax(0,1fr) auto auto;min-height:44px}.copeers.etfheld .etfrk{font-size:12px;color:var(--soft);white-space:nowrap}"
+    + ".copeers.etfheld button{grid-template-columns:minmax(0,1fr) auto auto;min-height:44px}.copeers.etfheld .etfrk{font-size:12px;color:var(--soft);white-space:nowrap}.copeers.etfheld .etfovl{margin:2px 10px 8px;font-size:12px;line-height:1.5;color:var(--soft);overflow-wrap:anywhere}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
