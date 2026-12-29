@@ -164,7 +164,7 @@ function ekVolAll(rows, snapItems) {
   const mem = []; (rows || []).forEach(r => (r.members || []).forEach(x => mem.push(x)));
   const all = ekVolOne(mem, snapItems); if (!all) return null;
   const aumAll = (rows || []).reduce((s, r) => s + (r.aum > 0 ? r.aum : 0), 0);
-  (rows || []).forEach(r => { const v = ekVolOne(r.members, snapItems); if (v) { v.dvShare = all.dv > 0 ? v.dv / all.dv * 100 : null; const as = aumAll > 0 && r.aum > 0 ? r.aum / aumAll * 100 : null; v.tilt = v.dvShare != null && as ? v.dvShare / as : null; } r.vol = v; });
+  (rows || []).forEach(r => { const v = ekVolOne(r.members, snapItems); if (v) { v.dvShare = all.dv > 0 ? v.dv / all.dv * 100 : null; const as = aumAll > 0 && r.aum > 0 ? r.aum / aumAll * 100 : null; v.tilt = v.dvShare != null && as ? v.dvShare / as : null; v.dvTop = ekDvTop(r.members, snapItems); } r.vol = v; });
   return all;
 }
 const ekDv = m => (typeof secDvText === "function" ? secDvText(m) : typeof capText === "function" ? capText(m / 1000) : "$" + (m / 1000).toFixed(1) + "B");
@@ -187,6 +187,25 @@ function ekEtfVolText(e) {
   return !e ? "" : "거래대금 " + ekDv(e.dv) + (e.share != null ? " (종류의 " + e.share.toFixed(1) + "%)" : "") + " · 회전율 " + ekTurnText(e.turn) + " · 거래량 " + (e.vr != null ? e.vr.toFixed(2) + "배" : "–");
 }
 const EK_VOL_NOTE = " 거래대금 줄: 같은 거래일 하루의 종가 × 거래량(근사)을 ETF 마다 더한 값입니다('같은 지수 ETF 한 번만 세기'와 상관없이 모두 셈). '운용자산 비중의 몇 배'는 이 종류가 수집 ETF 전체 거래대금에서 차지한 비율을 운용자산에서 차지한 비율로 나눈 값(1배보다 크면 크기에 비해 그날 거래가 많았음), '하루 회전율'은 거래대금 ÷ 운용자산(레버리지 · 인버스처럼 짧게 사고파는 ETF 는 크게 나옵니다)입니다. 거래량 배수는 그날 거래량 ÷ 직전 20거래일 평균의 가운데 값, '평소 2배 이상'은 그 배수가 2 이상인 ETF 수입니다. 하루치 거래를 센 것일 뿐 돈이 들어오거나 나간 방향(설정 · 환매), 앞으로의 움직임을 뜻하지 않습니다.";
+// ── 그날 거래대금이 큰 ETF (2026-12-29 18:51 개발 작업, 18:31 ★ 메모 "아직 없는 것" — 섹터 · 테마 카드 sdvtop 줄의 ETF 종류 짝) ──
+// 새 셈 없음: sectors.js 의 sectorDvTop(종류 ETF, 시세 요약) 그대로 — 큰 순 3개 · 같으면 티커 순 · check · 값 없음 뺌 · % = 이 종류 거래대금 중 비중. 하루치 · 순위 · 추천 아님.
+const EK_DVTOP_NOTE = " '그날 거래대금이 큰 ETF'는 그 종류 안에서 같은 날 거래대금(종가 × 거래량 근사)이 큰 ETF 3개와 종류 거래대금 중 비중입니다(하루치 · 순위 · 추천 아님).";
+function ekDvTop(members, snapItems) {
+  if (!snapItems || typeof sectorDvTop !== "function") return [];
+  try { return sectorDvTop(members || [], snapItems, 3) || []; } catch (e) { return []; }
+}
+// 카드 한 줄(r.vol.dvTop 이 있을 때만). 단추는 ETF 가 2개 이상일 때만 — 누르면 그 종류를 펼치고 "거래대금 큰 순(하루)" 정렬(EK.msort = "dv")
+function ekDvTopLine(r) {
+  const top = r && r.vol && r.vol.dvTop; if (!top || !top.length) return "";
+  const rows = top.map(v => `<span><b>${esc(v.sym)}</b> ${esc(ekDv(v.dv))}${v.pct != null ? ` <small>${v.pct.toFixed(0)}%</small>` : ""}</span>`).join("");
+  const go = r.members && r.members.length > 1 ? `<button type="button" class="wbtn ekdvgo" data-ekdvgo="${esc(r.id)}" aria-label="${esc(r.label)} ETF 를 거래대금 큰 순으로 펼치기">거래대금 큰 순으로 ETF 펼치기</button>` : "";
+  return `<div class="stop ekdvt"><small>그날 거래대금이 큰 ETF (% = 이 종류 거래대금 중 비중)</small>${rows}${go}</div>`;
+}
+// 글 한 줄 · CSV 9칸([티커, 백만 달러, %]×3, 모자라면 빈칸)
+const ekDvTopText = top => !top || !top.length ? "" : top.map(v => v.sym + " " + ekDv(v.dv) + (v.pct != null ? "(" + v.pct.toFixed(0) + "%)" : "")).join(" · ");
+function ekDvTopCells(top) {
+  const a = []; for (let i = 0; i < 3; i++) { const v = top && top[i]; a.push(v ? v.sym : null, v ? ekxR2(v.dv) : null, v && v.pct != null ? ekxR2(v.pct) : null); } return a;
+}
 
 // ── 펼친 ETF 줄 정렬 (2026-12-29 17:50 개발 작업, 17:31 ★ 메모의 남은 후보) ──
 // 새 계산은 없다 — ekEtfVol(17:31) · 시세 요약의 r5 · r21 을 크기 순으로 늘어놓을 뿐이다. 값이 없는 ETF 는 맨 뒤(원래 순서 그대로).
@@ -232,7 +251,7 @@ function ekCard(r, snapOk, ref) {
   }).join("") + `</ul>`;
   return `<li class="scard">
     <div class="shead"><b>${esc(r.label)}</b><span class="num"><b>${capText(r.aum)}</b><small>ETF ${r.n}개</small></span></div>
-    ${ret}${snapOk && r.vol !== undefined ? ekVolLine(r.vol, X.snap && X.snap.as_of ? X.snap.as_of.slice(5).replace("-", "/") : "") : ""}${dup}${ekfLine(r)}
+    ${ret}${snapOk && r.vol !== undefined ? ekVolLine(r.vol, X.snap && X.snap.as_of ? X.snap.as_of.slice(5).replace("-", "/") : "") + ekDvTopLine(r) : ""}${dup}${ekfLine(r)}
     <div class="stop"><small>세부 구분 (펀드 이름 기준 · 숫자는 ETF 수)</small>${det}</div>
     <div class="stop"><small>운용자산이 큰 ETF</small>${top}</div>
     <div class="xacts"><button type="button" class="wbtn" data-ekopen="${id}" aria-expanded="${opened}">${opened ? "ETF 접기" : "ETF 펼치기 (" + r.n + ")"}</button>
@@ -255,6 +274,8 @@ function ensureEkBox() {
   document.getElementById("ekList").addEventListener("click", e => {
     const o = e.target.closest("button[data-ekopen]");
     if (o) { EK.open = EK.open === o.dataset.ekopen ? "" : o.dataset.ekopen; ekPaint(true); return; }
+    const g = e.target.closest("button[data-ekdvgo]");   // 18:51 그날 거래대금이 큰 ETF → 펼치고 거래대금 큰 순
+    if (g) { EK.open = g.dataset.ekdvgo; EK.msort = "dv"; ekPaint(true); const s = document.querySelector('#ekList select[data-ekms]'); if (s && s.scrollIntoView) s.scrollIntoView({ block: "nearest" }); return; }
     const l = e.target.closest("button[data-eklist]");
     if (l && typeof exploreShow === "function") {   // 시장 탐색 목록을 "ETF · 그 종류"로 거른다(explore.js 의 "etf:<종류>")
       exploreShow("all", "all"); X.idx = "etf:" + l.dataset.eklist;
@@ -297,7 +318,7 @@ function ekPaint(on) {
   foot.textContent = "ETF 종류는 운용사 · 거래소의 공식 분류가 아니라 출처(" + (D.etf_source || "etfdb") + ")에 적힌 펀드 정식 이름에 든 낱말로 나눈 것입니다(이름으로 못 나누면 '이름으로 못 나눔'). "
     + "운용자산은 같은 출처의 " + (D.etf_seen_utc ? D.etf_seen_utc + " UTC " : "") + "저장본 값이며 기준일은 출처에 적혀 있지 않습니다. 운용자산 100위 밖의 ETF(SOXL 등)는 들어 있지 않습니다. "
     + (snapOk ? "기간 수익률: " + X.snap.as_of + " 종가를 5거래일 · 21거래일 전 종가와 견준 값(분할 조정, 분배금 미반영), 출처는 시세 요약(" + (X.snap.source || "Alpaca") + "). "
-      + "'가중'은 ETF 마다 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균에서 SPY 의 같은 기간 등락률을 뺀 값(%p)입니다. " + (EK.dedupe ? EKD_NOTE_ON : EKD_NOTE_OFF) + (vAll ? EK_VOL_NOTE : "") + " "
+      + "'가중'은 ETF 마다 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균에서 SPY 의 같은 기간 등락률을 뺀 값(%p)입니다. " + (EK.dedupe ? EKD_NOTE_ON : EKD_NOTE_OFF) + (vAll ? EK_VOL_NOTE + EK_DVTOP_NOTE : "") + " "
       + "레버리지 · 인버스는 평균을 내지 않습니다. 40% 넘게 움직여 확인 중인 ETF 는 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않으며 매수 · 매도 추천이 아닙니다."
       : (X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 기간 수익률은 보이지 않습니다." : "기간 수익률은 시세 요약을 읽으면 함께 보입니다."))
     + (EKF.state === "ok" ? " 총보수(1년): 확인된 출처 값만 — 같은 지수 묶음 15개는 data/etf_fees.json(Bigdata.com ETF 요약, 원자료 FMP, 2026-12-26 UTC 받음), 그 밖은 ETF 구성 칸 파일(같은 출처, 2026-12-19 UTC 받음). 기준일은 출처에 없고, 운용사 공식 공시와 대조하지 않았습니다. 수집하지 않은 ETF 가 많아 종류별 평균은 내지 않습니다. 총보수는 등락률에 이미 들어 있습니다(따로 빼지 않음)."
@@ -305,7 +326,7 @@ function ekPaint(on) {
     + " ETF 를 누르면 종목 정보 화면이, '종목 목록에서 보기'를 누르면 그 종류 ETF 만 거른 종목 목록이 열립니다.";
 }
 if (typeof document !== "undefined") { const st = document.createElement("style");
-  st.textContent = "#xSecView.ekOn>:not(#sView):not(#ekBox){display:none!important}#ekList .eknb{white-space:nowrap}#ekSortRow .ekdl{display:inline-flex;align-items:center;gap:6px;min-height:40px}#ekSortRow .ekdl[hidden]{display:none}#ekDedupe{width:20px;height:20px}#ekList .stop span{overflow-wrap:anywhere}#ekList .ekfm{display:block;font-weight:400}#ekList .ekev{overflow-wrap:anywhere;white-space:normal;width:0;min-width:100%;text-align:right}#ekList .ekev>span{display:block}#ekList .ekms{margin:6px 0 2px;gap:4px 10px;flex-wrap:wrap}#ekList .ekms select{min-height:40px;max-width:100%}"
+  st.textContent = "#xSecView.ekOn>:not(#sView):not(#ekBox){display:none!important}#ekList .eknb{white-space:nowrap}#ekSortRow .ekdl{display:inline-flex;align-items:center;gap:6px;min-height:40px}#ekSortRow .ekdl[hidden]{display:none}#ekDedupe{width:20px;height:20px}#ekList .stop span{overflow-wrap:anywhere}#ekList .ekfm{display:block;font-weight:400}#ekList .ekev{overflow-wrap:anywhere;white-space:normal;width:0;min-width:100%;text-align:right}#ekList .ekev>span{display:block}#ekList .ekms{margin:6px 0 2px;gap:4px 10px;flex-wrap:wrap}#ekList .ekms select{min-height:40px;max-width:100%}#ekList .ekdvt .ekdvgo{flex-basis:100%;margin-top:2px}"
     + "@media (min-width:820px){#ekList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;align-items:start}}";
   document.head.appendChild(st); }
 // ── ETF 종류별 표 내보내기 (2026-12-26 22:50 개발 작업, 로드맵 S · 21:10 메모의 다음 후보 "비교 표 내보내기에 ETF 종류별 표") ──
@@ -336,6 +357,7 @@ function ekxText(rows, fmt, o) {
     head.push("d5_vs_spy_pp", "d21_vs_spy_pp", "no_average", "price_missing", "check_excluded", "close_date");
     const hv = has && rows.some(r => r.vol !== undefined);   // 거래대금 칸(17:10): close_date 다음, 시세 요약 · 거래대금 셈이 있을 때만
     if (hv) head.push("day_dollar_volume_musd", "dollar_volume_share_pct", "dollar_volume_vs_aum_share_x", "day_turnover_pct", "volume_ratio_median", "etfs_volume_ge2x", "volume_etfs", "volume_missing");
+    if (hv) head.push("dv_top1_ticker", "dv_top1_musd", "dv_top1_share_pct", "dv_top2_ticker", "dv_top2_musd", "dv_top2_share_pct", "dv_top3_ticker", "dv_top3_musd", "dv_top3_share_pct");   // 18:51 그날 거래대금이 큰 ETF(종류 안 %)
     if (o.dedupe) head.push("same_index_merged_by_fund_name");   // 켰을 때만 맨 끝에 한 칸(앞 칸 순서는 그대로)
     const out = [head];
     rows.forEach(r => {
@@ -343,7 +365,7 @@ function ekxText(rows, fmt, o) {
       EKX_K.forEach(k => { const q = has && r.ret ? r.ret[k[0]] : null; a.push.apply(a, q ? [ekxR2(q.wavg), ekxR2(q.median), q.up, q.down, q.n] : [null, null, null, null, null]); });
       const dv = k => { const q = has && r.ret ? r.ret[k] : null; return q && q.wavg != null && ref && ref[k] != null ? ekxR2(q.wavg - ref[k]) : null; };
       a.push(dv("r5"), dv("r21"), r.noavg ? "yes" : "no", has ? r.miss : null, has ? r.check : null, has ? o.asOf : null);
-      if (hv) { const v = r.vol; a.push.apply(a, v ? [ekxR2(v.dv), ekxR2(v.dvShare), ekxR2(v.tilt), ekxR2(v.turn), ekxR2(v.vrMed), v.hot, v.n, v.miss] : [null, null, null, null, null, null, null, null]); }
+      if (hv) { const v = r.vol; a.push.apply(a, v ? [ekxR2(v.dv), ekxR2(v.dvShare), ekxR2(v.tilt), ekxR2(v.turn), ekxR2(v.vrMed), v.hot, v.n, v.miss] : [null, null, null, null, null, null, null, null]); a.push.apply(a, ekDvTopCells(v ? v.dvTop : null)); }
       if (o.dedupe) a.push((r.dups || []).map(g => g.label + ": " + g.syms.join(" ")).join(" / ") || null);
       out.push(a);
     });
@@ -375,7 +397,7 @@ function ekxText(rows, fmt, o) {
       if (o.dedupe && r.dups && r.dups.length) L.push("   같은 지수로 묶어 한 번만 셈: " + r.dups.map(g => g.label + " " + g.rep + "(" + g.syms.slice(1).join(" · ") + " 함께)").join(" / "));
       if (r.miss || r.check) L.push("   " + [r.miss ? "시세 요약 없음 " + r.miss + "개" : "", r.check ? "큰 변동이라 확인 중 " + r.check + "개 뺌" : ""].filter(Boolean).join(" · "));
     }
-    if (has && r.vol) { const v = r.vol; L.push("   거래대금 " + ekDv(v.dv) + (v.dvShare != null ? " · 전체 ETF 의 " + v.dvShare.toFixed(1) + "%" : "") + (v.tilt != null ? " (운용자산 비중의 " + v.tilt.toFixed(2) + "배)" : "") + " · 하루 회전율 " + ekTurnText(v.turn) + " · 거래량 배수 가운데 " + (v.vrMed != null ? v.vrMed.toFixed(2) + "배" : "–") + " · 평소 2배 이상 " + v.hot + "개" + (v.miss ? " · 값 없음 " + v.miss + "개" : "")); }
+    if (has && r.vol) { const v = r.vol; L.push("   거래대금 " + ekDv(v.dv) + (v.dvShare != null ? " · 전체 ETF 의 " + v.dvShare.toFixed(1) + "%" : "") + (v.tilt != null ? " (운용자산 비중의 " + v.tilt.toFixed(2) + "배)" : "") + " · 하루 회전율 " + ekTurnText(v.turn) + " · 거래량 배수 가운데 " + (v.vrMed != null ? v.vrMed.toFixed(2) + "배" : "–") + " · 평소 2배 이상 " + v.hot + "개" + (v.miss ? " · 값 없음 " + v.miss + "개" : "")); const tt = ekDvTopText(v.dvTop); if (tt) L.push("   그날 거래대금이 큰 ETF " + tt); }
     else if (has && r.vol === null) L.push("   거래대금 값 없음");
     L.push("   세부(숫자는 ETF 수): " + r.details.map(d => d.t + " " + d.n).join(", "));
     if (o.fees) { const f = ekfOf(r.members, o.fees); L.push("   총보수(1년, 확인된 " + f.known.length + " / " + f.n + "개): " + (f.known.length ? f.known.map(k => k.sym + " " + ekfPct(k.er)).join(" · ") : "아직 수집 안 됨")); }
@@ -384,7 +406,7 @@ function ekxText(rows, fmt, o) {
   L.push("");
   L.push("ETF 종류는 운용사 · 거래소의 공식 분류가 아니라 펀드 정식 이름에 든 낱말로 나눈 것입니다.");
   if (has) L.push("수익률: " + o.asOf + " 종가를 5거래일 · 21거래일 · 하루 전 종가와 견준 값(분할 조정, 분배금 미반영). '가중'은 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균 − SPY 같은 기간 등락률(%p). " + (o.dedupe ? "같은 지수 ETF 는 한 번만 셌습니다(펀드 이름 기준 묶음 · 운용자산이 가장 큰 ETF 의 값, 무게는 묶음 운용자산 합). " : "같은 지수를 따르는 ETF(VOO · SPY · IVV 등)는 따로 셉니다. ") + "40% 넘게 움직여 확인 중인 ETF 는 뺍니다.");
-  if (has && rows.some(r => r.vol)) L.push("거래대금: " + o.asOf + " 하루의 종가 × 거래량(근사)을 ETF 마다 더한 값(같은 지수 ETF 도 모두 셈). '운용자산 비중의 몇 배' = 수집 ETF 전체 거래대금 중 비율 ÷ 운용자산 중 비율, '하루 회전율' = 거래대금 ÷ 운용자산, 거래량 배수 = 그날 거래량 ÷ 직전 20거래일 평균의 가운데 값. 하루치 거래일 뿐 돈의 들고 남(설정 · 환매) · 앞으로의 움직임을 뜻하지 않습니다.");
+  if (has && rows.some(r => r.vol)) L.push("거래대금: " + o.asOf + " 하루의 종가 × 거래량(근사)을 ETF 마다 더한 값(같은 지수 ETF 도 모두 셈). '운용자산 비중의 몇 배' = 수집 ETF 전체 거래대금 중 비율 ÷ 운용자산 중 비율, '하루 회전율' = 거래대금 ÷ 운용자산, 거래량 배수 = 그날 거래량 ÷ 직전 20거래일 평균의 가운데 값. '그날 거래대금이 큰 ETF'는 종류 안 거래대금 큰 3개(% = 종류 거래대금 중 비중). 하루치 거래일 뿐 돈의 들고 남(설정 · 환매) · 앞으로의 움직임을 뜻하지 않으며 순위 · 추천이 아닙니다.");
   if (o.fees) L.push("총보수: 확인된 출처 값만(Bigdata.com ETF 요약, 원자료 FMP · 기준일 출처에 없음 · 운용사 공시와 대조 안 함). 미수집 ETF 가 많아 평균을 내지 않습니다.");
   L.push("과거 등락의 집계일 뿐 앞으로의 움직임을 뜻하지 않습니다. 순서는 고른 정렬일 뿐 추천 순위가 아닙니다.");
   L.push("운용자산 출처: " + (o.etfSource || "etfdb") + (o.seen ? " " + o.seen + " UTC 저장본(기준일은 출처에 적혀 있지 않음)" : ""));
@@ -413,7 +435,7 @@ if (typeof document !== "undefined") (() => {
     const n = fmt === "etf" ? now.rows.reduce((s, r) => s + r.n, 0) : now.rows.length;
     note.textContent = "지금 정렬 그대로 " + (fmt === "etf" ? "ETF " + n + "개(종류 차례 · 종류 안은 운용자산 큰 순)" : "종류 " + n + "가지") + " · "
       + (snap ? snap.as_of + " 종가 기준 · 실시간 아님" : "시세 요약이 없어 수익률은 빠짐")
-      + (fmt === "text" ? " · 기준일 · 출처가 글에 함께 들어감" : " · 표 프로그램에 붙여 넣을 때. 수익률은 %, 운용자산은 10억 달러, 없는 값은 빈칸" + (fmt === "etf" ? ", price_status: ok 값 있음 · no_quote 시세 요약 없음 · check 큰 변동이라 확인 중, expense_ratio_pct = 총보수(%, 미수집은 빈칸)" + (snap && now.rows.some(r => r.vol !== undefined) ? ", 그 뒤 거래대금 4칸: 하루 거래대금(백만 달러) · 종류 안 비중(%) · 하루 회전율(% = 거래대금 ÷ 운용자산) · 거래량 배수(직전 20거래일 평균 대비)" : "") : ", 레버리지 · 인버스는 no_average = yes(평균 칸 빈칸)"))
+      + (fmt === "text" ? " · 기준일 · 출처가 글에 함께 들어감" : " · 표 프로그램에 붙여 넣을 때. 수익률은 %, 운용자산은 10억 달러, 없는 값은 빈칸" + (fmt === "etf" ? ", price_status: ok 값 있음 · no_quote 시세 요약 없음 · check 큰 변동이라 확인 중, expense_ratio_pct = 총보수(%, 미수집은 빈칸)" + (snap && now.rows.some(r => r.vol !== undefined) ? ", 그 뒤 거래대금 4칸: 하루 거래대금(백만 달러) · 종류 안 비중(%) · 하루 회전율(% = 거래대금 ÷ 운용자산) · 거래량 배수(직전 20거래일 평균 대비)" : "") : ", 레버리지 · 인버스는 no_average = yes(평균 칸 빈칸)" + (snap && now.rows.some(r => r.vol) ? ", 거래대금 8칸 뒤 dv_top1~3 = 그날 거래대금이 큰 ETF(티커 · 백만 달러 · 종류 거래대금 중 %, 하루치 · 순위 아님)" : "")))
       + " · 종류는 펀드 이름 기준(운용사 공식 분류 아님)";
   }
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? SHUT : "ETF 종류별 표 내보내기 접기 ▴"; say.textContent = ""; fill(); });
@@ -429,4 +451,4 @@ if (typeof document !== "undefined") (() => {
     box.hidden = !rows.length; fill();
   };
 })();
-if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS };
+if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells };
