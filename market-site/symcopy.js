@@ -8,6 +8,7 @@
 // 주봉 뒤 1 · 4주 한 줄(2026-12-28 05:31 개발 작업, sycCdlWkFwd): 주봉 한 줄 바로 다음에 candle.js cdlWkFwd(끝난 주 전체)로 마지막 끝난 주 모양이 나온 주 뒤 1주 · 4주 등락을 적는다(차트 탭 "주봉 모양이 나온 주 뒤 1 · 4주" 표와 같은 값, 새 기준 없음).
 // 주봉 캔들 한 줄(2026-12-28 03:10 개발 작업, sycCdlWk): 캔들 묶음의 "최근 N거래일에 나온 모양" 다음에 candle.js cdlWeek 의 이번 주 · 끝난 주 모양과 끝난 주 최근 52주 모양별 번 수를 한 줄로 적는다(차트 탭 #chartCdlWk 와 같은 값).
 // 크게 오른 날 · 내린 날 뒤 묶음(2026-12-29 15:50 개발 작업, sycBmv): 캔들 묶음 다음 칸. bigmove.js bmvTable(최근 1년 · 발표 날 포함) · bmvWkTable(끝난 주) 결과를 글로만 옮김(새 기준 없음).
+// 다음 날 묶음(2026-12-29 23:11 개발 작업, sycNxd): 크게 오른 날 칸 다음. nextday.js nxdCond · nxdAcf · nxdVr · nxdMkt · nxdVolMkt · nxdCondReg(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // 같은 테마 ETF 줄(2026-12-28 14:50 개발 작업, sycThemeEtf): "내 브리핑" 칸 끝에 보고서 탭에서 이미 받은 테마 ETF 일봉(rptetf.js window.rteGot)으로 기준일 뒤 등락 · 같은 구간 QQQ · 이 종목과 차이. 받기 전이면 받는 곳 안내 한 줄.
 // 평균 단가 · 주식 수 · 손익 · 메모 같은 내 보유 값은 넣지 않는다(다른 곳에 붙여 넣는 글이라서). 점수 · 추천 · 예측도 만들지 않는다(고정 규칙 1-6).
 // 옵션 시장 · 뉴스 분위기(2026-12-25 20시대 개발 작업)는 odds.js 의 window.odds.give 가 넘기는, 그 화면이 이미 받아 둔 값이다. 고정 규칙 6-6 에 걸리면(정규장 밖이라 호가가 오래됨 · 가까운 계약 없음) 확률 대신 "판단 불가(이유)"를 적는다.
@@ -166,6 +167,44 @@ function sycBmv(R, P) {
   out.push("기준은 차트 탭 “크게 오른 날 · 내린 날 뒤” 칸과 같음(" + BMV_W + "거래일 · " + BMV_WK_W + "주 · " + BMV_K + "배 고정, 이 글은 늘 최근 1년 · 실적 발표 날 포함 · 주봉은 저장된 끝난 주 전체) · 크게 움직인 날은 몰려 나와 서로 독립이 아님 · 지난 기록을 센 것일 뿐 신호 · 확률 · 예측 아님");
   return out;
 }
+// 다음 날 묶음(2026-12-29 23:11 개발 작업, sycNxd): 차트 탭 "오른 날 · 내린 날 다음 날" 칸과 같은 함수(nextday.js)로 늘 최근 1년(252거래일) 값을 글로 옮긴다.
+// 1거래일 자기상관 · 판정, 오른 날 · 내린 날 · 모든 날(기준선) 다음 날 오른 비율(95% 윌슨, 10번 미만 "표본 부족") · 평균, 분산비 VR(5) · 검정값, 같은 날짜 QQQ 자기상관,
+// 시장 국면(SPY, 없으면 QQQ 200일선 위 · 아래)과 흔들림 국면(최근 20일 변동성 큼 · 작음)별 비율. 화면에서 고른 기간 · 펼침은 따르지 않는다(글에 밝힘).
+// R: sycRows 결과, P: cxpPct, spy · q: SPY · QQQ 일봉 rows | null, sym: 이 종목. → 글 줄 배열
+const SYC_NXD_SPAN = 252;
+function sycNxd(R, P, spy, q, sym) {
+  if (typeof nxdCond !== "function" || typeof nxdAcf !== "function" || typeof mvReturns !== "function") return ["다음 날 계산을 불러오지 못함"];
+  const W = nxdCut(mvReturns(R), SYC_NXD_SPAN), X = W.rets;
+  if (X.length < NXD_MIN) return ["표본 부족: 센 거래일이 " + X.length + "일뿐(" + NXD_MIN + "일 이상일 때 셈)"];
+  const C = nxdCond(X), A = nxdAcf(X, NXD_LAGS), V = nxdVr(X, NXD_Q, A), a1 = A && A.list[0], out = [];
+  const sg2 = v => (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v).toFixed(2), w1 = nxdWord(a1);
+  out.push((X.length === SYC_NXD_SPAN ? "최근 1년" : "저장된 기록 전체(1년보다 짧음)") + "(" + X[0].d + " ~ " + X[X.length - 1].d + ", " + X.length + "거래일): 하루 등락이 다음 날로 "
+    + (w1 === "0 과 구분 안 됨" ? "이어졌다고도 되돌았다고도 하기 어려움" : w1 === "이어지는 쪽" ? "이어지는 쪽이었음" : w1 === "되돌아가는 쪽" ? "되돌아가는 쪽이었음" : "셀 수 없음")
+    + (a1 ? " (1거래일 자기상관 " + sg2(a1.rho) + ", 0 과 구분되는 크기 ±" + (NXD_Z * a1.se).toFixed(2) + ")" : ""));
+  const cell = (o, base) => o.n < NXD_WMIN ? (o.n ? "표본 부족(" + o.n + "번)" : "없음")
+    : o.ratio.toFixed(1) + "% (" + o.n + "번" + (o.ci ? ", 95% 윌슨 " + o.ci.lo.toFixed(0) + "~" + o.ci.hi.toFixed(0) + "%" : "") + ")"
+      + (base == null || !o.ci ? "" : o.ci.lo <= base && base <= o.ci.hi ? " · 기준선 안" : " · 기준선 밖");
+  [["오른 날 다음 날", C.up, C.all.ratio], ["내린 날 다음 날", C.down, C.all.ratio], ["모든 날 다음 날(기준선)", C.all, null]].forEach(([t, o, b]) =>
+    out.push("   " + t + ": 오른 비율 " + cell(o, b) + (o.mean == null ? "" : " · 평균 " + P(o.mean, 2))));
+  if (V) out.push("분산비 VR(5) " + V.vr.toFixed(2) + " · 검정값 " + (V.z == null ? "–" : sg2(V.z)) + " → "
+    + (V.z == null ? "셀 수 없음" : Math.abs(V.z) < NXD_Z ? "1 과 구분 어려움" : V.vr > 1 ? "1 보다 큼(5거래일 단위로 더 크게 움직임 = 이어짐 쪽)" : "1 보다 작음(5거래일 단위로 덜 움직임 = 되돌림 쪽)"));
+  if (sym !== "QQQ" && q) {
+    const Q = nxdSame(X, mvReturns(q)), QA = Q.length >= NXD_MIN ? nxdAcf(Q, 1) : null;
+    if (QA) out.push("견줄 기준 QQQ(같은 날짜 " + Q.length + "거래일): 1거래일 자기상관 " + sg2(QA.list[0].rho) + " (±" + (NXD_Z * QA.list[0].se).toFixed(2) + ") — " + nxdWord(QA.list[0]));
+  }
+  const reg = (mk, name, labs) => {
+    if (!mk || typeof nxdCondReg !== "function") return;
+    const G = nxdCondReg(X, mk);
+    labs.forEach(([k, lab]) => { const g = G[k];
+      out.push(name + " " + lab + " 날 뒤: 오른 날 다음 날 " + cell(g.up, g.all.ratio) + " · 내린 날 다음 날 " + cell(g.down, g.all.ratio) + " · 그 국면 모든 날 " + cell(g.all, null)); });
+    if (G.na) out.push("   (" + name + " 국면을 정할 수 없는 " + G.na + "번은 빠짐)");
+  };
+  const mOf = f => [["SPY", spy], ["QQQ", q]].map(([k, r]) => [k, r && typeof f === "function" ? f(r) : null]).find(x => x[1]);
+  const M = mOf(typeof nxdMkt === "function" ? nxdMkt : null); if (M) reg(M[1], M[0], [["hi", "200일선 위인"], ["lo", "200일선 아래인"]]);
+  const Vm = mOf(typeof nxdVolMkt === "function" ? nxdVolMkt : null); if (Vm) reg(Vm[1], Vm[0], [["hi", "최근 20일 변동성이 1년 중앙값보다 큰"], ["lo", "최근 20일 변동성이 1년 중앙값 이하인"]]);
+  out.push("기준은 차트 탭 “오른 날 · 내린 날 다음 날” 칸과 같음(이 글은 늘 최근 1년 · 확정 종가 · 분할 조정 · 배당 미반영, 국면은 전날 기준 · 그날까지의 값만) · 국면을 나누면 표본이 줄어 차이가 우연일 수 있고 두 국면은 서로 독립된 근거가 아님 · 지난 기록을 센 것일 뿐 다음 날 방향 · 확률 · 예측 아님");
+  return out;
+}
 function sycBriefMove(b, R, live, q, sym) {
   const base = b && b.baseline_price, m = /(\d{4}-\d{2}-\d{2})/.exec(String((b && b.baseline_time) || ""));
   if (!(typeof base === "number" && base > 0 && isFinite(base)) || !m || !Array.isArray(R) || !R.length) return null;
@@ -239,6 +278,7 @@ function sycText(o) {
 
   head("캔들 모양(시가 · 고가 · 저가 · 종가)"); L.push(...sycCdl(R, P));
   head("크게 오른 날 · 내린 날 뒤"); L.push(...sycBmv(R, P));   // 2026-12-29 15:50: bigmove.js bmvTable · bmvWkTable 그대로
+  head("오른 날 · 내린 날 다음 날"); L.push(...sycNxd(R, P, o.spy ? sycRows(o.spy) : null, o.q ? sycRows(o.q) : null, o.sym));   // 2026-12-29 23:11: nextday.js 그대로
 
   head("실적"); const f = o.fin || {}, F = f.F;
   if (o.etf) L.push("ETF 라 회사 실적이 없음");
@@ -267,7 +307,7 @@ function sycText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, sycBriefMove, sycBriefLines, sycThemeEtf, SYC_TE_KEEP, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, sycBriefMove, sycBriefLines, sycThemeEtf, SYC_TE_KEEP, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
@@ -291,7 +331,7 @@ if (typeof document !== "undefined") (() => {
     let kind = null; try { kind = now.etf && typeof window.glEtfKind === "function" ? window.glEtfKind(now.sym, b, typeof X !== "undefined" && X.data && Array.isArray(X.data.items) ? X.data.items : null, typeof etfCat === "function" ? etfCat : null) : null; } catch (e) { kind = null; }
     let fee = null, feeState = ""; if (now.etf) { feeState = typeof EKF !== "undefined" && EKF ? EKF.state : "failed"; try { fee = typeof xFeeOf === "function" ? xFeeOf(now.sym) : null; } catch (e) { fee = null; } sycFeeEnsure(); }
     let od = null; try { od = window.odds && window.odds.give ? window.odds.give(now.sym) : null; } catch (e) { od = null; }
-    const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, kind, rows: R, q: books.QQQ ? books.QQQ.rows : null, today: now.today, live, kst, fin: now.fin, fee, feeState, next: now.next, brief: now.brief, briefDay: now.briefDay,
+    const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, kind, rows: R, q: books.QQQ ? books.QQQ.rows : null, spy: books.SPY ? books.SPY.rows : null, today: now.today, live, kst, fin: now.fin, fee, feeState, next: now.next, brief: now.brief, briefDay: now.briefDay,
       te: now.brief ? (() => { try { return { themes: sycRepThemes(), got: typeof window.rteGot === "function" ? window.rteGot() : null, E: window.RTE || null, now: Date.now() }; } catch (e) { return null; } })() : null,
       base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(now.sym) : null, source: cxpSource(metas, [now.sym]), ask });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
