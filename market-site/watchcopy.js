@@ -147,7 +147,21 @@ function wacRtd(R) {
   const sw = Math.abs(K.skew) < 2 * K.ses ? 0 : K.skew < 0 ? -1 : 1, kw = K.kurt > 2 * K.sek ? 1 : K.kurt < -2 * K.sek ? -1 : 0;
   const flip = K.skewX != null && Math.sign(K.skewX) !== Math.sign(K.skew) && Math.abs(K.skew) >= 0.05;
   return { ok: true, T: W.length, full: W.length === WAC_RTD_SPAN, from: W[0].d, to: last.d, q5: S.q[5], q95: S.q[95], last: last.r, place: rtdPlace(W, last.r).pct,
-    skew: K.skew, kurt: K.kurt, ses: K.ses, sek: K.sek, far: K.far, skewX: K.skewX, kurtX: K.kurtX, sw, kw, flip };
+    skew: K.skew, kurt: K.kurt, ses: K.ses, sek: K.sek, far: K.far, skewX: K.skewX, kurtX: K.kurtX, sw, kw, flip, tail: wacRtdTail(W) };
+}
+// 2026-12-30 07:50 개발 작업(07:31 메모의 이어 할 후보): 끝 5% 평균(기대 손실) — retdist.js rtdTail(5% · 10개 이상) 결과를 그대로 옮김, 새 셈 없음.
+// W = rtdWindow 결과 → null(rtdTail 없음 · 값 없음) | {p, min, qlo, qhi, nLo, nHi, esLo, esHi}  (esLo · esHi 는 끝 값이 min 개 미만이면 null)
+function wacRtdTail(W) {
+  if (typeof rtdTail !== "function") return null;
+  const T = rtdTail((Array.isArray(W) ? W : []).map(x => x.r)); if (!T) return null;
+  return { p: T.p, min: typeof RTD_TAIL_MIN === "number" ? RTD_TAIL_MIN : 10, qlo: T.qlo, qhi: T.qhi, nLo: T.nLo, nHi: T.nHi, esLo: T.esLo, esHi: T.esHi };
+}
+// 자세히 글에 붙는 한 조각 → "" | " · 끝 5% 평균 내림 쪽 −6.45%(13개 · 경계보다 2.04%p 더) · 오름 쪽 +7.86%(13개 · 경계보다 4.00%p 더)"
+function wacRtdTailPart(T) {
+  if (!T) return "";
+  const f2 = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%";
+  const side = (es, n, q) => es == null ? "표본 부족(" + n + "개)" : f2(es) + "(" + n + "개 · 경계보다 " + Math.abs(es - q).toFixed(2) + "%p 더)";
+  return " · 끝 " + T.p + "% 평균 내림 쪽 " + side(T.esLo, T.nLo, T.qlo) + " · 오름 쪽 " + side(T.esHi, T.nHi, T.qhi);
 }
 const wacRtdF2 = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2);
 const WAC_RTD_SW = { "-1": "내림 쪽 꼬리가 더 긺", "0": "한쪽으로 치우쳤다고 말하기 어려움", "1": "오름 쪽 꼬리가 더 긺" };
@@ -160,7 +174,8 @@ function wacRtdLong(K, P) {
   if (!K.ok) return "등락 분포: 하루 등락이 " + K.n + "개뿐이라 셀 수 없음(" + K.need + "개 이상일 때 셈)";
   return "등락 분포(" + (K.full ? "최근 1년" : "저장된 " + K.T + "거래일") + " 하루): 열에 아홉 " + P(K.q5, 2) + " ~ " + P(K.q95, 2) + " · 마지막 날 " + P(K.last, 2) + "(아래에서 " + K.place.toFixed(0) + "% 자리)"
     + " · 치우침 " + wacRtdF2(K.skew) + " · 꼬리 두께 " + wacRtdF2(K.kurt) + " — " + WAC_RTD_SW[K.sw] + ", " + WAC_RTD_KW[K.kw]
-    + " · 가장 먼 날 1개(" + P(K.far, 2) + ") 빼면 치우침 " + (K.skewX == null ? "—" : wacRtdF2(K.skewX)) + " · 꼬리 " + (K.kurtX == null ? "—" : wacRtdF2(K.kurtX)) + (K.flip ? "(방향 바뀜 — 그 하루에 끌린 숫자)" : "");
+    + " · 가장 먼 날 1개(" + P(K.far, 2) + ") 빼면 치우침 " + (K.skewX == null ? "—" : wacRtdF2(K.skewX)) + " · 꼬리 " + (K.kurtX == null ? "—" : wacRtdF2(K.kurtX)) + (K.flip ? "(방향 바뀜 — 그 하루에 끌린 숫자)" : "")
+    + wacRtdTailPart(K.tail);   // 2026-12-30 07:50: 끝 5% 평균
 }
 // 글 끝 한 줄. A = wacText 의 종목 값 배열(a.rtd)
 function wacRtdNote(A, long) {
@@ -169,6 +184,7 @@ function wacRtdNote(A, long) {
   const shy = k.length - ok.length, sk = ok.filter(a => a.rtd.sw).length, fat = ok.filter(a => a.rtd.kw > 0).length, fl = ok.filter(a => a.rtd.flip).map(a => a.x.sym);
   return "등락 분포 = 최근 1년 하루 등락률(확정 종가). 치우침(왜도) 0 = 좌우 대칭 · 음수면 내림 쪽 꼬리가 긺, 꼬리 두께(초과 첨도) 종 모양 = 0 · 클수록 아주 큰 움직임이 잦았음. 값이 표준오차의 2배를 넘을 때만 판단 말을 붙임(차트 탭 '등락 분포' 칸과 같은 기준 · 날마다 독립인 종 모양 가정이라 두꺼운 꼬리 자료에선 표준오차가 작게 나올 수 있음 · 지난 기록을 센 것일 뿐 앞으로의 범위 · 확률 · 예측 아님)"
     + ". " + ok.length + "개 가운데 치우침 판단 " + sk + "개 · 양 끝이 두꺼움 " + fat + "개" + (fl.length ? " · 가장 먼 1개만 빼도 치우침 방향이 바뀜: " + fl.join(", ") : "")
+    + (long && ok.some(a => a.rtd.tail) ? ". 끝 5% 평균(기대 손실) = 하루 등락이 아래 5% 경계 이하였던 날들만 모은 평균(오름 쪽은 위 5% 경계 이상 날들) · 경계보다 몇 %p 더 갔나도 적음 · 끝 값이 " + ((ok.find(a => a.rtd.tail) || {}).rtd.tail.min) + "개 미만이면 표본 부족 · 지난 기록의 평균일 뿐 앞으로의 손실 크기 아님(차트 탭 '등락 분포' 칸과 같은 셈)" : "")
     + (long ? "" : ". 한 줄씩 글에는 치우침 판단이 붙은 종목에만 적음")
     + (shy ? ". " + shy + "개 종목은 하루 등락이 모자라 셈하지 않음" : "");
 }
@@ -217,7 +233,7 @@ function wacText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, WAC_NXD_SPAN, wacNxd, wacNxdShort, wacNxdLong, wacNxdNote, WAC_RTD_SPAN, wacRtd, wacRtdShort, wacRtdLong, wacRtdNote, wacText };
+if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, WAC_NXD_SPAN, wacNxd, wacNxdShort, wacNxdLong, wacNxdNote, WAC_RTD_SPAN, wacRtd, wacRtdTail, wacRtdTailPart, wacRtdShort, wacRtdLong, wacRtdNote, wacText };
 
 if (typeof document !== "undefined") (() => {
   const after = document.getElementById("watchList"); if (!after || typeof books === "undefined" || typeof watchItems !== "function") return;
