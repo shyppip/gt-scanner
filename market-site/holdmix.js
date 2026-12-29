@@ -69,7 +69,15 @@ function hmxEtfPairs(etfs, map, ovl) {
   rows.sort((x, y) => y.sum - x.sum || (x.a + x.b < y.a + y.b ? -1 : 1));
   return { rows, noStock: [...noStock] };
 }
-if (typeof module !== "undefined") module.exports = { HMX_SEMI_IND, HMX_SEMI_ETF, hmxCalc, hmxDeep, hmxEtfPairs };
+// 2026-12-29 10:50 개발 작업: 접힌 요약 줄에 붙일 "가장 많이 겹치는 내 ETF 짝". PR = hmxEtfPairs 결과.
+// → {a, b, sum, n(공통 종목 수), more(겹침이 있는 다른 짝 수)} | null(PR 없음 · 겹치는 짝 0개)
+function hmxPairTop(PR) {
+  if (!PR || !Array.isArray(PR.rows)) return null;
+  const hit = PR.rows.filter(x => x && Array.isArray(x.common) && x.common.length && isFinite(x.sum) && x.sum > 0); if (!hit.length) return null;
+  const t = hit.reduce((m, x) => x.sum > m.sum ? x : m, hit[0]);
+  return { a: t.a, b: t.b, sum: t.sum, n: t.common.length, more: hit.length - 1 };
+}
+if (typeof module !== "undefined") module.exports = { HMX_SEMI_IND, HMX_SEMI_ETF, hmxCalc, hmxDeep, hmxEtfPairs, hmxPairTop };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const form = document.getElementById("watchForm"); if (!form || typeof books === "undefined" || typeof window.hsmGet !== "function" || typeof loadEtfAll !== "function") return;
@@ -110,6 +118,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     else if (R.both.length) { say(p, "따로 가진 종목 "); bold(p, R.both.length + "개"); say(p, "가 보유한 ETF 속에도 들어 있습니다."); }
     else say(p, "따로 가진 종목과 보유한 ETF 의 비중 큰 항목이 겹치지 않습니다.");
     if (top) { say(p, " 한 회사로는 " + top.sym + " 이(가) 가장 커서 하루 움직임으로 " + (top.via.length || Z.open.length ? "적어도 " : "") + "보유 전체의 "); bold(p, pct(top.pct)); say(p, " 크기입니다."); }
+    const PR = typeof etfOverlap === "function" ? hmxEtfPairs(etfs, map, etfOverlap) : null, PT = hmxPairTop(PR);
+    if (PT) { say(p, " 내 ETF 끼리는 " + PT.a + " ↔ " + PT.b + " 이(가) 가장 많이 겹쳐 같은 회사 비중이 "); bold(p, "≥ " + pct(PT.sum)); say(p, "(공통 " + PT.n + "개" + (PT.more ? ", 겹치는 짝 " + PT.more + "개 더" : "") + ")입니다."); }
     if (!open) return;
     const row = (u, name, right, small, sr) => { const li = el(u, "li"); el(li, "b", "", name); el(li, "span", "num hmr", right); el(li, "small", "", small); el(li, "small", "num hmr", sr); };
     if (R.open.length) {
@@ -118,7 +128,6 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       else el(out, "p", "", "비중 큰 항목 안에는 따로 가진 종목이 없습니다.");
       if (R.hidden.length) el(out, "p", "", "따로 사지 않았지만 ETF 로 갖게 된 큰 종목: " + R.hidden.slice(0, 5).map(x => x.sym + " " + usd(x.inside)).join(" · ") + (R.hidden.length > 5 ? " 외 " + (R.hidden.length - 5) + "개" : ""));
     }
-    const PR = typeof etfOverlap === "function" ? hmxEtfPairs(etfs, map, etfOverlap) : null;
     if (PR && PR.rows.length) {
       el(out, "h3", "", "내 ETF 끼리 겹침"); const u = el(out, "ul"); u.setAttribute("aria-label", "보유한 ETF 두 개씩, 같은 회사를 함께 담은 비중(하한), 큰 순");
       PR.rows.forEach(x => row(u, x.a + " ↔ " + x.b, x.common.length ? "≥ " + pct(x.sum) : "겹침 없음", x.common.length ? "공통 " + x.common.length + "개: " + x.common.slice(0, 3).map(c => c.sym + " " + c.a.toFixed(1) + "%·" + c.b.toFixed(1) + "%").join(" · ") + (x.common.length > 3 ? " 외 " + (x.common.length - 3) + "개" : "") : "비중 큰 항목 중 같은 회사 없음", x.common.length ? "겹치는 비중" : ""));
