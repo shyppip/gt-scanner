@@ -10,6 +10,7 @@
 //   ④ 같은 날짜 범위의 QQQ(나스닥 100 추종 ETF) 1거래일 자기상관 — 견줄 기준.
 // 지킬 것: 지난 기록을 센 것일 뿐 다음 날 방향 · 확률 · 예측 · 점수 · 순위 · 매수 · 매도 판단이 아니다. 5개 간격을 한꺼번에 보면 우연히 하나쯤 범위를 넘을 수 있음을 적는다.
 //   기간(1년 · 전체), 간격 5, 1.96 은 관습값으로 고정(고정 규칙 7-9). 비율은 표본 10번 미만이면 "표본 부족"(7-5), 범위에 50% 가 들면 "정확하다 · 예측력" 같은 말 금지(7-10).
+// 2026-12-29 19:50: 칸 아래 "비교 탭에서 관심종목 전체와 보기" 단추(#chartNxdGo, data-n = 기간) — nxdcmp.js 가 듣고 비교 탭 "다음 날 이어짐 · 되돌림" 표를 같은 기간으로 연다(nxdcmp.js 의 nxcCount 가 없으면 단추 없음).
 // movesize.js(mvReturns) · bigmove.js 다음에 불러온다. nxdWilson · nxdCut · nxdCond · nxdAcf · nxdVr · nxdSame · nxdWord 는 node 로 테스트할 수 있다.
 const NXD_SPANS = [["1년", 252], ["전체", 0]], NXD_MIN = 60, NXD_LAGS = 5, NXD_Q = 5, NXD_WMIN = 10, NXD_Z = 1.96;
 // 95% 윌슨 구간(k / n). n 이 NXD_WMIN 보다 작으면 null
@@ -145,6 +146,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       const Q = nxdSame(R, mvReturns(books.QQQ.rows)), QA = Q.length >= NXD_MIN ? nxdAcf(Q, 1) : null;
       if (QA) add(box, "p", "견줄 기준 QQQ(같은 날짜 " + Q.length + "거래일): 1거래일 자기상관 " + sg2(QA.list[0].rho) + " (±" + (NXD_Z * QA.list[0].se).toFixed(2) + ") — " + nxdWord(QA.list[0]) + ".", "cddq");
     }
+    if (typeof nxcCount === "function") { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartNxdGo"; go.dataset.n = String(span); }   // 누르면 nxdcmp.js 가 같은 기간으로 비교 탭 표를 연다(2026-12-29 19:50)
     if (span && R.length < span) add(box, "p", "시세가 짧아 " + R.length + "거래일만 셌습니다.", "cddw");
     add(box, "small", "하루 등락 = 전일 종가 → 그날 종가(정규장 종가끼리). 센 날 " + R[0].d + " ~ " + R[R.length - 1].d + "(" + ymd(R[R.length - 1].d) + " 종가까지), 저장된 확정 일봉 종가(분할 조정, 배당 미반영) 기준이라 받아 둔 지금 가격은 넣지 않았습니다. "
       + "오른 비율 아래 작은 글씨 = 95% 윌슨 구간(" + NXD_WMIN + "번 이상일 때만)과 기준선(모든 날)이 그 범위 안인지. 날마다 이어진 날들이라 서로 완전히 독립은 아닙니다. 다음 날 보합(0.00%)은 \"오르지 않음\"으로 셌습니다. "

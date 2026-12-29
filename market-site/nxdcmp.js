@@ -3,6 +3,7 @@
 //   1거래일 자기상관(이분산 강건 ±1.96 × 표준오차 안이면 "구분 안 됨") · 오른 날 다음 날 오른 비율 · 내린 날 다음 날 오른 비율 · 모든 날(기준선) · 5거래일 분산비와 검정값.
 // 계산은 nxdCut · nxdCond · nxdAcf · nxdVr · nxdWord(nextday.js)와 mvReturns(movesize.js) — 두 화면 값이 늘 같다. 가격은 저장된 확정 일봉. 커넥터 · db 는 부르지 않는다.
 // 지난 기록을 센 것일 뿐 — 다음 날 방향 · 확률 · 예측 · 점수 · 순위 · 매수 · 매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-29 19:50: 차트 탭 칸의 단추 #chartNxdGo(data-n = 기간)를 듣고 이 표를 같은 기간으로 열어 그 자리로 옮긴다(정렬 · 범위는 이 표에 있던 값 그대로).
 // movesize.js · nextday.js · compare.js(cmpScope* · cddGoTo · cmpColor) · bigcmp.js 다음에 불러온다. nxcRow · nxcSort · nxcCount 는 node 로 테스트할 수 있다.
 const NXC_KEYS = ["order", "rho", "up", "down", "all", "vr"];
 // rets = 이미 기간으로 자른 [{d, r(%)}], min = 셀 수 있는 최소 거래일 수 → 한 줄. 모자라면 ok:false
@@ -120,6 +121,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
-  document.addEventListener("click", e => { if (!e.target.closest) return; if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); }, true);
+  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartNxdGo");
+    if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
+    else if (go) { if (go.dataset.n !== "") setSpan(+go.dataset.n); if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpNxdBox"); } }, true);   // 차트 탭 "오른 날 · 내린 날 다음 날" 칸의 단추(nextday.js #chartNxdGo, 2026-12-29 19:50): 같은 기간으로 연다. 누른 단추가 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
 })();
