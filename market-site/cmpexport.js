@@ -192,6 +192,7 @@ function cxpRkrNote(r, mode) {
   if (mode !== "sortino" && r.zero) a.push((all ? "샤프 " : "") + "어림 범위에 0 포함");
   if (mode !== "sortino") tell(r.bZero, r.bNear, all ? "샤프 " : "");
   if (mode !== "sharpe") tell(r.sZero, r.sNear, all ? "소르티노 " : "");
+  if (all && r.martin != null && "mZero" in r) { if (r.mZero) a.push("마틴 묶음 범위" + (r.mNear ? "가 0 에 바짝 붙음" : "에 0 포함")); else if (r.mZero == null) a.push("마틴 묶음 범위 못 셈"); }   // 2026-12-30 12:31: CSV 에만(글은 마틴 줄 안에 적음). 옛 rkrcmp.js(mZero 칸 없음)면 적지 않음
   if (r.part) a.push("지나온 시기가 달라 나란히 견주기 어려움");
   return a.join(" / ");
 }
@@ -205,6 +206,9 @@ function cxpRkrCsv(rows) {
   // 2026-12-30 10:50 회차: 그 뒤 1칸 = martin_ratio_rf0(rkcRow 의 martin = riskret.js rkrMartin 값 그대로, 울서 0 · 표본 부족이면 빈칸). 앞 칸 순서는 그대로.
   out[0].push("martin_ratio_rf0");
   rows.forEach((r, i) => out[i + 1].push(cxpRkrMartinCsv(r)));
+  // 2026-12-30 12:31 회차: 그 뒤 2칸 = martin_boot_lo · martin_boot_hi(rkcRow 의 mLo · mHi = riskret.js rkrBootOf 값 그대로, 화면과 같은 씨앗). 못 셌으면 빈칸. 앞 칸 순서는 그대로.
+  out[0].push("martin_boot_lo", "martin_boot_hi");
+  rows.forEach((r, i) => out[i + 1].push(...cxpRkrMartinBootCsv(r)));
   return out;
 }
 // 2026-12-30 08:51 회차: 울서 지수 · 고점 아래 머문 날(rkcRow 값 그대로, 새 계산 없음). 값이 없으면(옛 rkrcmp.js · 표본 부족) 빈칸 7개 / 빈 글
@@ -219,10 +223,14 @@ function cxpRkrUwLine(r) {
 }
 // 2026-12-30 10:50 회차: 낙폭 깊이 1 만큼에(마틴 비율 방식) — rkcRow 의 r.martin(riskret.js rkrMartin) 을 옮겨 적기만 함(새 계산 없음). 옛 rkrcmp.js(martin 칸 없음)면 빈칸 / 빈 글.
 function cxpRkrMartinCsv(r) { return r && r.ok && cxpNum(r.martin) ? cxpR2(r.martin) : null; }
+// 2026-12-30 12:31 회차: 묶어 다시 뽑은 범위(rkcRow 의 mLo · mHi · mZero · mNear 를 옮겨 적기만 함). 마틴 값이 없거나 못 셌으면 빈칸 2개.
+function cxpRkrMartinBootCsv(r) { return r && r.ok && cxpNum(r.martin) && cxpNum(r.mLo) && cxpNum(r.mHi) ? [cxpR2(r.mLo), cxpR2(r.mHi)] : [null, null]; }
+const cxpRkrSg = v => (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2);
 function cxpRkrMartinLine(r) {
   if (!r || !r.ok || !cxpNum(r.ulcer) || !("martin" in r)) return "";
-  const v = r.martin;
-  return "   낙폭 깊이 1 만큼에(마틴 비율 방식) " + (cxpNum(v) ? (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) : "–(고점 아래로 간 날 없음)");
+  const v = r.martin, has = "mLo" in r;   // 옛 rkrcmp.js(mLo 칸 없음)면 범위 글을 붙이지 않음
+  const bt = !cxpNum(v) || !has ? "" : cxpNum(r.mLo) && cxpNum(r.mHi) ? " · 묶음 범위 " + cxpRkrSg(r.mLo) + " ~ " + cxpRkrSg(r.mHi) + (r.mNear ? "(끝이 0 에 바짝 붙음)" : r.mZero ? "(0 포함)" : "") : " · 묶음 범위 못 셈";
+  return "   낙폭 깊이 1 만큼에(마틴 비율 방식) " + (cxpNum(v) ? cxpRkrSg(v) : "–(고점 아래로 간 날 없음)") + bt;
 }
 function cxpRkrLines(rows, o) {
   const L = [], so = o.mode === "sortino", ok = rows.filter(r => r.ok), span = r => r.from + " ~ " + r.to, main = cxpMainSpan(ok.map(span)), rat = v => (cxpNum(v) ? cxpPct(v, 2).slice(0, -1) : "–"), rg = (a, b) => rat(a) + " ~ " + rat(b);
@@ -242,7 +250,13 @@ function cxpRkrLines(rows, o) {
   L.push("", "변동성 = 하루 등락률 표준편차 × √252, 내린 쪽 = 내린 날만 센 흔들림. " + (so ? "내린 쪽 1에 = (하루 평균 등락 × 252) ÷ 내린 쪽 흔들림(소르티노 방식)" : "흔들림 1에 = (하루 평균 등락 × 252) ÷ 변동성(샤프 비율 방식)") + ", 무위험 금리 0% 로 둠.",
     (so ? "" : "어림 범위 = 값 ± 1.96 × 표준오차. ") + "묶음 범위 = 하루 등락을 20거래일씩 묶어 1,000번 다시 뽑은 범위(가운데 95%). 범위에 0 이 들거나 바짝 붙으면 0 과 구분된다고 말하기 어려움.");
   if (ok.some(r => cxpNum(r.ulcer))) L.push("낙폭 깊이·길이(울서 지수) = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균한 값의 제곱근 — 깊이 빠질수록 · 오래 머물수록 커짐. 고점 아래 머문 날 = 그때까지의 최고 종가보다 낮게 마친 날(고점과 같으면 되찾은 것으로 셈). 고점은 센 기간 첫날부터만 봄. 지난 기록의 모양일 뿐 앞으로의 위험이 아님.");
-  if (ok.some(r => cxpRkrMartinLine(r))) L.push("낙폭 깊이 1 만큼에(마틴 비율 방식) = (하루 평균 등락 × 252) ÷ 울서 지수, 무위험 금리 0%. 고점 아래로 간 날이 없으면 –. 오차 범위는 세지 않아 종목 사이 값 차이가 우연인지 가릴 수 없음. 지난 기록의 비율일 뿐 앞으로의 수익 · 위험이 아님.");
+  if (ok.some(r => cxpRkrMartinLine(r))) {
+    const mb = ok.filter(r => cxpNum(r.martin) && cxpNum(r.mLo)), mz = mb.filter(r => r.mZero);   // 2026-12-30 12:31 회차: 범위를 셀 수 있었으면 범위 설명 · 0 이 든 종목 수(화면 rkcCount 와 같은 셈)
+    L.push("낙폭 깊이 1 만큼에(마틴 비율 방식) = (하루 평균 등락 × 252) ÷ 울서 지수, 무위험 금리 0%. 고점 아래로 간 날이 없으면 –. "
+      + (mb.length ? "묶음 범위 = 위와 같은 방식(20거래일씩 묶어 1,000번 다시 뽑은 범위, 가운데 95%) — 울서 지수가 작은 벌에서 값이 크게 튀어 위 끝이 길게 늘어지기 쉬움. 범위에 0 이 들었거나 끝이 0 에서 0.3 안쪽인 종목 " + mz.length + "개 / " + mb.length + "개 — 그런 종목은 값이 0 과 구분된다고 말하기 어려움. "
+        : "오차 범위는 세지 않아 종목 사이 값 차이가 우연인지 가릴 수 없음. ")
+      + "지난 기록의 비율일 뿐 앞으로의 수익 · 위험이 아님.");
+  }
   return L;
 }
 // ── 함께 움직인 정도(상관계수) 표 (2026-12-23 23:11 회차에 더함) ──
@@ -1018,7 +1032,7 @@ function cxpSource(metas, syms) {
   const s = new Set(); (metas || []).forEach(t => { if (syms.includes(t.sym)) (t.segments || []).forEach(x => { if (x && x.source) s.add(x.source); }); });
   return [...s].join(" · ");
 }
-if (typeof module !== "undefined") module.exports = { cxpDstEs, cxpDstEsLine, cxpH24Kst, cxpH24Lines, cxpH24Csv, CXP_FMTS, cxpFeeVal, cxpFeeCsvOn, cxpFeeLine, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cxpAdxCsv, cxpAdxLines, cxpAdxNote, cxpCdlCsv, cxpCdlLines, cxpCdlNote, cxpBmvCsv, cxpBmvLines, cxpBmvNote, cxpNxdCell, cxpNxdNote, cxpNxdCsv, cxpNxdLines, cxpDstPlace, cxpDstNote, cxpDstCsv, cxpDstLines, cmpExpText };
+if (typeof module !== "undefined") module.exports = { cxpRkrMartinBootCsv, cxpDstEs, cxpDstEsLine, cxpH24Kst, cxpH24Lines, cxpH24Csv, CXP_FMTS, cxpFeeVal, cxpFeeCsvOn, cxpFeeLine, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cxpAdxCsv, cxpAdxLines, cxpAdxNote, cxpCdlCsv, cxpCdlLines, cxpCdlNote, cxpBmvCsv, cxpBmvLines, cxpBmvNote, cxpNxdCell, cxpNxdNote, cxpNxdCsv, cxpNxdLines, cxpDstPlace, cxpDstNote, cxpDstCsv, cxpDstLines, cmpExpText };
 
 let cmpExpGive = () => {};
 if (typeof document !== "undefined") (() => {
