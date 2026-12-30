@@ -26,7 +26,13 @@ function wkcCount(rows) {
   }));
   return out;
 }
-if (typeof module !== "undefined") module.exports = { WKC_KEYS, wkcRow, wkcSort, wkcCount };
+// 2026-12-30 18:10 개발 작업: 내보내기(cmpexport.js kind "wkc")에 넘길 값만 옮긴다 — 계산 없음. 비율은 0~1, 평균은 %
+function wkcPack(x) {
+  const S = x.S, D = s => ({ n: s.n, up: s.up, ratio: s.ratio, mean: s.mean, ci: s.ci ? [s.ci.lo, s.ci.hi] : null });
+  return { sym: x.sym, date: x.to || null, from: x.from || null, days: x.days, few: !S,
+    wd: S ? [1, 2, 3, 4, 5].map(i => Object.assign(D(S.days[i]), { v: x["v" + i] })) : null, all: S ? D(S.all) : null };
+}
+if (typeof module !== "undefined") module.exports = { WKC_KEYS, wkcRow, wkcSort, wkcCount, wkcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S0 = { key: "order", dir: -1, n: 252 }, KEY = "cmp-wkd-n";
@@ -34,6 +40,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   const make = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const $id = id => document.getElementById(id), ymd = d => d.slice(2).replace(/-/g, "/");
   const pct = v => (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%", tone = v => (v > 0 ? "up" : v < 0 ? "down" : "");
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("wkc", info); } catch (e) { /* 내보내기만 못 함 */ } };
+  const wkcSortName = () => (S0.key === "order" ? "내 순서" : (S0.key === "all" ? "전체" : WKD_NAMES[+S0.key.slice(1)] + "요일") + " 오른 날 비율 " + (S0.dir < 0 ? "높은 순" : "낮은 순"));
   function setSpan(n) { if (!WKD_SPANS.some(x => x[1] === n)) return; S0.n = n; try { localStorage.setItem(KEY, String(n)); } catch (e) { /* 기억 못 해도 동작 */ } }
   function box() {
     let b = $id("cmpWkdBox");
@@ -74,7 +82,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpWkdSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.wkcn === S0.n)));
     const t = $id("cmpWkdTable"), sum = $id("cmpWkdSum"), wrap = $id("cmpWkdWrap"), foot = $id("cmpWkdFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const rows = syms.map(s => { const all = mvReturns(books[s].rows), R = S0.n ? all.slice(-S0.n) : all; const r = wkcRow(s, R.length < WKD_MIN ? null : wkdStats(R), R.length); r.from = R.length ? R[0].d : null; r.to = R.length ? R[R.length - 1].d : null; return r; });
     wrap.hidden = false;
     const hr = make("tr");
@@ -84,7 +92,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       bt.setAttribute("aria-label", h[0] === "order" ? "내 순서로 되돌리기" : h[1] + (h[0] === "all" ? "" : "요일") + " 오른 날 비율 순으로 정렬"); if (on) th.setAttribute("aria-sort", S0.dir > 0 ? "ascending" : "descending");
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
-    wkcSort(rows, S0.key, S0.dir).forEach(x => {
+    const sorted = wkcSort(rows, S0.key, S0.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.wkco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (!x.S) { const td = make("td", "표본 부족: 센 거래일 " + x.days + "일(" + WKD_MIN + "일 이상이어야 셈)", "soft"); td.colSpan = 6; tr.appendChild(td); return; }
@@ -111,6 +120,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "노란 칸 = 그 요일 오른 날 비율의 95% 윌슨 구간에 그 종목 전체 비율이 들어가지 않음(하루끼리 겹치지 않는 표본, 요일 칸이 " + WKD_NMIN + "일 미만이면 표본 부족). 칸을 길게 누르거나 마우스를 올리면 날 수와 구간이 보입니다. "
       + "하루 = 전일 종가 대비 그날 종가(정규장 종가끼리), 요일 = 그 거래일의 미국 날짜라 월요일은 주말을 지난 등락입니다. 가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)라 받아 둔 지금 가격은 넣지 않았습니다. "
       + "여러 종목을 합친 셈은 종목끼리 같이 움직여 서로 독립이 아닙니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 요일로 나눠 센 것일 뿐 다음 요일의 방향·확률이 아니며 매수·매도 추천이 아닙니다.";
+    const sp = WKD_SPANS.find(v => v[1] === S0.n);
+    give({ scope: cmpScopeName(), sort: wkcSortName(), rows: sorted.map(wkcPack), wkc: { span: S0.n, spanName: sp ? sp[0] : String(S0.n), nmin: WKD_NMIN, min: WKD_MIN, last: last || null, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
