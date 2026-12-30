@@ -29,13 +29,30 @@ function sphTurn(o, k, num) {
 function sphWaitList(st, L) { return st ? (L || []).filter(z => z && z.ratio > 0 && z.date >= st.d && !(st.ok && z.date <= st.ok)) : []; }
 // 두 출처의 분할을 합친다. 날짜가 같거나 5일 안이고 비율이 같으면 한 건으로 본다(앞의 것을 남긴다)
 function sphJoin(a, b) { const near = (x, y) => Math.abs(Date.parse(x.date) - Date.parse(y.date)) <= 5 * 86400000 && Math.abs(x.ratio / y.ratio - 1) < 0.01; const out = (a || []).slice(); (b || []).forEach(z => { if (!out.some(x => near(x, z))) out.push(z); }); return out.sort((x, y) => (x.date < y.date ? -1 : 1)); }
-if (typeof module !== "undefined") module.exports = { sphRatio, sphMoved, sphFind, sphTurn, sphWaitList, sphJoin };
+// 2026-12-30 15:31 개발 작업(후보 12 · 실패 안내 통일): 분할 확인이 실패하면 예전에는 아무 말 없이 10분 뒤 다시 받기만 했다. 이제 까닭을 다른 카드의 커넥터 안내(ui.js connWhy · connNone · connBad)와 같은 형식으로 보인다.
+// sphWhyText(kind, e, raw): kind = "none"(커넥터 없음 · Claude 앱 밖) · "shape"(받은 값을 못 읽음, raw = 받은 값) · "old"(최근 일봉이 오지 않음) · "err"(오류 e). ui.js 가 없으면(node 테스트) 짧은 기본 글
+function sphWhyText(kind, e, raw) {
+  const S = "Stock Relay", w = "보유 종목의 주식 분할을 확인합니다";
+  if (kind === "none") return typeof connNone === "function" ? connNone(S, w) : S + " 커넥터 · Claude 앱 밖에서 열림 — Claude 앱에서 이 화면을 열면 " + w + ".";
+  if (kind === "old") return S + " 커넥터 · 최근 일봉이 오지 않음 — 10분 뒤에 다시 확인합니다.";
+  if (kind === "shape") return typeof connBad === "function" ? connBad(S, raw, { what: "분할 확인용 일봉", again: "10분 뒤에" }) : S + " 커넥터 · 받은 값을 읽지 못함 — 10분 뒤에 다시 확인합니다.";
+  return typeof connWhy === "function" ? connWhy(S, e, { again: "10분 뒤에" }) : S + " 커넥터 · 받지 못함(" + (e && e.code ? String(e.code).replace(/[<>&]/g, "").slice(0, 30) : "코드 없음") + ") — 10분 뒤에 다시 확인합니다.";
+}
+// fails = [{s 티커, why 까닭 글}] → 안내 한 칸 {title, text, tail} 또는 null. 종목은 8개까지 이름을 보이고 나머지는 "외 N개". 까닭이 여럿이면 가장 많은 것 + "(종목마다 까닭이 다름)"
+function sphFailNote(fails) {
+  const F = (fails || []).filter(x => x && x.s); if (!F.length) return null;
+  const n = {}; F.forEach(x => { const w = String(x.why || sphWhyText("err")).replace(/[<>&]/g, ""); n[w] = (n[w] || 0) + 1; });
+  const W = Object.keys(n).sort((a, b) => n[b] - n[a]), ss = F.map(x => x.s);
+  return { title: "주식 분할 확인 못 함 · " + ss.slice(0, 8).join(", ") + (ss.length > 8 ? " 외 " + (ss.length - 8) + "개" : ""), text: W[0] + (W.length > 1 ? " (종목마다 까닭이 다름)" : ""),
+    tail: "적어 둔 뒤 분할이 없었다면 아래 평가 금액 · 손익은 그대로 맞습니다. 확인되면 이 안내는 사라집니다." };
+}
+if (typeof module !== "undefined") module.exports = { sphRatio, sphMoved, sphFind, sphTurn, sphWaitList, sphJoin, sphWhyText, sphFailNote };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof window.avcMap !== "function" || typeof spdRows !== "function") return;
   const read = k => { try { const o = JSON.parse(localStorage.getItem(k)); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }, keep = (k, o) => { try { localStorage.setItem(k, JSON.stringify(o)); } catch (e) { /* 이 화면을 닫을 때까지만 기억 */ } };
   const DAY = /^20\d{2}-\d{2}-\d{2}$/, us = ms => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms == null ? Date.now() : ms));
-  let B = read(SPH_KEY), G = read(SPH_GOT), busy = false, done = null, painted = ""; const old = {};   // B[티커] = {v 적은 값, d 적은 날, ok?}, G[티커] = {at, from, list, wait, bad}
+  let B = read(SPH_KEY), G = read(SPH_GOT), busy = false, done = null, painted = "", noMcp = "";   // noMcp = 커넥터가 없을 때 까닭 글(connNone 형식) const old = {};   // B[티커] = {v 적은 값, d 적은 날, ok?}, G[티커] = {at, from, list, wait, bad}
   const val = o => (avcNum((o || {}).avg) > 0 && avcNum((o || {}).qty) > 0 ? avcNum(o.avg) + "|" + avcNum(o.qty) : ""), good = b => b && typeof b === "object" && typeof b.v === "string" && DAY.test(b.d || "");
   const idx = s => { const m = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return ((m && m.splits) || []).filter(z => z && DAY.test(z.date || "") && z.ratio > 0).map(z => ({ date: z.date, ratio: +z.ratio, ok: true })); };
   const mine = s => (G[s] && Array.isArray(G[s].list) ? G[s].list : []).filter(z => z && DAY.test(z.date || "") && z.ratio > 0), all = s => sphJoin(idx(s), mine(s)), wait = s => (good(B[s]) && B[s].v === val(window.avcMap()[s]) ? sphWaitList(B[s], all(s)) : []);
@@ -54,16 +71,19 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const pay = r => (r && typeof r.payload === "string" && r.payload ? r.payload : r && Array.isArray(r.content) ? (r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n") || r.payload) : r && r.payload !== undefined ? r.payload : r);
   async function bars(mcp, ss, from, to) {
     const base = "/v2/stocks/bars?symbols=" + ss.map(encodeURIComponent).join(",") + "&timeframe=1Day&start=" + from + "&end=" + to + "&feed=sip&limit=10000&adjustment=";
-    const two = await Promise.all(["raw", "split"].map(a => mcp.callTool("Stock Relay", "alpaca_probe", { symbol: base + a }))); return spdRows(pay(two[0]), pay(two[1]));
+    const two = await Promise.all(["raw", "split"].map(a => mcp.callTool("Stock Relay", "alpaca_probe", { symbol: base + a }))), R = spdRows(pay(two[0]), pay(two[1]));
+    if (!R) throw { sphShape: true, raw: pay(two[0]) };   // 답은 왔는데 읽지 못함 → scan 이 connBad 형식 까닭으로 바꾼다
+    return R;
   }
   // at = {티커: 적은 날} → {티커: {from, list 적은 날 뒤의 분할, wait 분할 첫날 일봉이 아직 없음, bad 받지 못함}}. was(티커) = 전에 찾아 둔 분할. splitline.js(내 가격선)도 함께 쓴다
   async function scan(mcp, at, was) {
     const out = {}, end = new Date(Date.now() - 20 * 60000).toISOString().slice(0, 19) + "Z", S = Object.keys(at).sort((a, b) => (at[a] < at[b] ? -1 : 1)), sets = []; S.forEach(s => { const g = sets[sets.length - 1]; if (g && Date.parse(at[s]) - Date.parse(g.from) <= 20 * 86400000 && g.ss.length < 20) { g.ss.push(s); g.to = at[s]; } else sets.push({ from: at[s], to: at[s], ss: [s] }); });
     for (const g of sets) {
-      let R = null; try { R = await bars(mcp, g.ss, back(g.from, 10), back(g.to, 1)); } catch (e) { R = null; }
+      let R = null, why = ""; const whyOf = e => (e && e.sphShape ? sphWhyText("shape", null, e.raw) : sphWhyText("err", e));
+      try { R = await bars(mcp, g.ss, back(g.from, 10), back(g.to, 1)); } catch (e) { R = null; why = whyOf(e); }
       const put = (s, o) => { out[s] = Object.assign({ at: Date.now(), from: at[s], list: was(s), wait: false }, o); }, hot = [];
-      g.ss.forEach(s => { const m = R ? sphMoved(R[s], at[s]) : null; if (m) hot.push(s); else put(s, m === false ? { list: was(s).filter(z => z.date < at[s]) } : { bad: true }); });
-      for (const s of hot) { let r = null; try { r = await bars(mcp, [s], back(at[s], 10), end); } catch (e) { r = null; } const rows = r && r[s], last = rows && rows[rows.length - 1]; if (!last || Date.parse(end) - Date.parse(last.d) > 8 * 86400000) { put(s, { bad: true }); continue; } const f = sphFind(rows); put(s, { list: sphJoin(was(s).filter(z => z.date < back(at[s], 10)), f.list), wait: f.wait }); }
+      g.ss.forEach(s => { const m = R ? sphMoved(R[s], at[s]) : null; if (m) hot.push(s); else put(s, m === false ? { list: was(s).filter(z => z.date < at[s]) } : { bad: true, why: why || sphWhyText("old") }); });
+      for (const s of hot) { let r = null, w = ""; try { r = await bars(mcp, [s], back(at[s], 10), end); } catch (e) { r = null; w = whyOf(e); } const rows = r && r[s], last = rows && rows[rows.length - 1]; if (!last || Date.parse(end) - Date.parse(last.d) > 8 * 86400000) { put(s, { bad: true, why: w || sphWhyText("old") }); continue; } const f = sphFind(rows); put(s, { list: sphJoin(was(s).filter(z => z.date < back(at[s], 10)), f.list), wait: f.wait }); }
     }
     return out;
   }
@@ -73,7 +93,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (busy || document.hidden) return; const day = us(), now = Date.now(), need = Object.keys(B).filter(s => good(B[s]) && B[s].d < day && /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) && !(G[s] && G[s].from === B[s].d && now - G[s].at < (G[s].bad ? SPH_AGAIN : SPH_EVERY))); if (!need.length) return;
     busy = true;
     try {
-      const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; if (!mcp) return;
+      const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null;
+      if (!mcp) { if (!noMcp) { noMcp = sphWhyText("none"); paint(); } return; } noMcp = "";
       const at = {}; need.forEach(s => { at[s] = B[s].d; }); Object.assign(G, await scan(mcp, at, mine));
       keep(SPH_GOT, G);
     } finally { busy = false; }
@@ -87,7 +108,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const again = () => { try { if (typeof renderWatch === "function") renderWatch(); } catch (e) { /* 값은 이미 들어갔다 */ } paint(); };
   function paint() {
     const card = document.getElementById("hsm"); if (!card) return; let box = document.getElementById("sph"); if (!box) { box = document.createElement("div"); box.id = "sph"; box.setAttribute("aria-live", "polite"); box.addEventListener("click", press); card.firstElementChild.after(box); }
-    const M = window.avcMap(), L = Object.keys(B).map(s => ({ s, W: wait(s) })).filter(x => x.W.length), hot = Object.keys(B).filter(s => G[s] && G[s].wait && G[s].from === B[s].d && !wait(s).length), key = JSON.stringify([L, L.map(x => M[x.s]), hot, done && done.s]); if (key === painted && box.childNodes.length === (L.length + (done ? 1 : 0) + hot.length)) return; painted = key; box.textContent = "";
+    const M = window.avcMap(), L = Object.keys(B).map(s => ({ s, W: wait(s) })).filter(x => x.W.length), hot = Object.keys(B).filter(s => G[s] && G[s].wait && G[s].from === B[s].d && !wait(s).length), day = us(), inL = s => L.some(x => x.s === s),
+      fail = sphFailNote(noMcp ? Object.keys(B).filter(s => good(B[s]) && B[s].d < day && !inL(s) && !(G[s] && G[s].from === B[s].d && !G[s].bad)).map(s => ({ s, why: noMcp }))
+        : Object.keys(B).filter(s => good(B[s]) && !inL(s) && G[s] && G[s].bad && G[s].from === B[s].d).map(s => ({ s, why: G[s].why }))),
+      key = JSON.stringify([L, L.map(x => M[x.s]), hot, done && done.s, fail]); if (key === painted && box.childNodes.length === (L.length + (done ? 1 : 0) + hot.length + (fail ? 1 : 0))) return; painted = key; box.textContent = "";
     if (done) { const d = el(box, "div", "spb"); el(d, "b", "", done.s + " 분할을 반영했습니다"); el(d, "p", "", done.say); const u = el(el(d, "div", "spg"), "button", "wbtn", "되돌리기"); u.type = "button"; u.dataset.spun = done.s; }
     L.forEach(({ s, W }) => {
       const k = W.reduce((m, z) => m * z.ratio, 1), sure = W.every(z => z.ok), o = M[s], n = sphTurn({ avg: o.avg, qty: o.qty }, k, avcNum), d = el(box, "div", "spb"), same = W.some(z => z.date === B[s].d);
@@ -100,6 +124,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       const g = el(d, "div", "spg"), b = (t, f) => { const x = el(g, "button", "wbtn", t); x.type = "button"; x.dataset[f] = s; x.setAttribute("aria-label", s + " " + t); }; if (sure) b("분할 반영하기", "spgo"); b("이미 맞게 적음", "spok");
     });
     hot.forEach(s => { el(el(box, "div", "spb"), "p", "", s + " 은 주식 분할이 진행 중으로 보입니다. 분할 첫날 거래가 시작되면 여기서 바로잡을 수 있습니다."); });
+    if (fail) { const d = el(box, "div", "spb"); d.dataset.spfail = "1"; el(d, "b", "", fail.title); el(d, "p", "", fail.text); el(d, "p", "spn", fail.tail); }
   }
   // #sph 에 바로 달고 위로 넘기지 않는다: 카드(holdsum.js)가 안쪽 .wbtn 을 모두 "보유 적기" 단추로 여기기 때문이다
   function press(e) {
