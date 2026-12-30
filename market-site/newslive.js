@@ -35,7 +35,31 @@ function liveMerge(base, kept, most) {
   (kept || []).concat((base || []).filter(it => !it.live)).forEach(it => { const k = key(it); if (!seen.has(k)) { seen.add(k); out.push(it); } });
   return out.slice(0, most || 60);
 }
-if (typeof module !== "undefined") module.exports = { liveNorm, livePick, liveMerge };
+/* 직접 찾기가 안 될 때 안내를 다른 카드의 커넥터 안내(ui.js connWhy)와 같은 형식으로(2026-12-30 16:10 개발 작업, 후보 12).
+   "Claude 웹 검색 · 〈상태〉 — 〈할 일〉 〈뒤 말〉" 한 줄. 웹 검색은 커넥터가 아니라 아티팩트 선언의 sample(webSearch)이라 이름만 다르다.
+   nlvNone(kind): 아예 쓸 수 없는 경우 — "none"(Claude 앱 밖) · "site"(웹사이트판, window.claude.site) · "nosearch"(웹 검색이 꺼진 화면)
+   nlvWhy(e): 찾다가 실패한 경우 — 오류 코드는 ui.js connKind 로 나눈다(없으면 코드 글자만으로). 글자는 호출한 쪽이 textContent 로 넣는다. */
+const NLV_NAME = "Claude 웹 검색", NLV_KEEP = "지금은 매시간 자동 업데이트가 채운 목록만 보입니다.";
+function nlvNone(kind) {
+  if (kind === "site") return NLV_NAME + " · 웹사이트판에서는 쓰지 않음 — Claude 앱(claude.ai 웹·휴대폰 앱)에서 이 화면을 열면 직접 찾습니다. 여기서는 다시 눌러도 같습니다. " + NLV_KEEP;
+  if (kind === "nosearch") return NLV_NAME + " · 이 화면에서 쓸 수 없음 — 이 계정이나 지금 보기에서는 웹 검색이 꺼져 있어 직접 찾기가 안 됩니다. " + NLV_KEEP;
+  return NLV_NAME + " · Claude 앱 밖에서 열림 — Claude 앱(claude.ai 웹·휴대폰 앱)에서 이 화면을 열면 직접 찾습니다. " + NLV_KEEP;
+}
+function nlvWhy(e) {
+  const c = e == null ? "" : typeof e === "string" ? e : e.code ? String(e.code) : "";
+  const k = typeof connKind === "function" ? connKind(c) : /denied|not_granted|cancelled|consent/.test(c) ? "denied" : c === "rate_limited" ? "busy" : "other";
+  const msg = e && typeof e === "object" && e.message ? String(e.message).replace(/\s+/g, " ").replace(/[<>&]/g, "").replace(/[A-Za-z0-9_\-]{25,}/g, m => "…(" + m.length + "자)").slice(0, 60) : "";
+  let state, fix;
+  if (k === "denied") { state = "허용 안 함"; fix = "다시 누르면 또 물어봅니다."; }
+  else if (c === "rate_limited") { state = "Claude 사용량 한도에 걸림"; fix = "잠시 뒤 다시 눌러 주세요. 5분마다 자동 찾기는 껐습니다."; }
+  else if (k === "busy") { state = "잠시 응답 없음"; fix = "잠시 뒤 다시 눌러 주세요."; }
+  else if (k === "blocked") { state = "이 화면에서 쓸 수 없음"; fix = "이 계정이나 지금 보기에서는 직접 찾기가 제공되지 않습니다."; }
+  else if (k === "net") { state = c === "offline" ? "인터넷 연결 끊김" : "서버에 닿지 못함"; fix = (c === "offline" ? "휴대폰의 와이파이·데이터 연결을 확인한 뒤 " : "인터넷 연결을 확인한 뒤 ") + "다시 눌러 주세요."; }
+  else if (k === "big") { state = "답이 너무 커서 못 받음"; fix = "잠시 뒤 다시 눌러 주세요."; }
+  else { state = "찾지 못함(" + (c || "코드 없음") + (msg ? ": " + msg : "") + ")"; fix = "잠시 뒤 다시 눌러 주세요."; }
+  return NLV_NAME + " · " + state + " — " + fix + " 아래 목록은 그대로입니다.";
+}
+if (typeof module !== "undefined") module.exports = { liveNorm, livePick, liveMerge, nlvNone, nlvWhy };
 
 if (typeof document !== "undefined") (function () {
   const btn = document.getElementById("newsNow"), auto = document.getElementById("newsAuto"), note = document.getElementById("newsLiveNote");
@@ -78,6 +102,7 @@ if (typeof document !== "undefined") (function () {
       + '{"title":"원문 제목","ko":"제목을 한국어로 옮긴 한 줄(제목에 없는 내용 금지)","publisher":"매체 이름","time_utc":"YYYY-MM-DDTHH:MM:00Z 또는 null(시각과 시간대가 분명할 때만)","day_et":"YYYY-MM-DD(미국 날짜)","tickers":["위 종목 목록에 있는 티커만, 없으면 빈 배열"],"url":"https://..."}';
   }
   function reason(e) {
+    if (typeof nlvWhy === "function") return nlvWhy(e);   // 같은 형식 안내(2026-12-30 16:10). 아래는 예전 문구(함수가 없을 때만)
     const c = e && e.code ? String(e.code) : "";
     if (c === "not_granted" || c === "consent_denied" || c === "user_denied" || c === "cancelled") return "허용하지 않아 찾지 않았습니다. 다시 누르면 또 물어봅니다.";
     if (c === "rate_limited") return "Claude 사용량 한도에 걸렸습니다. 잠시 뒤 다시 눌러 주세요. 자동 찾기는 껐습니다.";
@@ -90,12 +115,12 @@ if (typeof document !== "undefined") (function () {
     say("웹에서 최근 기사를 찾는 중입니다. 보통 20초~1분 걸립니다.");
     try {
       await reloadFile(); apply();
-      if (!window.claude || typeof window.claude.use !== "function") { blocked = "이 화면에서는 직접 찾기를 쓸 수 없습니다. 매시간 자동 업데이트가 채운 목록만 보입니다."; say(blocked); return; }
+      if (!window.claude || typeof window.claude.use !== "function") { blocked = nlvNone(window.claude && window.claude.site ? "site" : "none"); say(blocked); return; }
       samplePromise = samplePromise || window.claude.use("sample");
       const sample = await samplePromise;
-      if (!sample) { blocked = "이 화면에서는 직접 찾기를 쓸 수 없습니다(Claude 연결 없음). 매시간 자동 업데이트가 채운 목록만 보입니다."; say(blocked); return; }
+      if (!sample) { blocked = nlvNone(window.claude && window.claude.site ? "site" : "none"); say(blocked); return; }
       let lim = null; try { lim = await sample.limits(); } catch (e) {}
-      if (lim && lim.webSearch === false) { blocked = "이 화면에서는 웹 검색을 쓸 수 없어 직접 찾기가 안 됩니다. 매시간 자동 업데이트가 채운 목록만 보입니다."; say(blocked); return; }
+      if (lim && lim.webSearch === false) { blocked = nlvNone("nosearch"); say(blocked); return; }
       const syms = symsNow(), r = await sample(prompt(syms), { webSearch: true, modelTier: "quick" });
       const got = livePick(r && r.text, r && r.sources, syms), at = Date.now();
       write(AT, at);
@@ -114,7 +139,7 @@ if (typeof document !== "undefined") (function () {
   btn.addEventListener("click", () => find(true));
   if (auto) {
     auto.checked = read(AUTO, false) === true;
-    auto.addEventListener("change", () => { write(AUTO, auto.checked); say(auto.checked ? "자동 찾기를 켰습니다. 뉴스 탭을 보고 있는 동안 5분마다 찾습니다(Claude 사용량을 씁니다)." : HELP); if (auto.checked) tick(); });
+    auto.addEventListener("change", () => { write(AUTO, auto.checked); say(blocked ? blocked : auto.checked ? "자동 찾기를 켰습니다. 뉴스 탭을 보고 있는 동안 5분마다 찾습니다(Claude 사용량을 씁니다)." : HELP, blocked ? "" : undefined); if (auto.checked) tick(); });
   }
   function tick() {
     if (!auto || !auto.checked || busy || blocked || document.hidden) return;
@@ -127,6 +152,7 @@ if (typeof document !== "undefined") (function () {
   if (prevShow) onShow.news = function () { prevShow(); setTimeout(tick, 0); };
 
   // 처음: news.js 가 파일을 읽은 뒤 저장해 둔 "직접 찾은 기사"를 얹는다
-  say(HELP);
+  // 웹사이트판(standalone.js 가 window.claude.site 를 둠)은 누르기 전에 미리 알린다 — 직접 찾기는 Claude 앱에서만 된다(2026-12-30 16:10)
+  if (window.claude && window.claude.site) { blocked = nlvNone("site"); say(blocked); } else say(HELP);
   let tries = 0; const wait = setInterval(() => { if (apply() || ++tries > 60) clearInterval(wait); }, 250);
 })();
