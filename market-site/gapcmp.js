@@ -24,7 +24,13 @@ function gpcCount(rows) {
   return { n: L.length, nightMore: L.filter(x => sg(x.night - x.inday) > 0).map(x => x.sym), indayMore: L.filter(x => sg(x.night - x.inday) < 0).map(x => x.sym),
     split: L.filter(x => sg(x.night) * sg(x.inday) < 0).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { GPC_KEYS, gpcRow, gpcSort, gpcCount };
+// 2026-12-30 17:51 개발 작업: 내보내기(cmpexport.js kind "gpc")에 넘길 값만 옮긴다 — 계산 없음. g = gpsStats 의 bigUp/bigDown 묶음
+function gpcPack(x) {
+  const G = g => (g ? { n: g.n, fill: g.fill, ratio: g.ratio, ci: g.ci ? [g.ci.lo, g.ci.hi] : null } : null), S = x.S;
+  return { sym: x.sym, date: x.to || null, from: x.from || null, days: x.days, few: !S, night: x.night, inday: x.inday, total: x.total,
+    bu: S ? G(S.bigUp) : null, bd: S ? G(S.bigDown) : null, upN: S ? S.up.n : null, downN: S ? S.down.n : null, flat: S ? S.flat : null, medAbs: S ? S.medAbs : null };
+}
+if (typeof module !== "undefined") module.exports = { GPC_KEYS, gpcRow, gpcSort, gpcCount, gpcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S0 = { key: "order", dir: -1, n: 252 }, KEY = "cmp-gap-n";
@@ -32,6 +38,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   const make = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   const $id = id => document.getElementById(id), ymd = d => d.slice(2).replace(/-/g, "/");
   const pct = v => (Math.abs(v) < 0.05 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%", tone = v => (Math.abs(v) < 0.05 ? "" : v < 0 ? "down" : "up");
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("gpc", info); } catch (e) { /* 내보내기만 못 함 */ } };
+  const GPC_COLS = { night: "밤사이 몫", inday: "장중 몫", total: "전체 누적", fu: GPS_BIG + "%↑ 갭 그날 메움", fd: GPS_BIG + "%↓ 갭 그날 메움" };
+  const gpcSortName = () => (S0.key === "order" || !GPC_COLS[S0.key] ? "내 순서" : GPC_COLS[S0.key] + (S0.dir < 0 ? " 높은 순" : " 낮은 순"));
   function setSpan(n) { if (!GPS_SPANS.some(x => x[1] === n)) return; S0.n = n; try { localStorage.setItem(KEY, String(n)); } catch (e) { /* 기억 못 해도 동작 */ } }
   function box() {
     let b = $id("cmpGapBox");
@@ -72,7 +81,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpGapSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.gpcn === S0.n)));
     const t = $id("cmpGapTable"), sum = $id("cmpGapSum"), wrap = $id("cmpGapWrap"), foot = $id("cmpGapFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const rows = syms.map(s => { const all = gpsDays(books[s].rows), D = S0.n ? all.slice(-S0.n) : all; const r = gpcRow(s, D.length < GPS_MIN ? null : gpsStats(D), D.length); r.from = D.length ? D[0].d : null; r.to = D.length ? D[D.length - 1].d : null; return r; });
     wrap.hidden = false;
     const hr = make("tr");
@@ -82,7 +91,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       bt.setAttribute("aria-label", h[0] === "order" ? "내 순서로 되돌리기" : h[1] + " " + h[2] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S0.dir > 0 ? "ascending" : "descending");
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
-    gpcSort(rows, S0.key, S0.dir).forEach(x => {
+    const sorted = gpcSort(rows, S0.key, S0.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.gpco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (!x.S) { const td = make("td", "표본 부족: 센 거래일 " + x.days + "일(" + GPS_MIN + "일 이상이어야 셈)", "soft"); td.colSpan = 5; tr.appendChild(td); return; }
@@ -109,6 +119,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + GPS_NMIN + "일 미만이면 표본 부족(칸을 길게 누르거나 마우스를 올리면 95% 윌슨 구간). 큰 갭 기준 " + GPS_BIG + "% 는 표시용 관습값입니다. "
       + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영 — 배당락일의 밤사이 몫은 배당만큼 낮게 나옴)이라 받아 둔 지금 가격·시간외 가격은 넣지 않았습니다. 일봉 고가·저가에 정규장 밖 체결이 들어가는지는 확인하지 않았습니다. "
       + "여러 종목을 합친 셈은 종목끼리 같이 움직여 서로 독립이 아닙니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 나눠 센 것일 뿐 다음 날 갭·메움의 확률이 아니며 매수·매도 추천이 아닙니다.";
+    const sp = GPS_SPANS.find(v => v[1] === S0.n);
+    give({ scope: cmpScopeName(), sort: gpcSortName(), rows: sorted.map(gpcPack), gpc: { span: S0.n, spanName: sp ? sp[0] : String(S0.n), big: GPS_BIG, nmin: GPS_NMIN, min: GPS_MIN, last: last || null, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
