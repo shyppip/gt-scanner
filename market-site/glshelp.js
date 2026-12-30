@@ -74,6 +74,9 @@ const GH_MORE = {
   "chart:연속 오른 날 · 내린 날": ["종가", "정규장 · 프리장 · 애프터장", "거래일", "일봉 · 주봉 (캔들)", "표본 부족", "분할 조정", "배당 미반영", "지난 기록"],
   "chart:고점에서 떨어진 뒤": ["종가", "거래일", "가운데 값 (중앙값)", "일봉 · 주봉 (캔들)", "표본 부족", "분할 조정", "배당 미반영", "지난 기록"],
   "chart:실적 발표 때 움직임": ["종가", "시가 · 고가 · 저가", "정규장 · 프리장 · 애프터장", "거래일", "가운데 값 (중앙값)", "일봉 · 주봉 (캔들)", "표본 부족", "분할 조정", "배당 미반영", "지난 기록"],
+  // 2026-12-31 02:50: 차트 탭 "월별 수익률"(monthly.js #chartMon) — 제목이 details > summary 라 "?" 가 없던 칸. 아래 headOf 가 GH_SUM 의 칸은 summary 를 제목으로 받게 고침.
+  //   화면 글(주석 아닌 줄)에 실제로 나오는 말만: "확정 일봉 종가(분할 조정, 배당 미반영)" · "QQQ(나스닥 100 추종 ETF)" · "지난 기록이며". 원래 있던 월별 수익률 · 계절성은 glossary.js 가는 곳으로 그대로.
+  "chart:월별 수익률": ["종가", "일봉 · 주봉 (캔들)", "분할 조정", "배당 미반영", "ETF", "지난 기록"],
   "chart:한 주 단위로 보면": ["종가", "거래일", "가운데 값 (중앙값)", "휴장 · 조기 폐장", "일봉 · 주봉 (캔들)", "분할 조정", "배당 미반영", "지난 기록"],
   // 2026-12-31 01:10: 말이 1개뿐이던 차트 탭 칸 다섯 더(krwview.js #chartKrw · dcaview.js #chartDca · bestdays.js #chartBst · relline.js #chartRsl · volroll.js #chartVrl) + "나스닥이 내린 날"(updown.js #chartUd, 아래 줄)에
   //   각 파일 화면 글(주석 아닌 줄)에 실제로 나오는 말만 보탬(grep 으로 하나씩 확인). "가운데"가 "~ 가운데(중에서)" 뜻으로만 쓰인 bestdays · relline 에는 가운데 값을 넣지 않음.
@@ -311,8 +314,10 @@ function ghCheck(terms, feats, more) {
   ghMap(terms, feats, more).forEach(m => { const k = m.kind + ":" + m.key; if (seen[k]) bad.push("겹친 칸: " + m.id + " = " + seen[k]); seen[k] = m.id; });
   return bad;
 }
+// 제목이 details > summary 인 칸(.cfhead 없음). 이 칸은 summary 를 제목으로 보고 "?" 를 summary 오른쪽 위에 띄운다(2026-12-31 02:50)
+const GH_SUM = ["chartMon"];
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_SUM, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -337,13 +342,19 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 2026-12-30 01:11 개발 작업: 음수 여백으로 줄 높이를 늘리지 않게 한 "?" 는 바로 다음 글(p · span)이 뒤에 그려져 아래쪽 4~8px 를 덮었다
     // (390px 에서 89개 중 48개, 누르는 자리의 5~20% — 그 자리를 누르면 풀이가 안 열림). 위에 그려지게만 한다(보이는 자리 · 크기는 그대로).
     // 바로 아래가 누르는 단추인 곳(시장 탐색 "종목 찾기" 줄 — 아래 시장 요약 단추, "등락 흐름" 제목 — 820px 에서 아래 "모두 오름" 단추)은 그 단추 몫을 뺏지 않게 그대로 둔다.
-    + ".ghq:not(.ghw){position:relative;z-index:1}#xCount>.ghq,#xFlowHead>.ghq{position:static;z-index:auto}";
+    + ".ghq:not(.ghw){position:relative;z-index:1}#xCount>.ghq,#xFlowHead>.ghq{position:static;z-index:auto}"
+    // 월별 수익률(details > summary): 제목 글 오른쪽 36px 를 비우고 "?" 를 summary 오른쪽 위(높이 40px)에 띄운다. 누르면 펼침은 바뀌지 않고 풀이만 열림(아래 click 에서 preventDefault)
+    + "#chartMon>summary{position:relative;padding-right:36px}#chartMon>summary>.ghq{position:absolute;top:0;right:-8px;margin:0}";
   document.head.appendChild(st);
 
   function headOf(m) {
     if (m.kind === "sel") return document.querySelector(m.key);
     if (m.kind === "wcard") { const box = document.getElementById(m.key), h = box && box.tagName === "SECTION" ? box.firstElementChild : null; return h && h.tagName === "BUTTON" && h.hasAttribute("aria-expanded") ? h : null; }   // 펼치기 단추가 제목인 카드만
-    if (m.kind === "id") { const box = document.getElementById(m.key); return box ? [...box.children].find(x => x.classList.contains("cfhead")) || null : null; }   // cardfold.js 가 입힌 제목 줄만(제목 모양이 다른 칸은 달지 않는다)
+    if (m.kind === "id") {
+      const box = document.getElementById(m.key); if (!box) return null;
+      const c = [...box.children].find(x => x.classList.contains("cfhead")); if (c) return c;   // cardfold.js 가 입힌 제목 줄
+      return box.tagName === "DETAILS" && GH_SUM.includes(m.key) ? [...box.children].find(x => x.tagName === "SUMMARY") || null : null;   // 펼침 제목(summary) 칸은 정한 것만
+    }   // cardfold.js 가 입힌 제목 줄만(제목 모양이 다른 칸은 달지 않는다)
     const card = [...document.querySelectorAll("#odds > .odds")].find(x => x.getAttribute("aria-label") === m.key || (!x.getAttribute("aria-label") && x.textContent.trim().startsWith(m.key)));
     return card ? card.querySelector("h3") : null;
   }
