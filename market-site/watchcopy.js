@@ -8,6 +8,7 @@
 // 크게 오른 · 내린 날 한 마디(2026-12-29 16:10)는 bigmove.js bmvZ · bmvDays(그 파일이 앞에 불러와짐 — 없으면 그 줄만 빠짐).
 // 다음 날 이어짐 · 되돌림 한 마디(2026-12-29 23:31)는 nextday.js nxdCut · nxdAcf · nxdCond · nxdWord + movesize.js mvReturns(앞에 불러와짐 — 없으면 그 줄만 빠짐).
 // 등락 분포 한 마디(2026-12-30 05:31)는 retdist.js rtdRets · rtdWindow · rtdStats · rtdPlace · rtdShape(앞에 불러와짐 — 없으면 그 줄만 빠짐).
+// 낙폭 깊이·길이 한 마디(2026-12-30 09:50, wacRkr)는 riskret.js rkrRows · rkrCut · rkrStats · rkrUw(최근 1년, 앞에 불러와짐 — 없으면 그 줄만 빠짐).
 // symcopy.js 다음에 불러온다. wacOne · wacText 는 node 로 테스트할 수 있다(전역 함수들을 먼저 넣어 줄 것).
 const WAC_SPANS = [["5거래일", 5], ["1개월", 22], ["3개월", 63], ["1년", 252]], WAC_LATE = 4;
 const WAC_ASK = "아래는 내 관심종목의 값이야. 이 값만 근거로 정리해 줘. ① 함께 움직인 종목과 따로 움직인 종목 ② 눈에 띄는 사실(1년 범위 끝에 가까움, 이동평균선 위아래가 엇갈림 등) ③ 가까운 일정 ④ 더 확인할 것 순서로 짧게. 기준일이 오래됐으면 먼저 알려 주고, 사실과 추정을 구분해 줘. 종목 순위, 매수·매도 결론, 가격 예측은 빼 줘.";
@@ -15,7 +16,7 @@ const WAC_ASK = "아래는 내 관심종목의 값이야. 이 값만 근거로 �
 function wacOne(rows) {
   const R = sycRows(rows), n = R.length; if (n < 2) return null;
   const z = R[n - 1], S = flpState(R.map(r => r.c)), va = volAvgOf(R)[n - 1];
-  return { n, d: z.d, c: z.c, big: wacBig(R), nxd: wacNxd(R), rtd: wacRtd(R), day: (z.c / R[n - 2].c - 1) * 100, back: WAC_SPANS.map(([, k]) => { const b = sycBack(R, k, null); return b ? b.pct : null; }), G: glRange(R), S, vol: va > 0 && z.v > 0 ? z.v / va : null };
+  return { n, d: z.d, c: z.c, big: wacBig(R), nxd: wacNxd(R), rtd: wacRtd(R), rkr: wacRkr(R), day: (z.c / R[n - 2].c - 1) * 100, back: WAC_SPANS.map(([, k]) => { const b = sycBack(R, k, null); return b ? b.pct : null; }), G: glRange(R), S, vol: va > 0 && z.v > 0 ? z.v / va : null };
 }
 // ETF 종류 글(2026-12-27 개발 작업): x.kind = glance.js glEtfKind 결과 | null. 나눔 규칙은 explore.js etfCat 한 곳 — 새 규칙 없음
 const wacKindOf = x => (x && x.kind && x.kind.text ? String(x.kind.text) : "");
@@ -177,6 +178,36 @@ function wacRtdLong(K, P) {
     + " · 가장 먼 날 1개(" + P(K.far, 2) + ") 빼면 치우침 " + (K.skewX == null ? "—" : wacRtdF2(K.skewX)) + " · 꼬리 " + (K.kurtX == null ? "—" : wacRtdF2(K.kurtX)) + (K.flip ? "(방향 바뀜 — 그 하루에 끌린 숫자)" : "")
     + wacRtdTailPart(K.tail);   // 2026-12-30 07:50: 끝 5% 평균
 }
+// ── 낙폭 깊이·길이 한 마디(2026-12-30 09:50 개발 작업, 09:31 메모의 이어 할 후보) ──
+// riskret.js rkrStats · rkrUw 를 늘 최근 1년(252 하루 등락)으로 그대로 불러 최대 낙폭 · 울서 지수 · 고점 아래 머문 날 · 가장 긴 구간을 옮긴다. 새 셈 · 새 기준 없음(symcopy.js sycRkr 와 같은 값).
+// R = 확정 일봉(sycRows 결과) → null(riskret.js 없음) | {ok:false, n, need} | {ok:true, n, full, from, to, mdd, mddFrom, mddTo, vol, ulcer, under, share, run, runFrom, runTo, open}
+const WAC_RKR_SPAN = 252;
+function wacRkr(R) {
+  if (typeof rkrRows !== "function" || typeof rkrCut !== "function" || typeof rkrStats !== "function" || typeof rkrUw !== "function") return null;
+  const MIN = typeof RKR_MIN === "number" ? RKR_MIN : 60, X = rkrCut(rkrRows(R || []), WAC_RKR_SPAN), S = rkrStats(X), U = rkrUw(X);
+  if (!S || !U || S.n < MIN) return { ok: false, n: S ? S.n : 0, need: MIN };
+  return { ok: true, n: S.n, full: S.n === WAC_RKR_SPAN, from: S.from, to: S.to, mdd: S.mdd, mddFrom: S.mddFrom, mddTo: S.mddTo, vol: S.vol,
+    ulcer: U.ulcer, under: U.under, share: U.share, run: U.run, runFrom: U.runFrom, runTo: U.runTo, open: U.open };
+}
+// 한 줄씩 → "" | "울서 15.47%(고점 아래 92%)"
+function wacRkrShort(K) { return K && K.ok ? "울서 " + K.ulcer.toFixed(2) + "%(고점 아래 " + Math.round(K.share) + "%)" : ""; }
+// 자세히: 늘 한 줄 → "" | 글. P = cxpPct
+function wacRkrLong(K, P) {
+  if (!K) return "";
+  if (!K.ok) return "낙폭 깊이·길이: 하루 등락이 " + K.n + "개뿐이라 셀 수 없음(" + K.need + "개 이상일 때 셈)";
+  return "낙폭(" + (K.full ? "최근 1년" : "저장된 " + K.n + "거래일") + "): 최대 낙폭 " + P(K.mdd) + (K.mdd < 0 ? "(" + K.mddFrom + " → " + K.mddTo + ")" : "")
+    + " · 낙폭 깊이·길이(울서 지수) " + K.ulcer.toFixed(2) + "% · 고점 아래 머문 날 " + K.under + " / " + K.n + "일(" + Math.round(K.share) + "%)"
+    + (K.run ? " · 가장 길게 " + K.run + "거래일(" + K.runFrom + " 고점부터 " + (K.open ? "기간 끝까지 아직 못 되찾음" : K.runTo + "까지") + ")" : " · 날마다 고점에서 마침");
+}
+// 글 끝 한 줄
+function wacRkrNote(A, long) {
+  const k = (A || []).filter(a => a && a.rkr), ok = k.filter(a => a.rkr.ok);
+  if (!k.length) return "";
+  const open = ok.filter(a => a.rkr.open).length, shy = k.length - ok.length;
+  return "울서 지수(낙폭 깊이·길이) = 최근 1년 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균한 값의 제곱근(깊이 빠질수록 · 오래 머물수록 커짐) · 고점 아래 % = 고점보다 낮게 마친 날의 비율 · 고점은 센 기간 첫날부터만 봄 · 고점과 같게 마치면 되찾은 것으로 셈(차트 탭 '수익과 흔들림을 함께 보면' 칸과 같은 셈 · 지난 기록의 모양일 뿐 앞으로의 위험 · 예측 아님)"
+    + (ok.length ? ". " + ok.length + "개 가운데 가장 긴 고점 아래 구간이 기간 끝까지 이어진(아직 못 되찾은) 종목 " + open + "개" : "")
+    + (shy ? ". " + shy + "개 종목은 하루 등락이 모자라 셈하지 않음" : "");
+}
 // 글 끝 한 줄. A = wacText 의 종목 값 배열(a.rtd)
 function wacRtdNote(A, long) {
   const k = (A || []).filter(a => a && a.rtd), ok = k.filter(a => a.rtd.ok);
@@ -205,11 +236,12 @@ function wacText(o) {
   A.forEach(a => {
     const c = a.c, S = a.S, G = a.G, ma = [20, 50, 200].map(k => wacSide(c, S.ma[k])).join("/"), pos = G ? (G.full ? "1년 범위 " : "저장된 " + G.span + "거래일 범위 ") + G.pos.toFixed(0) + "%" : "";
     const te = wacTe(a.x.te, a.x.sym);
-    if (!o.long) { L.push([a.x.sym + " " + sycUsd(c) + off(a), "하루 " + P(a.day), WAC_SPANS.slice(0, 2).map(([t], i) => t + " " + P(a.back[i])).join(" · "), pos, "20/50/200일선 " + ma, S.rsi == null ? "" : "RSI " + S.rsi.toFixed(0), wacBigShort(a.big), wacNxdShort(a.nxd), wacRtdShort(a.rtd)].concat(sch(a.x.next), te && te.ok ? [te.short] : []).filter(Boolean).join(" · ")); return; }
+    if (!o.long) { L.push([a.x.sym + " " + sycUsd(c) + off(a), "하루 " + P(a.day), WAC_SPANS.slice(0, 2).map(([t], i) => t + " " + P(a.back[i])).join(" · "), pos, "20/50/200일선 " + ma, S.rsi == null ? "" : "RSI " + S.rsi.toFixed(0), wacBigShort(a.big), wacNxdShort(a.nxd), wacRtdShort(a.rtd), wacRkrShort(a.rkr)].concat(sch(a.x.next), te && te.ok ? [te.short] : []).filter(Boolean).join(" · ")); return; }
     L.push("[" + a.x.sym + "] " + (a.x.name || "") + (a.x.etf ? " (ETF" + (wacKindOf(a.x) ? " · " + wacKindOf(a.x) : "") + (o.feeState === "ok" && wacFeeOne(a.x.fee) ? " · 총보수 " + (Math.round(a.x.fee.er * 100) / 100).toFixed(2) + "%" : "") + ")" : ""), "종가 " + sycUsd(c) + off(a) + " · 하루 " + P(a.day, 2) + (a.vol == null ? "" : " · 거래량은 앞 20거래일 평균의 " + a.vol.toFixed(2) + "배"));
     const bl = wacBigLong(a.big); if (bl) L.push(bl);   // 2026-12-29 16:10: 평소 흔들림의 몇 배(bigmove.js 기준)
     const nl = wacNxdLong(a.nxd); if (nl) L.push(nl);   // 2026-12-29 23:31: 다음 날 이어짐 · 되돌림(nextday.js 기준)
     const rl = wacRtdLong(a.rtd, P); if (rl) L.push(rl);   // 2026-12-30 05:31: 등락 분포 · 치우침 · 꼬리 두께(retdist.js 기준)
+    const kl = wacRkrLong(a.rkr, P); if (kl) L.push(kl);   // 2026-12-30 09:50: 최대 낙폭 · 울서 지수 · 고점 아래 머문 날(riskret.js 기준)
     const v = a.x.live; if (v && !v.why) L.push("지금 가격 " + sycUsd(v.px) + " (" + o.kst(v.at) + " 한국시간, " + (v.live ? "실시간 참고 호가" : "15분 늦은 체결가") + ") · 종가보다 " + P((v.px / c - 1) * 100, 2));
     L.push(spans(a.back)); if (G) L.push(pos + " · 최고가 대비 " + P(G.fromHi) + " · 최저가 대비 " + P(G.fromLo));
     L.push("20/50/200일선 " + ma + (S.rsi == null ? "" : " · RSI 14 " + S.rsi.toFixed(1)) + (S.sig == null ? "" : " · MACD 는 신호선 " + wacSide(S.macd, S.sig) + ", 0선 " + wacSide(S.macd, 0)));
@@ -226,6 +258,7 @@ function wacText(o) {
   const bn = wacBigNote(A, o.long); if (bn) L.push(bn);
   const nn = wacNxdNote(A, o.long); if (nn) L.push(nn);
   const rn = wacRtdNote(A, o.long); if (rn) L.push(rn);
+  const kn2 = wacRkrNote(A, o.long); if (kn2) L.push(kn2);
   if (none.length) L.push("저장 일봉이 없어 뺀 종목: " + none.join(", "));
   L.push("범위 % = 장중 최저가 0% ~ 최고가 100% 사이 종가의 자리. 위/아래 = 종가가 그 이동평균선보다 위인지. – = 저장 일봉이 모자람", "1개월 22 · 3개월 63 · 1년 252거래일 전 종가와 견줌. 분할 조정, 배당 미반영");
   const w = cxpFill(A.map(a => ({ sym: a.x.sym, base: a.x.base || null }))); if (w) L.push(w);
@@ -233,7 +266,7 @@ function wacText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, WAC_NXD_SPAN, wacNxd, wacNxdShort, wacNxdLong, wacNxdNote, WAC_RTD_SPAN, wacRtd, wacRtdTail, wacRtdTailPart, wacRtdShort, wacRtdLong, wacRtdNote, wacText };
+if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, WAC_NXD_SPAN, wacNxd, wacNxdShort, wacNxdLong, wacNxdNote, WAC_RTD_SPAN, wacRtd, wacRtdTail, wacRtdTailPart, wacRtdShort, wacRtdLong, wacRtdNote, WAC_RKR_SPAN, wacRkr, wacRkrShort, wacRkrLong, wacRkrNote, wacText };
 
 if (typeof document !== "undefined") (() => {
   const after = document.getElementById("watchList"); if (!after || typeof books === "undefined" || typeof watchItems !== "function") return;
