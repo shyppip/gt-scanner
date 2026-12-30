@@ -121,6 +121,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
-  document.addEventListener("click", e => { if (!e.target.closest) return; if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0); }, true);
+  // 2026-12-31 07:10 개발 작업: 차트 탭 "고점에서 떨어진 뒤" 칸의 #chartDfpGo(data-cut = 그 칸에서 고른 폭)를 누르면 같은 폭으로 이 표를 연다
+  document.addEventListener("click", e => { if (!e.target.closest) return; const go = e.target.closest("#chartDfpGo");
+    if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
+    else if (go) { setCut(+go.dataset.cut); if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpDfpBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
 })();
