@@ -4,6 +4,7 @@
 // 머리글을 누르면 그 값 순으로 줄을 세운다(좋고 나쁨의 순위가 아님).
 // 계산은 차트 탭 "등락 분포" 칸과 같은 함수(retdist.js rtdRets·rtdWindow·rtdStats·rtdPlace) — 두 화면 값이 늘 같다. 가격은 저장된 확정 일봉. 커넥터·db 는 부르지 않는다.
 // 지난 기록을 센 것일 뿐 — 앞으로의 등락 범위·확률·예측·점수·매수·매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-30 13:50: "끝 5%" 칸에 묶어 다시 뽑은 범위(retdist.js rtdTailBootOf — 차트 탭 #chartRtdTailBoot 과 같은 함수 · 같은 씨앗이라 같은 값) — esBLoA·esBLoB·esBHiA·esBHiB.
 // 2026-12-30 06:31: "끝 5%" 칸 — 차트 탭 칸과 같은 rtdTail 로 아래 5% 경계 이하 값들의 평균(큰 글씨)·위 5% 경계 이상 값들의 평균(작은 글씨). 끝에 든 값이 10개 미만이면 "표본 부족".
 // 2026-12-30 04:50: 표 아래(#cmpRtdFoot 위)에 "분포 표 내보내기"(cmpexport.js "dst") — 보이는 값 그대로 글 · CSV.
 // 2026-12-30 04:11: "치우침" 칸 — 차트 탭 칸과 같은 rtdShape 로 치우침(왜도)·꼬리 두께(초과 첨도)·가장 먼 1개를 뺀 값. 판단 말은 하루 등락일 때만(표준오차 2배 기준).
@@ -27,7 +28,7 @@ function dscRow(sym, rows, span, h) {
   const all = rtdRets(rows, h), W = rtdWindow(all, span);
   const r = { sym, ok: W.length >= DSC_MIN, n: W.length, full: !span || W.length >= span, from: null, to: null, q5: null, q25: null, q50: null, q75: null, q95: null, mid: null, wide: null,
     last: null, lastFrom: null, below: null, above: null, others: null, place: null, out: "", t2: null, t2dn: null, e2: null, tail: null, sd: null, mean: null, min: null, max: null,
-    skew: null, kurt: null, ses: null, sek: null, far: null, skewX: null, kurtX: null, flip: false, esLo: null, esHi: null, esNLo: null, esNHi: null, esGapLo: null, esGapHi: null };
+    skew: null, kurt: null, ses: null, sek: null, far: null, skewX: null, kurtX: null, flip: false, esLo: null, esHi: null, esNLo: null, esNHi: null, esGapLo: null, esGapHi: null, esBoot: false, esBLoA: null, esBLoB: null, esBHiA: null, esBHiB: null };
   if (!r.ok) return r;
   const S = rtdStats(W), L = W[W.length - 1], P = rtdPlace(W, L.r), Q = S.q;
   r.from = W[0].d; r.to = L.d; r.q5 = Q[5]; r.q25 = Q[25]; r.q50 = Q[50]; r.q75 = Q[75]; r.q95 = Q[95]; r.mid = Q[75] - Q[25]; r.wide = Q[95] - Q[5];
@@ -37,6 +38,9 @@ function dscRow(sym, rows, span, h) {
   if (K) { r.skew = K.skew; r.kurt = K.kurt; r.ses = K.ses; r.sek = K.sek; r.far = K.far; r.skewX = K.skewX; r.kurtX = K.kurtX; r.flip = K.skewX != null && Math.sign(K.skewX) !== Math.sign(K.skew) && Math.abs(K.skew) >= 0.05; }
   const E = typeof rtdTail === "function" ? rtdTail(W.map(x => x.r)) : null;
   if (E) { r.esNLo = E.nLo; r.esNHi = E.nHi; r.esLo = E.esLo; r.esHi = E.esHi; r.esGapLo = E.esLo == null ? null : E.esLo - E.qlo; r.esGapHi = E.esHi == null ? null : E.esHi - E.qhi; }
+  // 2026-12-30 13:50: 끝 5% 평균의 묶어 다시 뽑은 범위(가운데 95%) — 기록이 짧으면(묶음 5개 미만) esBoot false, 셀 수 있던 벌이 90% 미만인 쪽은 null
+  if (E && (E.esLo != null || E.esHi != null) && typeof rtdTailBootOf === "function") { const B = rtdTailBootOf(W, h);
+    if (B) { r.esBoot = true; if (E.esLo != null) { r.esBLoA = B.loA; r.esBLoB = B.loB; } if (E.esHi != null) { r.esBHiA = B.hiA; r.esBHiB = B.hiB; } } }
   return r;
 }
 // 값으로 줄을 세운다. 값이 없는 줄은 늘 맨 아래, 입력은 바꾸지 않는다. 같은 값이면 내 순서
@@ -79,7 +83,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + T + " thead th button span," + T + " thead th button small{display:block}" + T + " thead th button small{font-size:10.5px;font-weight:400;color:var(--muted)}" + T + " thead th[aria-sort] button span{color:var(--ink);font-weight:600}"
         + T + " tbody th{vertical-align:top}" + T + " tbody th .go{padding:9px 2px 0 12px}" + T + " tbody th small{display:block;padding:0 2px 9px 29px;font-size:10.5px;font-weight:400;color:var(--muted);text-align:left}" + T + " tbody th small.dscpart{color:var(--ma5)}"
         + T + " td{padding:9px 6px 9px 0;font-size:12.5px;vertical-align:top}"
-        + T + " td small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.4;white-space:normal;word-break:keep-all}" + T + " td small.dscpart," + T + " td small.dscedge," + T + " td small.dscflip{color:var(--ma5)}"
+        + T + " td small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.4;white-space:normal;word-break:keep-all}" + T + " td small.dscpart," + T + " td small.dscedge," + T + " td small.dscflip{color:var(--ma5)}" + T + " td small.dscnw{white-space:nowrap;letter-spacing:-.2px}"
         + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:12px;white-space:normal}"
         + T + " td:last-child{padding-right:6px}" + T + " thead th:last-child button{padding-right:6px}"
         + "@media (max-width:379px){" + T + " tbody th .go{padding-left:8px;gap:4px;font-size:12px}" + T + " tbody th small{padding-left:22px}" + T + " thead th:first-child button{padding-left:8px}" + T + " td{padding-right:4px;font-size:11.5px}" + T + " td small{font-size:10px}" + T + " thead th button{padding-right:4px}}";
@@ -155,7 +159,14 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       else {
         const e = make("td", x.esLo == null ? "—" : pct(x.esLo, 1), "num " + (x.esLo != null && x.esLo < 0 ? "down" : "")); e.appendChild(make("small", x.esHi == null ? "—" : pct(x.esHi, 1)));
         e.title = "아래 5% 경계 " + pct(x.q5, 2) + " 이하 " + x.esNLo + "개 평균 " + (x.esLo == null ? "—(표본 부족)" : pct(x.esLo, 2) + "(경계보다 " + Math.abs(x.esGapLo).toFixed(2) + "%p 더)")
-          + " · 위 5% 경계 " + pct(x.q95, 2) + " 이상 " + x.esNHi + "개 평균 " + (x.esHi == null ? "—(표본 부족)" : pct(x.esHi, 2) + "(경계보다 " + Math.abs(x.esGapHi).toFixed(2) + "%p 더)"); tr.appendChild(e);
+          + " · 위 5% 경계 " + pct(x.q95, 2) + " 이상 " + x.esNHi + "개 평균 " + (x.esHi == null ? "—(표본 부족)" : pct(x.esHi, 2) + "(경계보다 " + Math.abs(x.esGapHi).toFixed(2) + "%p 더)");
+        // 2026-12-30 13:50: 묶어 다시 뽑은 범위 — 칸에는 내림 쪽 범위 한 줄, 길게 누르면 두 쪽 다
+        const bg = (a, b) => (a == null || b == null ? "범위 못 셈" : pct(a, 2) + " ~ " + pct(b, 2));
+        if (x.esBoot && x.esLo != null) { const f1 = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1);   // 좁은 칸이라 % 를 빼고 "범위" · 아래 끝 · 위 끝 세 줄로(길게 누르면 소수 둘째 자리 · % 붙은 값)
+          if (x.esBLoA == null || x.esBLoB == null) e.appendChild(make("small", "범위 못 셈", "dscboot"));
+          else { e.appendChild(make("small", "범위", "dscboot")); e.appendChild(make("small", f1(x.esBLoA) + " ~", "dscboot dscnw")); e.appendChild(make("small", f1(x.esBLoB), "dscboot dscnw")); } }
+        e.title += x.esBoot ? " · 묶어 다시 뽑은 범위(가운데 95%) 내림 쪽 " + (x.esLo == null ? "—" : bg(x.esBLoA, x.esBLoB)) + " · 오름 쪽 " + (x.esHi == null ? "—" : bg(x.esBHiA, x.esBHiB)) : " · 기록이 짧아 묶어 다시 뽑은 범위는 세지 않음";
+        tr.appendChild(e);
       }
     });
     if (!C.n) sum.textContent = hn + " 등락을 " + DSC_MIN + "개 이상 셀 수 있는 종목이 없습니다.";
@@ -171,7 +182,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "2배 밖 = 평균에서 표준편차의 2배 넘게 벗어난 개수, 아래 작은 글씨 = 등락이 종 모양(정규분포)이었다면 나왔을 개수(전체의 4.55%) — 실제가 더 많으면 양 끝이 두꺼운 분포입니다. "
       + "치우침(왜도) = 0 이면 좌우 대칭, 음수면 크게 내린 쪽 꼬리가 더 긺 · 아래 작은 글씨 꼬리 두께(초과 첨도) = 종 모양이면 0, 클수록 아주 큰 움직임이 더 잦았음(둘 다 표본 보정값). 큰 값 하나에 크게 흔들리므로, 평균에서 가장 먼 값 1개를 빼면 치우침 부호가 바뀌는 종목은 노란 글씨로 뺀 값을 적습니다"
       + (many ? "(겹쳐 센 값이라 표준오차를 믿기 어려워 \"두껍다\"는 판단은 적지 않습니다). " : "(요약의 \"양 끝이 두꺼운\" 판단은 날마다 서로 독립이라 가정한 표준오차의 2배 기준). ")
-      + "끝 5% = 아래 5% 자리 값 이하였던 " + (many ? "구간" : "날") + "들의 평균(큰 글씨, 기대 손실 · ES 라고도 부름)과 위 5% 자리 값 이상이었던 " + (many ? "구간" : "날") + "들의 평균(작은 글씨) — 경계 너머로 가면 평균 얼마나 멀리 갔었나를 봅니다. 끝에 든 값이 10개 미만이면 \"표본 부족\"(1년 하루면 끝마다 13개쯤). 지난 평균일 뿐 앞으로의 손실 크기가 아닙니다. "
+      + "끝 5% = 아래 5% 자리 값 이하였던 " + (many ? "구간" : "날") + "들의 평균(큰 글씨, 기대 손실 · ES 라고도 부름)과 위 5% 자리 값 이상이었던 " + (many ? "구간" : "날") + "들의 평균(작은 글씨) — 경계 너머로 가면 평균 얼마나 멀리 갔었나를 봅니다. 끝에 든 값이 10개 미만이면 \"표본 부족\"(1년 하루면 끝마다 13개쯤). 아래 \"범위\" = 등락을 이어진 묶음(" + (many ? "max(20, " + S.h + "×2) = " + Math.max(20, 2 * S.h) : "20") + "개)으로 1,000번 다시 뽑아 내림 쪽 끝 평균을 다시 잰 가운데 95% — 끝에 든 값이 적어 한두 " + (many ? "구간" : "날") + "에 크게 흔들리는 만큼을 보입니다(차트 탭과 같은 셈 · 같은 결과, 길게 누르면 오름 쪽 범위도). 지난 한 시기를 다시 뽑은 것이라 겪지 않은 장세는 담지 못하고, 종목 사이 차이의 범위는 세지 않았습니다. 지난 평균일 뿐 앞으로의 손실 크기가 아닙니다. "
       + "센 기간 " + sp + (S.span ? " = 등락 최근 " + S.span + "개" : " = 등락 전부") + ". 종목 아래 개수가 노랗게 적힌 종목은 기록이 고른 기간보다 짧아 지나온 시기가 다릅니다. 칸을 길게 누르거나 마우스를 올리면 소수 둘째 자리 값이 보입니다. "
       + "레버리지 ETF 는 따라가는 지수보다 폭이 크게 나옵니다. 차트 탭 \"분포\" 칸과 같은 계산입니다. "
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)라 받아 둔 지금 가격은 넣지 않았습니다. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. "
@@ -185,7 +196,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try {
       if (typeof cmpExpGive !== "function") return;
       if (!rows) { cmpExpGive("dst", { rows: [] }); return; }
-      const K = ["sym", "ok", "n", "full", "from", "to", "q5", "q25", "q50", "q75", "q95", "mid", "wide", "last", "lastFrom", "place", "below", "above", "out", "t2", "t2dn", "e2", "sd", "mean", "skew", "kurt", "ses", "sek", "far", "skewX", "kurtX", "flip", "esLo", "esHi", "esNLo", "esNHi"];
+      const K = ["sym", "ok", "n", "full", "from", "to", "q5", "q25", "q50", "q75", "q95", "mid", "wide", "last", "lastFrom", "place", "below", "above", "out", "t2", "t2dn", "e2", "sd", "mean", "skew", "kurt", "ses", "sek", "far", "skewX", "kurtX", "flip", "esLo", "esHi", "esNLo", "esNHi", "esBoot", "esBLoA", "esBLoB", "esBHiA", "esBHiB"];
       const hd = DSC_SORTN[S.key], sm = x => (x ? { sym: x.sym, mid: x.mid } : null);
       cmpExpGive("dst", { scope: cmpScopeName(), sort: S.key === "order" || !hd ? "내 순서" : hd + (S.dir < 0 ? " 큰 순" : " 작은 순"),
         rows: rows.map(x => { const o = {}; K.forEach(k => { o[k] = x[k]; }); return o; }),
