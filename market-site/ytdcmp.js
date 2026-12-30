@@ -5,6 +5,7 @@
 // QQQ 와의 차이는 두 등락의 뺄셈(%p)이며, 기준일(작년 마지막 거래일)과 마지막 시세일이 QQQ 와 같은 종목만 센다(다르면 "기준일 다름").
 // 지난 기록을 센 것일 뿐 — 남은 기간의 방향·확률·예측·점수·매수·매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
 // ytdview.js·compare.js(cmpScope*·cmpColor·cddGoTo)·zonecmp.js 다음에 불러온다. ytcQKeys·ytcRow·ytcSort·ytcCount·ytcQCount 는 node 로 테스트할 수 있다.
+// 2026-12-30 17:10 개발 작업: 표를 그릴 때마다 화면의 줄(정렬 · 범위 · 보기 그대로)을 cmpexport.js 의 "ytd" 로 넘긴다 → 표 아래 "올해 · 분기 표 내보내기"(글 · CSV). 새 계산은 없다(ytcPack).
 const YTC_KEYS = ["order", "r", "diff", "mdd", "q0", "q1", "q2", "q3"], YTC_VKEY = "cmp-ytd-view", YTC_VIEWS = [["올해", "y"], ["분기마다", "q"]], YTC_BASE = "QQQ", YTC_NQ = 4, YTC_EPS = 0.05;
 // 마지막 분기 이름("2026-Q4")에서 거꾸로 n개 → 오래된 분기가 앞 ["2026-Q1", …, "2026-Q4"]
 function ytcQKeys(last, n) {
@@ -47,7 +48,11 @@ function ytcQCount(rows, nq) {
   const every = f => full.filter(x => { for (let i = 0; i < nq - 1; i++) if (!f(x["q" + i])) return false; return true; }).map(x => x.sym);
   return { cols, full: full.length, allUp: every(v => v > YTC_EPS), allDown: every(v => v < -YTC_EPS) };
 }
-if (typeof module !== "undefined") module.exports = { YTC_KEYS, YTC_VIEWS, YTC_BASE, YTC_NQ, ytcQKeys, ytcRow, ytcSort, ytcMid, ytcCount, ytcQCount };
+// 내보내기로 넘길 줄: ytcRow 결과에서 글 · CSV 에 쓰는 값만 옮긴다(계산하지 않음). date = 마지막 시세일(내보내기의 "이어 붙인 날" 안내에 씀)
+function ytcPack(x) {
+  return { sym: x.sym, date: x.to, ok: x.ok, isBase: x.isBase, r: x.r, whole: x.whole, diff: x.diff, mdd: x.mdd, fromHi: x.fromHi, y: x.y, q: x.q.slice() };
+}
+if (typeof module !== "undefined") module.exports = { YTC_KEYS, YTC_VIEWS, YTC_BASE, YTC_NQ, ytcQKeys, ytcRow, ytcSort, ytcMid, ytcCount, ytcQCount, ytcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, view: "y" };
@@ -92,6 +97,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
   }
+  // 표 내보내기(cmpexport.js "ytd")에 화면 그대로 넘긴다. 실패해도 표는 그대로 둔다
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("ytd", info); } catch (e) { /* 내보내기만 못 함 */ } };
+  const sortName = (cols, lab) => { if (S.key === "order") return "내 순서"; const i = cols.findIndex(h => h[0] === S.key); return i < 0 ? "내 순서" : (lab ? lab(i) : cols[i][1]) + (S.dir < 0 ? " 높은 순" : " 낮은 순"); };
   function setView(v) { if (!YTC_VIEWS.some(x => x[1] === v) || v === S.view) return; S.view = v; S.key = "order"; S.dir = -1; try { localStorage.setItem(YTC_VKEY, v); } catch (e) { /* 기억만 못 함 */ } }
   function head(t, cols) {
     const hr = make("tr");
@@ -112,10 +120,10 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpYtdView button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.ytcv === S.view)));
     const t = $id("cmpYtdTable"), sum = $id("cmpYtdSum"), wrap = $id("cmpYtdWrap"), foot = $id("cmpYtdFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true; t.className = S.view === "q" ? "ytcq" : "";
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const calc = {}; syms.forEach(s => { calc[s] = ytvCalc(books[s].rows); });
     const okSyms = syms.filter(s => calc[s].ok), last = okSyms.map(s => calc[s].to).sort().pop();
-    if (!last) { sum.textContent = "저장 일봉이 2일 미만이라 셀 수 있는 종목이 없습니다."; return; }
+    if (!last) { sum.textContent = "저장 일봉이 2일 미만이라 셀 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const yKey = ytvKey(last, "y"), qKeys = ytcQKeys(ytvKey(last, "q"), YTC_NQ);
     // 기준(QQQ)은 표에 보일 종목 범위와 상관없이 저장 일봉이 있으면 쓴다
     const bT = books[YTC_BASE] && books[YTC_BASE].rows ? (calc[YTC_BASE] || ytvCalc(books[YTC_BASE].rows)) : null, B = bT && bT.ok ? (bT.years.find(p => p.k === yKey) || null) : null;
@@ -126,7 +134,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       t.setAttribute("aria-label", "종목별 " + yl + " 들어 등락, " + YTC_BASE + " 와의 차이, " + yl + " 안에서 가장 깊었던 낙폭");
       const cols = [["order", "종목", ""], ["r", yl + " 들어", "기준일"]]; if (B) cols.push(["diff", YTC_BASE + " 대비", "등락 차이"]); cols.push(["mdd", yl + " 낙폭", "지금 고점에서"]);
       const tb = head(t, cols);
-      ytcSort(rows, S.key, S.dir).forEach(x => {
+      const sorted = ytcSort(rows, S.key, S.dir);
+      sorted.forEach(x => {
         const tr = line(tb, x, B ? YTC_BASE : "");
         if (x.r == null) { const td = make("td", x.ok ? yName(yKey) + " 시세가 저장돼 있지 않음(마지막 시세일 " + ymd(x.to) + ")" : "저장 일봉이 2일 미만이라 셀 수 없음", "soft"); td.colSpan = cols.length - 1; tr.appendChild(td); return; }
         const a = make("td", pct(x.r), "num " + tone(x.r)); a.appendChild(make("small", x.whole ? ymd(x.y.baseD) + " 종가" : md(x.y.d0) + " 부터", x.whole ? "" : "ytcpart"));
@@ -147,13 +156,15 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + yl + " 낙폭 = " + yl + " 안에서 종가가 그때까지의 가장 높은 값(시작 기준 종가 포함)에서 가장 많이 내려온 폭, \"지금\" = 마지막 종가가 " + yl + " 가장 높은 종가보다 얼마나 아래인지(장중 고가·저가는 쓰지 않음). 칸을 길게 누르거나 마우스를 올리면 가격과 날짜가 보입니다. "
         + "레버리지 ETF 는 따라가는 지수보다 크게 나옵니다. 차트 탭 \"올해\" 칸과 같은 계산입니다. 가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영 — 배당을 받은 종목은 실제 수익이 이보다 조금 큽니다)라 받아 둔 지금 가격은 넣지 않았습니다. 달러 기준이며 환율·수수료·세금은 넣지 않았습니다. "
         + "종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 남은 기간의 방향을 뜻하지 않으며 매수·매도 추천이 아닙니다.";
+      give({ scope: cmpScopeName(), sort: sortName(cols), rows: sorted.map(ytcPack), ytd: { view: "y", yKey, yl, now, last, base: YTC_BASE, B: B ? { r: B.r, baseD: B.baseD, d: B.d } : null, qKeys, sum: sum.textContent } });
       return;
     }
     // 분기마다
     t.setAttribute("aria-label", "종목별 최근 " + qKeys.length + "분기 등락");
     const cols = [["order", "종목", ""]].concat(qKeys.map((k, i) => ["q" + i, k.slice(6) + "분기", i === qKeys.length - 1 ? md(last) + " 까지" : yName(k)]));
     const tb = head(t, cols);
-    ytcSort(rows, S.key, S.dir).forEach(x => {
+    const sorted = ytcSort(rows, S.key, S.dir);
+    sorted.forEach(x => {
       const tr = line(tb, x, "");
       if (!x.ok) { const td = make("td", "저장 일봉이 2일 미만이라 셀 수 없음", "soft"); td.colSpan = cols.length - 1; tr.appendChild(td); return; }
       x.q.forEach(p => {
@@ -171,6 +182,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "칸을 길게 누르거나 마우스를 올리면 가격·날짜·거래일 수가 보입니다. 레버리지 ETF 는 따라가는 지수보다 크게 나옵니다. 차트 탭 \"올해\" 칸의 분기별 막대와 같은 계산입니다. "
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)라 받아 둔 지금 가격은 넣지 않았습니다. 달러 기준이며 환율·수수료·세금은 넣지 않았습니다. 분기가 " + prevN + "~" + qKeys.length + "개뿐이라 표본이 매우 적고, 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 다음 분기의 방향을 뜻하지 않으며 매수·매도 추천이 아닙니다.";
+    give({ scope: cmpScopeName(), sort: sortName(cols, i => qName(qKeys[i - 1])), rows: sorted.map(ytcPack), ytd: { view: "q", yKey, yl, now, last, base: YTC_BASE, B: null, qKeys, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };

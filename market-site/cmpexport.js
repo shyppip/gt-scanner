@@ -17,6 +17,7 @@
 // 2026-12-29 14:31 회차: "크게 오른 날 · 내린 날 뒤 견주기" 표(#cmpBmvFoot 위, "bmv" — bigcmp.js 가 고른 쪽 · 기간 · 며칠 뒤 · 발표 날 · 정렬 · 범위 그대로)에도 같은 단추.
 // 2026-12-29 22:50 회차: "다음 날 이어짐 · 되돌림" 표(#cmpNxdFoot 위, "nxd" — nxdcmp.js 가 고른 기간 · 국면 · 정렬 · 범위 그대로)에도 같은 단추.
 // 2026-12-30 04:50 회차: "등락 분포 (지난 기록)" 표(#cmpRtdFoot 위, "dst" — distcmp.js 가 고른 길이 · 기간 · 정렬 · 범위 그대로, 치우침 · 꼬리 두께 포함)에도 같은 단추.
+// 2026-12-30 17:10 회차: "올해 들어 · 분기별" 표(#cmpYtdFoot 위, "ytd" — ytdcmp.js 가 고른 보기(올해 · 분기마다) · 정렬 · 범위 그대로)에도 같은 단추.
 // 2026-12-29 02:31 회차: "24시간 등락" 표(#cmp24Foot 위, "h24" — compare.js cmp24Render 가 받은 값 그대로)에도 같은 단추. 받기 전에는 단추가 숨는다.
 const CXP_FMTS = [["text", "글"], ["csv", "표(CSV)"]];
 const CXP_SPANS = [["d1", "1일"], ["d5", "5일"], ["m1", "1개월"], ["m3", "3개월"]];
@@ -974,6 +975,59 @@ function cxpDstLines(rows, o) {
   L.push("셈은 차트 탭 \"분포\" 칸과 같음. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아님. 지난 기록을 센 것일 뿐 앞으로의 등락 범위나 확률이 아닙니다.");
   return L;
 }
+// ── 올해 들어 · 분기별 표 (2026-12-30 17:10 개발 작업) ──
+// ytdcmp.js paint 가 "ytd" 로 넘긴다. o.ytd = {view "y"|"q", yKey("2026"), yl("올해"|"26년"), now, last(마지막 시세일), base(견주는 종목 이름), B({r, baseD, d}|null), qKeys, sum(화면 요약 글)}
+// rows[{sym, date, ok, isBase, r, whole, diff, mdd, fromHi, y{base, baseD, c, d, d0, mddA, mddB, hiC, hiD}|null, q[{r, whole, last, base, baseD, c, d, d0, days}|null]}]
+// 새 계산은 없다 — ytcRow · ytvCalc 가 낸 값을 옮겨 적고 반올림만 한다(글: 화면과 같은 소수 첫째 자리, CSV: 소수 둘째 자리 · 가격은 달러 소수 둘째 자리).
+const cxpYtdQn = k => k.slice(2, 4) + "년 " + k.slice(6) + "분기";
+const cxpYtdPp = v => (!cxpNum(v) ? "–" : Math.abs(v) < 0.05 ? "같음" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%p");
+// 분기 칸 하나의 모양: full(온전한 석 달) · from_mid(기록이 분기 중간에 시작) · to_last(저장된 마지막 분기, 끝났는지 모름)
+const cxpYtdSpan = p => (!p ? null : !p.whole ? "from_mid" : p.last ? "to_last" : "full");
+function cxpYtdNote(r, f) {
+  if (!r.ok) return "저장 일봉이 2일 미만이라 셀 수 없음";
+  if (f.view === "q") { const a = []; (r.q || []).forEach((p, i) => { if (!p) a.push(cxpYtdQn(f.qKeys[i]) + " 기록 없음"); else if (!p.whole) a.push(cxpYtdQn(f.qKeys[i]) + "는 " + p.d0 + " 부터"); }); return a.join(" · "); }
+  if (r.r == null) return f.yKey + "년 시세가 저장돼 있지 않음(마지막 시세일 " + r.date + ")";
+  const a = []; if (!r.whole) a.push("기록이 " + r.y.d0 + " 부터라 온전한 " + f.yl + " 값 아님"); if (f.B && !r.isBase && r.diff == null) a.push(f.base + " 와 기준일 · 마지막 날이 달라 견주지 않음"); return a.join(" · ");
+}
+function cxpYtdCsv(rows, o) {
+  const f = o.ytd, P = v => (cxpNum(v) ? Number(v.toFixed(2)) + 0 : null);
+  if (f.view === "q") {
+    const out = [["ticker", "name", "type"].concat(...f.qKeys.map(k => [k + "_pct", k + "_from_close_date", k + "_to_close_date", k + "_span"]), ["note"])];
+    rows.forEach(r => out.push([r.sym, r.name || null, r.etf ? "ETF" : "주식"].concat(...f.qKeys.map((k, i) => { const p = r.ok ? r.q[i] : null; return p ? [cxpR2(p.r), p.baseD, p.d, cxpYtdSpan(p)] : [null, null, null, null]; }), [cxpYtdNote(r, f) || null])));
+    return out;
+  }
+  const out = [["ticker", "name", "type", "base_date", "base_close", "last_date", "last_close", "ytd_pct", "whole_year"].concat(f.B ? ["vs_" + f.base + "_pp"] : [], ["year_max_drawdown_pct", "mdd_peak_date", "mdd_trough_date", "year_high_close", "year_high_date", "from_year_high_pct", "note"])];
+  rows.forEach(r => { const y = r.ok && r.r != null ? r.y : null;
+    out.push([r.sym, r.name || null, r.etf ? "ETF" : "주식"].concat(y ? [y.baseD, P(y.base), y.d, P(y.c), cxpR2(r.r), r.whole ? "yes" : "no"] : [null, null, r.date || null, null, null, null],
+      f.B ? [r.isBase ? 0 : y ? cxpR2(r.diff) : null] : [], y ? [y.mddA ? cxpR2(r.mdd) : 0, y.mddA || null, y.mddB || null, P(y.hiC), y.hiD, cxpR2(r.fromHi)] : [null, null, null, null, null, null], [cxpYtdNote(r, f) || null])); });
+  return out;
+}
+function cxpYtdLines(rows, o) {
+  const f = o.ytd, L = [], ymd = d => d.slice(2).replace(/-/g, "/"), md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10), usd = v => "$" + v.toFixed(2), pl = f.now ? "작년" : "앞 해";
+  if (f.view === "q") {
+    L.push(o.scope + " 분기별 등락 — " + o.sort, rows.length + "종목 · " + cxpYtdQn(f.qKeys[0]) + " ~ " + cxpYtdQn(f.qKeys[f.qKeys.length - 1]) + "(" + f.last + " 종가까지) · 저장된 확정 일봉 종가 · 실시간 아님", "", f.sum, "");
+    rows.forEach((r, i) => { L.push((i + 1) + ". " + r.sym + (r.name ? " " + r.name : ""));
+      if (!r.ok) { L.push("   저장 일봉이 2일 미만이라 셀 수 없음"); return; }
+      L.push("   " + f.qKeys.map((k, j) => { const p = r.q[j]; if (!p) return k.slice(6) + "분기 기록 없음"; const e = [p.whole ? "" : md(p.d0) + " 부터", p.last && p.d !== f.last ? md(p.d) + " 까지" : ""].filter(Boolean).join(" · "); return k.slice(6) + "분기 " + cxpPct(p.r, 1) + (e ? "(" + e + ")" : ""); }).join(" · ")); });
+    L.push("", "분기 = 1~3월 · 4~6월 · 7~9월 · 10~12월, 분기 등락 = 앞 분기 마지막 거래일 종가에서 그 분기 마지막 종가까지. 맨 끝 분기(" + cxpYtdQn(f.qKeys[f.qKeys.length - 1]) + ")는 끝났는지 알 수 없어 " + f.last + " 종가까지 값. \"부터\" = 기록이 분기 중간에 시작돼 온전한 석 달이 아님. 분기가 몇 개뿐이라 표본이 매우 적고, 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아님. 셈은 비교 탭 · 차트 탭 \"올해\" 칸과 같음. 지난 기록일 뿐 다음 분기의 방향을 뜻하지 않음.");
+    return L;
+  }
+  L.push(o.scope + " " + f.yl + " 들어 등락 — " + o.sort, rows.length + "종목 · " + f.last + " 종가까지 · 저장된 확정 일봉 종가 · 실시간 아님");
+  if (f.B) L.push("견주는 쪽: " + f.base + " " + f.yl + " 들어 " + cxpPct(f.B.r, 1) + "(" + f.B.baseD + " 종가 → " + f.B.d + " 종가)");
+  L.push("", f.sum, "");
+  rows.forEach((r, i) => { L.push((i + 1) + ". " + r.sym + (r.name ? " " + r.name : ""));
+    if (!r.ok || r.r == null) { L.push("   " + cxpYtdNote(r, f)); return; }
+    const y = r.y;
+    L.push("   " + f.yl + " 들어 " + cxpPct(r.r, 1) + "(" + (r.whole ? ymd(y.baseD) + " 종가 " : md(y.d0) + " 부터, " + ymd(y.baseD) + " 종가 ") + usd(y.base) + " → " + ymd(y.d) + " " + usd(y.c) + ")"
+      + (f.B ? (r.isBase ? " · 견주는 기준" : " · " + f.base + " 대비 " + (r.diff == null ? "– (기준일 다름)" : cxpYtdPp(r.diff))) : ""),
+      "   " + f.yl + " 낙폭 " + (y.mddA ? cxpPct(r.mdd, 1) + "(" + ymd(y.mddA) + " → " + ymd(y.mddB) + ")" : "없음") + " · 지금 " + f.yl + " 고점에서 " + cxpPct(r.fromHi, 1) + "(고점 종가 " + usd(y.hiC) + " " + ymd(y.hiD) + ")");
+    const n = cxpYtdNote(r, f); if (n) L.push("   " + n); });
+  L.push("", f.yl + " 들어 = " + pl + " 마지막 거래일 종가에서 저장된 마지막 종가까지의 등락(흔히 YTD 라고 부르는 값). "
+    + (f.B ? f.base + " 대비 = 그 종목 등락 − " + f.base + " 등락(뺄셈, %p) — 기준일과 마지막 날이 " + f.base + " 와 같은 종목만. " : "")
+    + f.yl + " 낙폭 = " + f.yl + " 안에서 종가가 그때까지 가장 높은 값(시작 기준 종가 포함)에서 가장 많이 내려온 폭, 고점에서 = 마지막 종가가 " + f.yl + " 가장 높은 종가보다 얼마나 아래인지(장중 고가 · 저가는 쓰지 않음). "
+    + "레버리지 ETF 는 따라가는 지수보다 크게 나옴. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아님. 셈은 비교 탭 · 차트 탭 \"올해\" 칸과 같음. 지난 기록일 뿐 남은 기간의 방향을 뜻하지 않음.");
+  return L;
+}
 // kind "ret": rows[{sym, name, etf, date, close, live, base, d1, d5, m1, m3, kind, fee}]
 // kind "day": rows[{sym, name, etf, date, base, med, sum, cells[{d, r}]}], o.days = 날짜들(오래된 날이 앞)
 // o = {sort 정렬 이름, scope 종목 범위 이름, source}
@@ -993,6 +1047,7 @@ function cmpExpText(kind, rows, fmt, o) {
   if (fmt === "csv" && kind === "bmv") return cxpCsvJoin(cxpBmvCsv(rows, o), rows);
   if (fmt === "csv" && kind === "nxd") return cxpCsvJoin(cxpNxdCsv(rows, o), rows);
   if (fmt === "csv" && kind === "dst") return cxpCsvJoin(cxpDstCsv(rows, o), rows);
+  if (fmt === "csv" && kind === "ytd") return cxpCsvJoin(cxpYtdCsv(rows, o), rows);
   if (fmt === "csv" && kind === "trl") return cxpCsvJoin(cxpTrlCsv(rows, o), rows);
   if (fmt === "csv" && kind === "mvp") return cxpCsvJoin(cxpMvpCsv(rows, o), rows);
   if (fmt === "csv" && (kind === "rel" || kind === "rkr")) return cxpCsvJoin((kind === "rel" ? cxpRelCsv(rows, o) : cxpRkrCsv(rows)), rows);
@@ -1024,6 +1079,7 @@ function cmpExpText(kind, rows, fmt, o) {
   else if (kind === "bmv") L.push(...cxpBmvLines(rows, o));
   else if (kind === "nxd") L.push(...cxpNxdLines(rows, o));
   else if (kind === "dst") L.push(...cxpDstLines(rows, o));
+  else if (kind === "ytd") L.push(...cxpYtdLines(rows, o));
   else if (kind === "corr") L.push(...cxpCorrLines(rows, o));
   else if (day) {
     L.push(o.scope + " 날마다 등락 — " + o.days[0] + " ~ " + o.days[o.days.length - 1], rows.length + "종목 · " + o.sort + " · 정규장 종가 기준 · 실시간 아님", "");
@@ -1049,7 +1105,7 @@ function cxpSource(metas, syms) {
   const s = new Set(); (metas || []).forEach(t => { if (syms.includes(t.sym)) (t.segments || []).forEach(x => { if (x && x.source) s.add(x.source); }); });
   return [...s].join(" · ");
 }
-if (typeof module !== "undefined") module.exports = { cxpRkrMartinBootCsv, cxpDstBoot, cxpDstBootTxt, cxpDstEs, cxpDstEsLine, cxpH24Kst, cxpH24Lines, cxpH24Csv, CXP_FMTS, cxpFeeVal, cxpFeeCsvOn, cxpFeeLine, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cxpAdxCsv, cxpAdxLines, cxpAdxNote, cxpCdlCsv, cxpCdlLines, cxpCdlNote, cxpBmvCsv, cxpBmvLines, cxpBmvNote, cxpNxdCell, cxpNxdNote, cxpNxdCsv, cxpNxdLines, cxpDstPlace, cxpDstNote, cxpDstCsv, cxpDstLines, cmpExpText };
+if (typeof module !== "undefined") module.exports = { cxpYtdCsv, cxpYtdLines, cxpYtdNote, cxpYtdSpan, cxpRkrMartinBootCsv, cxpDstBoot, cxpDstBootTxt, cxpDstEs, cxpDstEsLine, cxpH24Kst, cxpH24Lines, cxpH24Csv, CXP_FMTS, cxpFeeVal, cxpFeeCsvOn, cxpFeeLine, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cxpAdxCsv, cxpAdxLines, cxpAdxNote, cxpCdlCsv, cxpCdlLines, cxpCdlNote, cxpBmvCsv, cxpBmvLines, cxpBmvNote, cxpNxdCell, cxpNxdNote, cxpNxdCsv, cxpNxdLines, cxpDstPlace, cxpDstNote, cxpDstCsv, cxpDstLines, cmpExpText };
 
 let cmpExpGive = () => {};
 if (typeof document !== "undefined") (() => {
@@ -1075,7 +1131,7 @@ if (typeof document !== "undefined") (() => {
         let fee = null; if (kind === "ret" && b && b.type === "etf" && typeof xFeeOf === "function") { try { const f = xFeeOf(r.sym); fee = f ? f.er : null; } catch (e) { fee = null; } }
         return Object.assign({ name: m ? m.name : "", etf: !!b && b.type === "etf", base: basis(r.sym), kind: kd, etk: ek, fee }, r); });
       const feeState = typeof EKF !== "undefined" && EKF ? EKF.state : "failed";
-      const t = cmpExpText(kind, rows, fmt, { sort: now.sort, scope: now.scope, days: now.days, span: now.span, months: now.months, med: now.med, view: now.view, got: now.got, left: now.left, n: now.n, ref: now.ref, sec: now.sec, mode: now.mode, corr: now.corr, mv: now.mv, mav: now.mav, mcx: now.mcx, zon: now.zon, flp: now.flp, trl: now.trl, emv: now.emv, avx: now.avx, tgd: now.tgd, adx: now.adx, cdl: now.cdl, bmv: now.bmv, nxd: now.nxd, dst: now.dst, h24: now.h24, feeState, source: cxpSource(metas, rows.map(r => r.sym)) });
+      const t = cmpExpText(kind, rows, fmt, { sort: now.sort, scope: now.scope, days: now.days, span: now.span, months: now.months, med: now.med, view: now.view, got: now.got, left: now.left, n: now.n, ref: now.ref, sec: now.sec, mode: now.mode, corr: now.corr, mv: now.mv, mav: now.mav, mcx: now.mcx, zon: now.zon, flp: now.flp, trl: now.trl, emv: now.emv, avx: now.avx, tgd: now.tgd, adx: now.adx, cdl: now.cdl, bmv: now.bmv, nxd: now.nxd, dst: now.dst, ytd: now.ytd, h24: now.h24, feeState, source: cxpSource(metas, rows.map(r => r.sym)) });
       if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
       ta.style.whiteSpace = fmt !== "text" ? "pre" : "pre-wrap";
       if (kind === "corr") note.textContent = "고른 " + rows.length + "종목" + (fmt === "text" ? " · 보고 있는 보기 그대로, 기간 · 출처가 글에 함께 들어감" : fmt === "csv" ? " · 화면과 같은 종목 × 종목 표, 없는 값은 빈칸" : " · 쌍마다 한 줄, 지금 · 직전 · 달라진 만큼을 모두 담음" + (typeof cxpCorrKindNote === "function" ? cxpCorrKindNote(rows) : ""));
@@ -1086,6 +1142,7 @@ if (typeof document !== "undefined") (() => {
       else if (kind === "bmv") note.textContent = "화면에 고른 일봉 · 주봉 · 쪽 · 기간 · 며칠 뒤 · 발표 날 · 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 마지막 날 · 그런 날 수 · 그런 날 뒤 · 모든 날 · 겹침 없는 날 · 95% 구간을 모두 담음 · 등락은 %, 차이는 %p, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "nxd") note.textContent = "화면에 고른 기간 · 국면 · 정렬 · 범위 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 자기상관 · 오른 날 · 내린 날 · 모든 날(번수 · 오른 번 · 95% 구간) · 분산비를 모두 담음 · 비율은 %, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "dst") note.textContent = "화면에 고른 길이 · 기간 · 정렬 · 범위 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, 분위수 · 폭 · 마지막 등락 자리 · 2배 밖 개수 · 치우침 · 꼬리 두께(표준오차 · 가장 먼 1개를 뺀 값) · 끝 5% 평균(개수 · 경계와 차이 · 묶어 다시 뽑은 가운데 95% 범위)을 모두 담음 · 등락은 %, 폭은 %p, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
+      else if (kind === "ytd") note.textContent = "화면에 고른 보기(" + (now.ytd.view === "q" ? "분기마다" : now.ytd.yl) + ") · 정렬 · 범위 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 종목마다 한 줄, " + (now.ytd.view === "q" ? "분기마다 등락 · 시작 · 끝 날 · 온전한 분기인지" : "기준일 · 기준 종가 · 마지막 종가 · 등락 · " + (now.ytd.B ? now.ytd.base + " 대비 · " : "") + "낙폭 · 고점 날 · 고점에서") + "를 모두 담음 · 등락은 %, 차이는 %p, 가격은 달러, 없는 값은 빈칸" : " · 기준일 · 출처가 글에 함께 들어감");
       else if (kind === "emv" || kind === "avx" || kind === "tgd") note.textContent = "화면에 고른 보기와 정렬 그대로 " + rows.length + "종목" + (fmt !== "csv" ? " · 기준일 · 출처가 글에 함께 들어감" : (kind === "avx" ? " · 종목과 시작 날마다 한 줄, 거리 · 평균 가격 · 며칠째를 모두 담음" : kind === "emv" && now.emv.view === "flow" ? " · 종목마다 한 줄, 보통과 최근 발표를 모두 담음" : " · 종목마다 한 줄") + " · 등락과 비율은 %, 없는 값은 빈칸");
       else note.textContent = "지금 정렬 그대로 " + rows.length + "종목" + (fmt === "csv" ? " · 표 프로그램에 붙여 넣을 때. " + (kind === "fin" ? "돈은 백만 달러, 비율은 %" : kind === "rel" ? "섹터 대비는 %p" : "등락률은 %") + ", 없는 값은 빈칸" + (kind === "ret" ? (() => { const fl = cxpFeeLine(rows, feeState, true); return fl ? ". " + fl : ""; })() : "") : " · 기준일 · 출처가 글에 함께 들어감");
     }
@@ -1103,7 +1160,7 @@ if (typeof document !== "undefined") (() => {
     mav: make("mav", "cxpMav", "평균선 표", "cmpMavFoot"), mcx: make("mcx", "cxpMcx", "MACD 표", "cmpMcxFoot"), zon: make("zon", "cxpZon", "RSI · 밴드 표", "cmpZonFoot"), flp: make("flp", "cxpFlp", "바뀔 값 표", "cmpFlpFoot"), trl: make("trl", "cxpTrl", "따라 팔기 표", "cmpTrlFoot"),
     emv: make("emv", "cxpEmv", "실적 발표 표", "cmpEmFoot"), avx: make("avx", "cxpAvx", "그날부터 평균 표", "cmpAvxFoot"), tgd: make("tgd", "cxpTgd", "함께 내림 표", "cmpTgdFoot"),
     adx: make("adx", "cxpAdx", "ADX 표", "cmpAdxFoot"), cdl: make("cdl", "cxpCdl", "캔들 표", "cmpCdlFoot"), bmv: make("bmv", "cxpBmv", "큰 등락 표", "cmpBmvFoot"), nxd: make("nxd", "cxpNxd", "다음 날 표", "cmpNxdFoot"), dst: make("dst", "cxpDst", "분포 표", "cmpRtdFoot"),
-    h24: make("h24", "cxpH24", "24시간 등락 표", "cmp24Foot") };
+    h24: make("h24", "cxpH24", "24시간 등락 표", "cmp24Foot"), ytd: make("ytd", "cxpYtd", "올해 · 분기 표", "cmpYtdFoot") };
   cmpExpGive = (kind, info) => put[kind](info);
   if (typeof cmp !== "undefined" && cmp.ready) renderCompare();   // 표가 이 파일보다 먼저 그려졌을 때
 })();
