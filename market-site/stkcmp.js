@@ -19,7 +19,19 @@ function stcCount(rows) {
   const L = rows.filter(x => x.S), pick = f => L.filter(f).map(x => x.sym);
   return { n: L.length, up: pick(x => x.now > 0), down: pick(x => x.now < 0), flat: pick(x => x.now === 0), record: pick(x => x.now !== 0 && x.ge === 0) };
 }
-if (typeof module !== "undefined") module.exports = { stcRow, stcSort, stcCount };
+// 2026-12-30 20:10 개발 작업: 표 내보내기(cmpexport.js kind "stc")에 넘길 줄 — stcRow 결과(streak.js stkStats 셈)에서 값만 옮긴다(새 계산 없음). 표본 부족 줄(ok 아님)은 값이 모두 null.
+// odd = 지금 연속의 마지막 날이 표의 가장 늦은 날(last)과 다름. live = 가장 긴 연속이 지금 이어지는 연속 그 자체(아직 끝나지 않음)
+const STC_COLS = { now: "지금 연속", ge: "그 이상 이어진 횟수", up: "가장 긴 연속 오름", down: "가장 긴 연속 내림" };
+function stcPack(x, last) {
+  const S = x.S, ok = !!S, N = ok ? S.now : null, L = (R, k) => (ok && R ? R[k] : null);
+  return { sym: x.sym, ok, days: x.days, from: x.from || null, cut: !!x.cut, to: ok ? N.to : null,
+    dir: ok ? N.dir : null, n: ok ? N.n : null, nowFrom: ok ? N.from : null, cum: ok && N.dir ? N.cum : null,
+    ge: ok && N.dir ? S.ge : null, total: ok && N.dir ? S.total : null, lastGeTo: ok && N.dir && S.lastGe ? S.lastGe.to : null, lastGeN: ok && N.dir && S.lastGe ? S.lastGe.n : null,
+    upN: L(S && S.longUp, "n"), upFrom: L(S && S.longUp, "from"), upTo: L(S && S.longUp, "to"), upCum: L(S && S.longUp, "cum"), upLive: ok && !!S.longUp && S.longUp === N,
+    downN: L(S && S.longDown, "n"), downFrom: L(S && S.longDown, "from"), downTo: L(S && S.longDown, "to"), downCum: L(S && S.longDown, "cum"), downLive: ok && !!S.longDown && S.longDown === N,
+    nUp: ok ? S.nUp : null, nDown: ok ? S.nDown : null, flat: ok ? S.flat : null, odd: !!(ok && last && N.to !== last) };
+}
+if (typeof module !== "undefined") module.exports = { stcRow, stcSort, stcCount, STC_COLS, stcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S0 = { key: "order", dir: -1, n: 252 }, KEY = "cmp-stk-n";
@@ -60,12 +72,14 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
   }
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("stc", info); } catch (e) { /* 내보내기만 못 함 */ } };
+  const stcSortName = () => (S0.key === "order" || !STC_COLS[S0.key] ? "내 순서" : STC_COLS[S0.key] + (S0.dir < 0 ? " 큰 순" : " 작은 순"));
   function paint() {
     if (typeof cmp === "undefined" || !cmp.ready || !box()) return;
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpStkSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.stcn === S0.n)));
     const t = $id("cmpStkTable"), sum = $id("cmpStkSum"), wrap = $id("cmpStkWrap"), foot = $id("cmpStkFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const rows = syms.map(s => { const W = stkWindow(mvReturns(books[s].rows), S0.n); const r = stcRow(s, W.rets.length < STK_MIN ? null : stkStats(stkRuns(W.rets)), W.rets.length); r.cut = W.cut; r.from = W.rets.length ? W.rets[0].d : null; return r; });
     wrap.hidden = false;
     const hr = make("tr");
@@ -75,7 +89,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       bt.setAttribute("aria-label", h[0] === "order" ? "내 순서로 되돌리기" : h[1] + " " + h[2] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S0.dir > 0 ? "ascending" : "descending");
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
-    stcSort(rows, S0.key, S0.dir).forEach(x => {
+    const sorted = stcSort(rows, S0.key, S0.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.stco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (!x.S) { const td = make("td", "표본 부족: 센 거래일 " + x.days + "일(" + STK_MIN + "일 이상이어야 셈)", "soft"); td.colSpan = 4; tr.appendChild(td); return; }
@@ -96,6 +111,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "하루 = 전일 종가 대비 그날 종가(정규장 종가끼리), 같은 방향이 이어진 날 수를 한 묶음으로 세고 보합(0.00%)인 날은 연속을 끊습니다. 지금 = 마지막 거래일까지 이어지는 연속(작은 글씨는 그동안 누적 등락률), "
       + "그 이상 = 이 기간에 끝난 같은 방향 연속 중 지금 길이 이상 이어진 횟수/전체 횟수(지금 것은 아직 끝나지 않아 빼고 셈), 가장 긴 = 끝난 날(지금 이어지는 연속이면 진행 중)과 그동안 누적 등락률. 센 기간의 첫 묶음은 그 앞에서 이어졌을 수 있습니다. "
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)라 받아 둔 지금 가격은 넣지 않았습니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(지금 = 오름은 +, 내림은 −로 셈. 좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 다음 날의 방향·확률이 아니며 매수·매도 추천이 아닙니다.";
+    const sp = (STK_SPANS.find(x => x[1] === S0.n) || [String(S0.n)])[0];
+    give({ scope: cmpScopeName(), sort: stcSortName(), rows: sorted.map(x => stcPack(x, last)),
+      stc: { n: S0.n, spanName: sp, min: STK_MIN, last: last || null, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
