@@ -8,7 +8,7 @@
 // 보이는 목록 = data/index.json 의 기본 종목(뺀 것 제외) + 내가 추가한 종목.
 // 시세 파일이 없는 종목은 "시세 준비 중"으로 보이고, 매시간 자동 업데이트가 watch 묶음을 읽어 시세를 채운다.
 let watchReady = false;
-const W = { store: null, db: null, docs: {}, loaded: false, failed: false, slow: false, edit: false, sort: "manual", q: "", memoSym: null, memoDraft: "", grp: "", grpSym: null, grpDraft: "", delSym: null, msg: "", busy: false, pendingRender: false };
+const W = { store: null, db: null, docs: {}, loaded: false, failed: false, failErr: null, slow: false, edit: false, sort: "manual", q: "", memoSym: null, memoDraft: "", grp: "", grpSym: null, grpDraft: "", delSym: null, msg: "", busy: false, pendingRender: false };
 const WATCH_MAX = 50, MEMO_MAX = 300, LOCAL_KEY = "watch-items";
 const SYM_OK = /^[A-Z][A-Z0-9]{0,5}([.\-][A-Z0-9]{1,3})?$/;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -175,15 +175,43 @@ async function initWatchStore() {
     W.docs = next;
     if (!snap.metadata.fromCache) { W.loaded = true; W.slow = false; clearTimeout(timer); }
     renderWatch();
-  }, () => { W.failed = true; W.slow = false; clearTimeout(timer); renderWatch(); });
+  }, err => { W.failed = true; W.failErr = err || null; W.msg = "저장된 목록을 읽지 못했습니다. " + watchDbWhy(err, "db", "read"); W.slow = false; clearTimeout(timer); renderWatch(); });
   renderWatch();
 }
+/* 저장 실패 까닭을 다른 카드의 커넥터 안내와 같은 형식으로(2026-12-30 16:31 개발 작업, 후보 12 · 16:10 기록의 이어 할 후보).
+   watchDbWhy(e, store) → "관심종목 저장소 · 〈상태〉 — 〈할 일〉" 한 줄. e 는 db 가 던진 오류({code, message}) 또는 코드 글자.
+   코드 뜻은 아티팩트 런타임 0.2.111 db 오류 코드 표(invalid_argument · resource_exhausted · quota_exceeded · unavailable · revoked · not_granted ·
+   capability_disabled · capability_removed · transform_error)를 따르고, 모르는 코드는 표의 말대로 unavailable 처럼 다룬다(코드를 괄호에 보임).
+   store === "local"(이 기기에만 저장) 이면 브라우저 저장소(localStorage) 실패로 본다. 글자는 textContent 로만 넣는다(watchMsg · watchStore). */
+const WATCH_DB_NAME = "관심종목 저장소";
+function watchDbCode(e) { return e == null ? "" : typeof e === "string" ? e : e.code ? String(e.code) : ""; }
+function watchDbWhy(e, store, phase) {   // phase === "read": 목록 읽기(onSnapshot) 실패 — 다시 쓰기를 하지 않으므로 할 일 글이 다르다
+  if (store === "local") return "이 기기(브라우저) 저장소 · 쓰지 못함 — 브라우저 저장 공간이 가득 찼거나 사생활 보호(시크릿) 창일 수 있습니다. 지금 바꾼 것은 이 화면을 닫으면 사라집니다.";
+  const c = watchDbCode(e), msg = e && typeof e === "object" && e.message ? String(e.message).replace(/\s+/g, " ").slice(0, 70) : "";
+  let state, fix;
+  if (c === "invalid_argument" || c === "transform_error") { state = "저장을 받아 주지 않음"; fix = "보기 전용으로 공유받은 화면이면 쓸 수 없습니다. 다시 눌러도 같습니다."; }
+  else if (c === "resource_exhausted") { state = "너무 자주 저장해 잠시 쉼"; fix = "1분쯤 뒤 다시 해 주세요."; }
+  else if (c === "quota_exceeded") { state = "저장 공간이 가득 참" + (msg ? "(" + msg + ")" : ""); fix = "다시 눌러도 같습니다. 쓰지 않는 종목을 빼면 다시 넣을 수 있습니다."; }
+  else if (c === "revoked" || c === "not_granted" || c === "capability_disabled" || c === "capability_removed") { state = "이 화면에서 연결이 끊김"; fix = "이 화면을 새로 열면 다시 연결합니다."; }
+  else if (c === "unavailable") { state = "잠시 응답 없음"; fix = phase === "read" ? "이 화면을 새로 열면 다시 읽습니다." : "한 번 더 시도했지만 안 됐습니다. 잠시 뒤 다시 해 주세요."; }
+  else { state = "잠시 응답 없음(" + (c || "코드 없음") + ")"; fix = "잠시 뒤 다시 해 주세요."; }
+  return WATCH_DB_NAME + " · " + state + " — " + fix;
+}
+// db 표의 말대로 unavailable 은 짧게 쉬었다가 한 번만 다시 쓴다(set · delete 는 같은 값을 두 번 써도 결과가 같다). 다른 코드는 다시 쓰지 않는다.
+async function watchDbRetry(job) {
+  try { return await job(); }
+  catch (e) {
+    if (watchDbCode(e) !== "unavailable") throw e;
+    await new Promise(r => setTimeout(r, 400 + Math.floor(Math.random() * 600)));
+    return await job();
+  }
+}
 async function putDoc(sym, data) {
-  if (W.store === "db") { await W.db.doc("watch/" + sym).set(data); return; }
+  if (W.store === "db") { await watchDbRetry(() => W.db.doc("watch/" + sym).set(data)); return; }
   W.docs[sym] = data; localStorage.setItem(LOCAL_KEY, JSON.stringify(W.docs));
 }
 async function dropDoc(sym) {
-  if (W.store === "db") { await W.db.doc("watch/" + sym).delete(); return; }
+  if (W.store === "db") { await watchDbRetry(() => W.db.doc("watch/" + sym).delete()); return; }
   delete W.docs[sym]; localStorage.setItem(LOCAL_KEY, JSON.stringify(W.docs));
 }
 // 저장을 한 번에 하나씩만 하고, 실패하면 화면에 알린다
@@ -191,7 +219,7 @@ async function watchSave(job, okMsg) {
   if (W.busy || !canEdit()) return;
   W.busy = true; W.msg = "";
   try { await job(); W.msg = okMsg || ""; }
-  catch (e) { W.msg = "저장하지 못했습니다. 잠시 뒤 다시 해 주세요."; }
+  catch (e) { W.msg = "저장하지 못했습니다. " + watchDbWhy(e, W.store); }
   W.busy = false; renderWatch();
 }
 
@@ -672,7 +700,7 @@ async function watchImportApply() {
   const list = watchItems(order, W.docs), P = watchImportParse(W.impText, list.map(x => x.sym), WATCH_MAX - list.length);
   if (!P.items.length) { W.msg = "새로 넣을 종목이 없습니다."; renderWatch(); return; }
   W.busy = true; W.msg = ""; renderWatch();
-  let pos = list.length ? Math.max(...list.map(x => x.key)) + 1 : 0, done = 0;
+  let pos = list.length ? Math.max(...list.map(x => x.key)) + 1 : 0, done = 0, impErr = null;
   const at = new Date().toISOString();
   try {
     for (const it of P.items) {
@@ -682,14 +710,14 @@ async function watchImportApply() {
       await putDoc(it.sym, doc);
       done++;
     }
-  } catch (e) { /* 아래에서 알림 */ }
+  } catch (e) { impErr = e; /* 아래에서 알림 */ }
   W.busy = false;
   const syms = P.items.slice(0, done).map(x => x.sym), noq = syms.filter(s => !books[s]);
   if (done === P.items.length) {
     W.msg = done + "개를 관심종목에 넣었습니다: " + syms.slice(0, 12).join(", ") + (syms.length > 12 ? " 외 " + (syms.length - 12) + "개" : "") + "."
       + (noq.length ? (W.store === "db" ? " 시세가 없는 " + noq.length + "개는 다음 자동 업데이트(최대 1시간) 때 채워집니다." : " 다만 이 기기에만 저장되어 자동 업데이트가 시세 없는 " + noq.length + "개를 알 수 없습니다.") : "");
     W.impText = ""; const ta = $("wiText"); if (ta) ta.value = "";
-  } else W.msg = done + "개를 넣은 뒤 저장이 멈췄습니다(" + P.items[done].sym + "부터 못 넣음). 잠시 뒤 다시 ‘넣기’를 누르면 남은 것만 넣습니다.";
+  } else W.msg = done + "개를 넣은 뒤 저장이 멈췄습니다(" + P.items[done].sym + "부터 못 넣음). 다시 ‘넣기’를 누르면 남은 것만 넣습니다. " + watchDbWhy(impErr, W.store);
   renderWatch();
 }
 // watchnow.js 가 지금 가격을 새로 받을 때마다 부른다. "지금 등락률" 정렬이고 관심종목 탭을 보고 있을 때만, 순서가 달라졌으면 다시 그리고 같으면 안내 글만 고친다
