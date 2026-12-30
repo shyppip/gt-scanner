@@ -9,6 +9,7 @@
 // 주봉 캔들 한 줄(2026-12-28 03:10 개발 작업, sycCdlWk): 캔들 묶음의 "최근 N거래일에 나온 모양" 다음에 candle.js cdlWeek 의 이번 주 · 끝난 주 모양과 끝난 주 최근 52주 모양별 번 수를 한 줄로 적는다(차트 탭 #chartCdlWk 와 같은 값).
 // 크게 오른 날 · 내린 날 뒤 묶음(2026-12-29 15:50 개발 작업, sycBmv): 캔들 묶음 다음 칸. bigmove.js bmvTable(최근 1년 · 발표 날 포함) · bmvWkTable(끝난 주) 결과를 글로만 옮김(새 기준 없음).
 // 수익과 흔들림 묶음(2026-12-30 09:31 개발 작업, sycRkr): 등락 분포 칸 다음. riskret.js rkrStats · rkrUw(최근 1년) 결과를 글로만 옮김(새 기준 없음).
+// MFI 묶음(2026-12-30 22:31 개발 작업, sycMfz): 수익과 흔들림 칸 다음. mfizone.js mfzTable(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // 등락 분포 묶음(2026-12-30 05:11 개발 작업, sycRtd): 다음 날 칸 다음. retdist.js rtdRets · rtdStats · rtdPlace · rtdShape(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // 다음 날 묶음(2026-12-29 23:11 개발 작업, sycNxd): 크게 오른 날 칸 다음. nextday.js nxdCond · nxdAcf · nxdVr · nxdMkt · nxdVolMkt · nxdCondReg(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // 같은 테마 ETF 줄(2026-12-28 14:50 개발 작업, sycThemeEtf): "내 브리핑" 칸 끝에 보고서 탭에서 이미 받은 테마 ETF 일봉(rptetf.js window.rteGot)으로 기준일 뒤 등락 · 같은 구간 QQQ · 이 종목과 차이. 받기 전이면 받는 곳 안내 한 줄.
@@ -277,6 +278,31 @@ function sycRkrMartin(S, U, B) {
   return "낙폭 깊이 1 만큼에(마틴 비율 방식) " + (num ? sycSg2(v) : "–(고점 아래로 간 날 없음)")
     + (ok ? " · 묶어 다시 뽑은 범위 " + sycSg2(B.lo) + " ~ " + sycSg2(B.hi) + (z === "in" ? "(0 포함)" : z === "near" ? "(끝이 0 에 바짝 붙음)" : "") : "");
 }
+// MFI 묶음(2026-12-30 22:31 개발 작업, sycMfz): 수익과 흔들림 칸 다음. 차트 탭 "MFI(거래량 넣은 RSI)가 높았던 날 · 낮았던 날 뒤" 칸과 같은 함수(mfizone.js mfzTable, 늘 최근 1년)로
+// 지금 MFI 14 와 그 구간(80 이상 · 20 이하 · 사이), 1년 안 위치(낮았던 날 수 · 가운데 · 최고 · 최저), 80 이상 · 20 이하였던 날 수 · 가장 최근 날과 그 뒤 등락,
+// 그날 뒤 5 · 10 · 20거래일 가운데 값 · 오른 비율(겹침 없이 10번 이상이면 95% 윌슨, 아니면 "표본 부족")과 모든 날(기준선) 값을 글로만 옮긴다. 80 · 20 · 14 는 mfizone.js 그대로(새 기준 없음).
+// R: sycRows 결과(고가 · 저가 · 거래량이 있는 날만 mfzRows 가 다시 거름), P: cxpPct. → 글 줄 배열. 화면에서 고른 기간(1년 · 전체) · 펼침은 따르지 않는다(글에 밝힘)
+const SYC_MFZ_SPAN = 252;
+function sycMfz(R, P) {
+  if (typeof mfzTable !== "function") return ["MFI 계산을 불러오지 못함"];
+  const T = mfzTable(R, SYC_MFZ_SPAN), HI = typeof MFZ_HI === "number" ? MFZ_HI : 80, LO = typeof MFZ_LO === "number" ? MFZ_LO : 20, NM = typeof MFZ_NMIN === "number" ? MFZ_NMIN : 10;
+  if (!T.ok) return [T.flat ? "셀 수 없음: 최근 14거래일 대표 가격이 오르지도 내리지도 않았거나 거래량이 0" : "저장 일봉(고가 · 저가 · 거래량 있는 날)이 " + T.n + "일뿐이라 셀 수 없음(" + T.need + "일 이상일 때 셈)"];
+  const D = T.R, L = D.length - 1, pr = r => (r == null ? "–" : Math.round(r * 100) + "%"), out = [];
+  const zw = T.zone === "hi" ? " (" + HI + " 이상)" : T.zone === "lo" ? " (" + LO + " 이하)" : " (" + LO + "과 " + HI + " 사이)";
+  out.push((T.total === SYC_MFZ_SPAN ? "최근 1년" : "저장된 기록 전체(1년보다 짧음)") + "(" + D[T.from].d + " ~ " + D[L].d + ", " + T.total + "거래일): 지금 MFI 14 " + T.now.toFixed(1) + zw
+    + " · 다른 " + (T.total - 1) + "일 가운데 이보다 낮았던 날 " + T.below + "일 · 가운데 값 " + T.med.toFixed(1) + " · 최고 " + T.max.toFixed(1) + "(" + T.maxD + ") · 최저 " + T.min.toFixed(1) + "(" + T.minD + ")"
+    + (T.zeroV ? " · 거래량 0 인 날 " + T.zeroV + "일" : ""));
+  const one = (Q, lab) => {
+    if (!Q.idx.length) return out.push(lab + ": 이 기간에 없음 · 모든 날 " + T.base.map((b, j) => Q.hs[j].h + "거래일 뒤 " + P(b.med)).join(" · "));
+    out.push(lab + " " + Q.idx.length + "일(이어진 묶음 " + Q.runs.length + "번) · 가장 최근 " + D[Q.last].d + "(MFI " + T.S[Q.last].toFixed(1) + ")" + (Q.since ? " → 그 뒤 " + Q.since + "거래일 " + P(Q.after) : " → 마지막 거래일"));
+    Q.hs.forEach((x, j) => out.push("   " + x.h + "거래일 뒤: 가운데 " + P(x.sp.med) + " · 오른 비율 " + pr(x.sp.ratio) + " (" + x.sp.n + "번" + (x.wait ? ", 대기 " + x.wait : "") + ")"
+      + (!x.sp.n ? "" : x.apart.n < NM ? " · 표본 부족(겹침 없이 " + x.apart.n + "번)" : " · 겹침 없이 " + pr(x.apart.ratio) + "(95% 윌슨 " + pr(x.ci[0]) + "~" + pr(x.ci[1]) + ")")
+      + " · 모든 날 가운데 " + P(T.base[j].med) + " · 오른 " + pr(T.base[j].ratio) + " (" + T.base[j].n + "번)"));
+  };
+  one(T.hi, "MFI " + HI + " 이상이었던 날"); one(T.lo, "MFI " + LO + " 이하였던 날");
+  out.push("기준은 차트 탭 “MFI(거래량 넣은 RSI)…” 칸과 같음(14일 · " + HI + " · " + LO + " 관습값 고정, 이 글은 늘 최근 1년 · 확정 일봉 · 분할 조정 · 배당 미반영, 지금 가격 안 넣음) · 그날 MFI 는 그날까지의 일봉만으로 셈 · RSI 와 같은 가격 기록에서 나와 서로 겹침(따로 센 근거 아님) · 높은 날은 몰려 나와 서로 독립이 아님 · 지난 기록을 센 것일 뿐 신호 · 확률 · 예측 아님");
+  return out;
+}
 // 끝 5% 평균 한 줄(2026-12-30 07:10 개발 작업, sycRtdTail): 차트 탭 "등락 분포" 칸의 #chartRtdTail 줄과 같은 함수(retdist.js rtdTail, 5% · 10개 이상)로
 // 아래 · 위 5% 경계 너머 날들의 평균과 경계와의 차이를 글로 옮김. W: rtdWindow 결과([{d, r}]). → 글 줄 배열. 새 기준 없음
 // 2026-12-30 14:31 개발 작업: 쪽마다 "다시 뽑은 범위 a% ~ b%"(retdist.js rtdTailBootOf(W, 1) 그대로 — 같은 씨앗 · 메모라 차트 탭 #chartRtdTailBoot · 비교 탭 표 · 분포 내보내기와 같은 값).
@@ -375,6 +401,7 @@ function sycText(o) {
   head("오른 날 · 내린 날 다음 날"); L.push(...sycNxd(R, P, o.spy ? sycRows(o.spy) : null, o.q ? sycRows(o.q) : null, o.sym));   // 2026-12-29 23:11: nextday.js 그대로
   head("등락 분포(지난 기록)"); L.push(...sycRtd(R, P));   // 2026-12-30 05:11: retdist.js 그대로
   head("수익과 흔들림(지난 기록)"); L.push(...sycRkr(R, o.q ? sycRows(o.q) : null, P, o.sym));   // 2026-12-30 09:31: riskret.js rkrStats · rkrUw 그대로
+  head("MFI(거래량 넣은 RSI)가 높았던 날 · 낮았던 날 뒤"); L.push(...sycMfz(R, P));   // 2026-12-30 22:31: mfizone.js mfzTable 그대로
 
   head("실적"); const f = o.fin || {}, F = f.F;
   if (o.etf) L.push("ETF 라 회사 실적이 없음");
@@ -412,7 +439,7 @@ function sycBriefAge(A) {
   if (A.stale) L.push("주의: 이 브리핑은 " + A.text + "에 가져온 뒤로 바뀌지 않음 — 역할 · 촉매 · 다음 일정이 지금과 다를 수 있음(원문 최신 요약 확인 필요)");
   return L;
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_RTD_SPAN, sycRtd, sycRtdTail, sycRtdBoot, SYC_RKR_SPAN, sycRkr, sycRkrMartin, sycSg2, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_RTD_SPAN, sycRtd, sycRtdTail, sycRtdBoot, SYC_RKR_SPAN, sycRkr, sycRkrMartin, SYC_MFZ_SPAN, sycMfz, sycSg2, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
