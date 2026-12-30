@@ -319,8 +319,10 @@ function ghCheck(terms, feats, more) {
 }
 // 제목이 details > summary 인 칸(.cfhead 없음). 이 칸은 summary 를 제목으로 보고 "?" 를 summary 오른쪽 위에 띄운다(2026-12-31 02:50)
 const GH_SUM = ["chartMon"];
+// 제목이 칸 안 첫 h2.dsh 인 칸(.cfhead · summary 없음). 이 칸은 그 h2 를 제목으로 보고 "?" 를 제목 줄 오른쪽 끝에 붙인다(2026-12-31 03:31 — 비교 탭 "24시간 등락", compare.js cmp24Box)
+const GH_H2 = ["cmp24Box"];
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_SUM, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_SUM, GH_H2, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -347,7 +349,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 바로 아래가 누르는 단추인 곳(시장 탐색 "종목 찾기" 줄 — 아래 시장 요약 단추, "등락 흐름" 제목 — 820px 에서 아래 "모두 오름" 단추)은 그 단추 몫을 뺏지 않게 그대로 둔다.
     + ".ghq:not(.ghw){position:relative;z-index:1}#xCount>.ghq,#xFlowHead>.ghq{position:static;z-index:auto}"
     // 월별 수익률(details > summary): 제목 글 오른쪽 36px 를 비우고 "?" 를 summary 오른쪽 위(높이 40px)에 띄운다. 누르면 펼침은 바뀌지 않고 풀이만 열림(아래 click 에서 preventDefault)
-    + "#chartMon>summary{position:relative;padding-right:36px}#chartMon>summary>.ghq{position:absolute;top:0;right:-8px;margin:0}";
+    + "#chartMon>summary{position:relative;padding-right:36px}#chartMon>summary>.ghq{position:absolute;top:0;right:-8px;margin:0}"
+    // 24시간 등락(h2.dsh 제목): 제목 줄을 가로로 펴고 "?" 를 오른쪽 끝에. 위아래 음수 여백으로 제목 줄 높이는 그대로
+    + "#cmp24Box>h2.dsh{display:flex;align-items:center}#cmp24Box>h2.dsh>.ghq{margin:-10px -8px -10px auto}";
   document.head.appendChild(st);
 
   function headOf(m) {
@@ -356,6 +360,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (m.kind === "id") {
       const box = document.getElementById(m.key); if (!box) return null;
       const c = [...box.children].find(x => x.classList.contains("cfhead")); if (c) return c;   // cardfold.js 가 입힌 제목 줄
+      if (GH_H2.includes(m.key)) return [...box.children].find(x => x.tagName === "H2" && x.classList.contains("dsh")) || null;   // h2 제목 칸은 정한 것만
       return box.tagName === "DETAILS" && GH_SUM.includes(m.key) ? [...box.children].find(x => x.tagName === "SUMMARY") || null : null;   // 펼침 제목(summary) 칸은 정한 것만
     }   // cardfold.js 가 입힌 제목 줄만(제목 모양이 다른 칸은 달지 않는다)
     const card = [...document.querySelectorAll("#odds > .odds")].find(x => x.getAttribute("aria-label") === m.key || (!x.getAttribute("aria-label") && x.textContent.trim().startsWith(m.key)));
