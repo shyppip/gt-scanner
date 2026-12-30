@@ -40,7 +40,15 @@ function dpcCount(rows) {
   return { n: L.length, k, day: S.length, lo, hi, big: S.filter(x => x.times >= DPC_BIG).map(x => x.sym), small: S.filter(x => x.times <= DPC_SMALL).map(x => x.sym),
     odd: L.filter(x => x.to !== k).map(x => x.sym), few: rows.filter(x => !x.ok).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { DPC_KEYS, DPC_SPANS, DPC_BIG, DPC_SMALL, DPC_ATR_N, dpcSpan, dpcRow, dpcSort, dpcCount, dpcAtr };
+// 2026-12-30 19:10 개발 작업: 표 내보내기(cmpexport.js kind "dpc")에 넘길 줄 — dpcRow 결과에서 값만 옮긴다(새 계산 없음). 기록이 모자란 줄(ok 아님)은 값이 모두 null
+const DPC_COLS = { med: "평소 폭", times: "마지막 날 몇 배", move: "종가 등락", atr: "ATR 14", up: "위쪽 ⅓ 마감" };
+function dpcPack(x) {
+  const L = x.last || null;
+  return { sym: x.sym, ok: x.ok, n: x.n, full: x.full, to: x.to, med: x.med, lastW: x.lastW, times: x.times, move: x.move, ratio: x.ratio,
+    up: x.up, upN: x.upN, downN: x.downN, posN: x.posN, down: x.posN ? x.downN / x.posN * 100 : null,
+    lo: L ? L.l : null, hi: L ? L.h : null, c: L ? L.c : null, pos: L ? L.pos : null, atr: x.atr, atrUsd: x.atrUsd, atrD: x.atrD, atrN: x.atrN };
+}
+if (typeof module !== "undefined") module.exports = { DPC_KEYS, DPC_SPANS, DPC_BIG, DPC_SMALL, DPC_ATR_N, DPC_COLS, dpcSpan, dpcRow, dpcSort, dpcCount, dpcAtr, dpcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, span: 252 };
@@ -94,17 +102,20 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); return t.appendChild(make("tbody"));
   }
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("dpc", info); } catch (e) { /* 내보내기만 못 함 */ } };
+  const dpcSortName = () => (S.key === "order" || !DPC_COLS[S.key] ? "내 순서" : DPC_COLS[S.key] + (S.dir < 0 ? " 높은 순" : " 낮은 순"));
   function paint() {
     if (typeof cmp === "undefined" || !cmp.ready || typeof drgCalc !== "function" || !box()) return;
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpDrgSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.dpcn === S.span)));
     const t = $id("cmpDrgTable"), sum = $id("cmpDrgSum"), wrap = $id("cmpDrgWrap"), foot = $id("cmpDrgFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const rows = syms.map(s => dpcRow(s, drgCalc(books[s].rows, S.span), dpcAtr(books[s].rows))), C = dpcCount(rows), sp = spanName(S.span);
     wrap.hidden = false; t.setAttribute("aria-label", "종목별 평소 하루 폭, 마지막 거래일 폭이 평소의 몇 배였는지, 종가끼리 잰 하루 등락 크기, ATR 14(종가 대비 %와 달러), 종가가 그날 폭의 위쪽에서 끝난 날의 비율");
     const cols = [["order", "종목", "센 날"], ["med", "평소 폭", "가운데 값"], ["times", "마지막 날", "평소의 몇 배"], ["move", "종가 등락", "가운데 값"], ["atr", "ATR 14", "종가 대비"], ["up", "위쪽 ⅓", "마감한 날"]];
     const tb = head(t, cols);
-    dpcSort(rows, S.key, S.dir).forEach(x => {
+    const sorted = dpcSort(rows, S.key, S.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.dpco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       th.appendChild(make("small", x.n + "일", x.ok && S.span > 0 && !x.full ? "dpcpart" : ""));
@@ -130,6 +141,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "정규장 일봉의 고가·저가만 보아 시간외 가격과 전날 종가에서 벌어진 갭은 들어 있지 않습니다. 레버리지 ETF 는 따라가는 지수보다 폭이 크게 나옵니다. 차트 탭 \"하루 폭\" 칸과 같은 계산입니다. "
       + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영)이라 받아 둔 지금 가격은 넣지 않았습니다. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로 하루에 얼마나 움직일지를 뜻하지 않으며 매수·매도 추천이 아닙니다.";
+    give({ scope: cmpScopeName(), sort: dpcSortName(), rows: sorted.map(dpcPack),
+      dpc: { span: S.span, spanName: sp, big: DPC_BIG, small: DPC_SMALL, atrN: DPC_ATR_N, min: typeof DRG_MIN !== "undefined" ? DRG_MIN : 20, last: C.k || null, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
