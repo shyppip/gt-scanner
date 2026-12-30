@@ -344,10 +344,12 @@ const GH_SUM = ["chartMon"];
 const GH_H2 = ["cmp24Box"];
 // 제목이 펼치기 단추(칸의 첫 자식 button, aria-expanded 있음)인 차트 탭 칸 → 단추 안에 단추를 넣지 않고 관심종목 카드처럼 제목 단추 바로 뒤 형제로 두어 오른쪽 위에 띄운다(2026-12-31 04:10 — 차트 탭 "한눈에 보기", glance.js button.glhead)
 const GH_BTN = ["glance"];
+// 제목이 칸 안 정한 div 인 칸(.cfhead · summary · h2 없음) → 그 div 를 제목 줄로 보고 "?" 를 줄 오른쪽 끝에 붙인다(2026-12-31 05:31 — 차트 탭 "실시간 차트", index.html #rtBox > .rthead)
+const GH_DIV = { rtBox: "rthead" };
 // 제목 줄이 따로 없는 칸 → 정한 안내 글 끝에 "?" 를 붙이고 이름을 바꿔 보인다(2026-12-31 03:50 — 비교 탭 등락률 그래프(cmpPick) · 표(cmpTable)는 picks · table 뿐이라 탭 맨 위 p.lead 에, 이름은 둘을 함께)
 const GH_LEAD = { cmpPick: { sel: "#view-compare > p.lead", name: "등락률 그래프 · 표" } };
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_SUM, GH_H2, GH_BTN, GH_LEAD, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_SUM, GH_H2, GH_BTN, GH_DIV, GH_LEAD, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -377,6 +379,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     + "#chartMon>summary{position:relative;padding-right:36px}#chartMon>summary>.ghq{position:absolute;top:0;right:-8px;margin:0}"
     // 24시간 등락(h2.dsh 제목): 제목 줄을 가로로 펴고 "?" 를 오른쪽 끝에. 위아래 음수 여백으로 제목 줄 높이는 그대로
     + "#cmp24Box>h2.dsh{display:flex;align-items:center}#cmp24Box>h2.dsh>.ghq{margin:-10px -8px -10px auto}"
+    // 실시간 차트(div.rthead 제목 줄, 글 기준선 맞춤 · 줄 바꿈 있음): "?" 를 줄 오른쪽 끝에, 위아래 음수 여백으로 줄 높이는 그대로
+    + "#rtBox>.rthead>.ghq{align-self:center;margin:-10px -8px -10px auto}"
     // 비교 탭 맨 위 안내 글(p.lead) 끝: 글줄 높이를 늘리지 않게 위아래 음수 여백, 글 오른쪽에 바로 붙임
     + "#view-compare>p.lead>.ghq{vertical-align:middle;margin:-10px -8px -10px -4px}";
   document.head.appendChild(st);
@@ -389,6 +393,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       const box = document.getElementById(m.key); if (!box) return null;
       if (GH_BTN.includes(m.key)) { const hb = box.tagName === "SECTION" ? box.firstElementChild : null; return hb && hb.tagName === "BUTTON" && hb.hasAttribute("aria-expanded") ? hb : null; }   // 펼치기 단추 제목 칸은 정한 것만
       const c = [...box.children].find(x => x.classList.contains("cfhead")); if (c) return c;   // cardfold.js 가 입힌 제목 줄
+      if (Object.prototype.hasOwnProperty.call(GH_DIV, m.key)) return [...box.children].find(x => x.tagName === "DIV" && x.classList.contains(GH_DIV[m.key])) || null;   // div 제목 줄 칸은 정한 것만
       if (GH_H2.includes(m.key)) return [...box.children].find(x => x.tagName === "H2" && x.classList.contains("dsh")) || null;   // h2 제목 칸은 정한 것만
       return box.tagName === "DETAILS" && GH_SUM.includes(m.key) ? [...box.children].find(x => x.tagName === "SUMMARY") || null : null;   // 펼침 제목(summary) 칸은 정한 것만
     }   // cardfold.js 가 입힌 제목 줄만(제목 모양이 다른 칸은 달지 않는다)
