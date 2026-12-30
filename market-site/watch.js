@@ -31,7 +31,7 @@ function watchItems(baseOrder, docs) {
 }
 // ── 정렬·찾기 (2026-12-19 개발 작업. 계산만 하는 함수 — 테스트에서 따로 돌린다) ──
 // 보이는 순서만 바꾼다. 저장된 "내 순서"(pos)는 건드리지 않는다.
-const WATCH_SORTS = [["manual", "내 순서"], ["now-desc", "지금 등락률 높은 순"], ["now-asc", "지금 등락률 낮은 순"], ["pct-desc", "종가 등락률 높은 순"], ["pct-asc", "종가 등락률 낮은 순"], ["r5-desc", "5거래일 등락률 높은 순"], ["r5-asc", "5거래일 등락률 낮은 순"], ["r21-desc", "1개월(21거래일) 등락률 높은 순"], ["r21-asc", "1개월(21거래일) 등락률 낮은 순"], ["pl-near", "내 가격선 가까운 순"], ["rng-asc", "1년 범위 위치 낮은 순"], ["rng-desc", "1년 범위 위치 높은 순"], ["mv-desc", "평소보다 크게 움직인 순"], ["mv-asc", "평소보다 조용한 순"], ["sym", "티커 ABC 순"], ["name", "회사 이름 ABC 순"]];
+const WATCH_SORTS = [["manual", "내 순서"], ["now-desc", "지금 등락률 높은 순"], ["now-asc", "지금 등락률 낮은 순"], ["pct-desc", "종가 등락률 높은 순"], ["pct-asc", "종가 등락률 낮은 순"], ["r5-desc", "5거래일 등락률 높은 순"], ["r5-asc", "5거래일 등락률 낮은 순"], ["r21-desc", "1개월(21거래일) 등락률 높은 순"], ["r21-asc", "1개월(21거래일) 등락률 낮은 순"], ["r63-desc", "3개월(63거래일) 등락률 높은 순"], ["r63-asc", "3개월(63거래일) 등락률 낮은 순"], ["r252-desc", "1년(252거래일) 등락률 높은 순"], ["r252-asc", "1년(252거래일) 등락률 낮은 순"], ["pl-near", "내 가격선 가까운 순"], ["rng-asc", "1년 범위 위치 낮은 순"], ["rng-desc", "1년 범위 위치 높은 순"], ["mv-desc", "평소보다 크게 움직인 순"], ["mv-asc", "평소보다 조용한 순"], ["sym", "티커 ABC 순"], ["name", "회사 이름 ABC 순"]];
 // "내 가격선 가까운 순"(2026-12-20 03:12 개발 작업, 02:51 회차 남은 일 ②): 기준가(지금 가격 → 없으면 마지막 종가)에서 가장 가까운 내 가격선까지 거리(절댓값 %)가 작은 순.
 // 거리 값은 pricelines.js 의 window.watchPlDist(sym) 가 준다(선이 없으면 null → 맨 뒤). 보이는 순서만 바꾸고 저장된 내 순서는 그대로.
 const watchSortIsPl = mode => mode === "pl-near";
@@ -71,7 +71,11 @@ function watchNowInfo(syms, getOf) {
 }
 // "5거래일 · 1개월(21거래일) 등락률" 정렬과 "회사 이름 순"(2026-12-28 23:15 개발 작업, 후보 11 관심종목 정렬): 저장된 확정 일봉 종가로 n 거래일 전 종가 대비 등락률을 세어 줄 세운다.
 // 실시간 줄(live)은 빼고 센다. 저장 일봉이 n+1 일보다 적으면 null(맨 뒤). 보이는 순서만 바꾸고 저장된 내 순서는 그대로. 순위·점수·예측이 아니다.
-const watchSortPer = mode => (mode === "r5-desc" || mode === "r5-asc" ? 5 : mode === "r21-desc" || mode === "r21-asc" ? 21 : 0);
+// 2026-12-31 08:3x 개발 작업: 3개월(63거래일) · 1년(252거래일) 정렬 추가 — 계산(watchPeriodObj)·안내·줄 칸은 5 · 21 과 같은 길을 탄다
+const WATCH_PER_NS = [5, 21, 63, 252];
+const watchSortPer = mode => { const m = /^r(\d+)-(desc|asc)$/.exec(String(mode)); const n = m ? +m[1] : 0; return WATCH_PER_NS.indexOf(n) >= 0 ? n : 0; };
+// 기간 이름: 5 → "5거래일", 21 → "1개월(21거래일)", 63 → "3개월(63거래일)", 252 → "1년(252거래일)"
+const watchPerLab = n => (n === 21 ? "1개월(21거래일)" : n === 63 ? "3개월(63거래일)" : n === 252 ? "1년(252거래일)" : n + "거래일");
 // rows(오래된 날이 앞) · n → {pct, from(기준 날), to(마지막 날)} 또는 null
 function watchPeriodObj(rows, n) {
   const R = (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.c) && x.c > 0);
@@ -96,7 +100,7 @@ function watchNameCmp(a, b) {
 // 정렬에 쓴 값(n 거래일 전 확정 종가 대비)을 아래 칸 맨 앞에 보인다. 정렬이 아니면 "". 저장 일봉이 모자라면 "N거래일 –".
 function watchPerTag(rows, n) {
   if (!(n > 0)) return "";
-  const o = watchPeriodObj(rows, n), lab = n === 21 ? "1개월(21거래일)" : n + "거래일";
+  const o = watchPeriodObj(rows, n), lab = watchPerLab(n);
   if (!o || !isFinite(o.pct)) return `<span class="wper" title="저장된 일봉이 ${n + 1}개보다 적어 셀 수 없음">${lab} <b>–</b></span>`;
   const md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
   return `<span class="wper" title="${md(o.from)} 종가 → ${md(o.to)} 종가 (정렬에 쓴 값 · 오른쪽 위 숫자는 전일 대비)">${lab} <b class="${o.pct < 0 ? "down" : "up"}">${signed(o.pct)}</b></span>`;
@@ -565,10 +569,10 @@ function paintWatchTools(total, shown, plain, now, pl, rng, mv) {
       if (mv.miss) parts.push("계산 못 한 " + mv.miss + "개는 맨 뒤");
       parts.push("점수·예측 아님"); }
   }
-  { const n = watchSortPer(W.sort); if (n) {   // 5 · 21거래일 등락률 정렬(2026-12-28 23:15)
+  { const n = watchSortPer(W.sort); if (n) {   // 5 · 21 · 63 · 252거래일 등락률 정렬(2026-12-28 23:15, 63 · 252 는 2026-12-31)
     const info = watchPerInfo(W.viewSyms, s => (books[s] ? watchPeriodObj(books[s].rows, n) : null)), md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
     if (!info.n) parts.push("저장 일봉을 아직 읽지 못했거나 " + (n + 1) + "거래일보다 짧아 내 순서 그대로입니다");
-    else { parts.push((n === 5 ? "5거래일" : "1개월(21거래일)") + " 등락률 = 저장된 마지막 종가 ÷ " + n + "거래일 전 종가 − 1(지금 가격 아님 · 배당 미반영) · 마지막 종가 " + md(info.to) + (info.mixed ? "(종목마다 다를 수 있음)" : ""));
+    else { parts.push(watchPerLab(n) + " 등락률 = 저장된 마지막 종가 ÷ " + n + "거래일 전 종가 − 1(지금 가격 아님 · 배당 미반영) · 마지막 종가 " + md(info.to) + (info.mixed ? "(종목마다 다를 수 있음)" : ""));
       if (info.miss) parts.push("저장 일봉이 모자란 " + info.miss + "개는 맨 뒤");
       parts.push("순위·점수·예측 아님"); } } }
   if (W.sort === "name") parts.push("회사 이름(영문) ABC 순 · 이름을 모르는 종목은 맨 뒤");
