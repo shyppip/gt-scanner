@@ -22,7 +22,16 @@ function vscCount(rows, nmin) {
   const L = rows.filter(x => x.gap != null), s = v => (v >= 0.05 ? 1 : v <= -0.05 ? -1 : 0), pick = q => L.filter(x => s(x.gap) === q).map(x => x.sym);
   return { n: L.length, hi: pick(1), lo: pick(-1), same: pick(0), enough: rows.filter(x => x.H && x.H.apart.n >= (nmin || 10)).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { VSC_KEYS, vscRow, vscSort, vscCount };
+// 2026-12-30 17:31 개발 작업: 표 내보내기(cmpexport.js kind "vsp")에 넘길 줄 — vscRow 결과에서 값만 옮긴다(새 계산 없음). few = 직전 평균을 아직 못 셈
+function vscPack(x) {
+  const H = x.H, L = x.lastDay, ap = H ? H.apart : null;
+  return { sym: x.sym, date: x.date, have: x.have, few: x.have <= VSP_AVG + 1, n: x.n, up: x.up, down: x.down, h: x.h,
+    med: x.med, mean: H && H.sp.n ? H.sp.mean : null, spN: H ? H.sp.n : 0, ratio: H && H.sp.n ? H.sp.ratio : null, wait: H ? H.wait : 0,
+    allMed: x.base, allN: H ? H.base.n : 0, allRatio: H && H.base.n ? H.base.ratio : null, gap: x.gap,
+    apN: ap ? ap.n : 0, apRatio: ap && ap.n ? ap.ratio : null, ci: H && H.ci ? [H.ci[0], H.ci[1]] : null,
+    lastD: L ? L.d : null, lastX: L ? L.x : null, lastR: L ? L.r : null, ago: x.ago };
+}
+if (typeof module !== "undefined") module.exports = { VSC_KEYS, vscRow, vscSort, vscCount, vscPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, n: 252, h: 5 };
@@ -73,14 +82,18 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
   }
+  // 2026-12-30 17:31: 표 내보내기(cmpexport.js)로 지금 보이는 줄 · 정렬 · 범위를 넘김(없으면 내보내기만 빠짐)
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("vsp", info); } catch (e) { /* 내보내기만 못 함 */ } };
+  const VSC_COLS = { n: "많은 날 몇 번", med: "많은 날 뒤 가운데 값", base: "모든 날 가운데 값", last: "최근 많은 날" };
+  const sortName = () => (S.key === "order" || !VSC_COLS[S.key] ? "내 순서" : VSC_COLS[S.key] + (S.key === "last" ? (S.dir < 0 ? " 최근 순" : " 오래된 순") : S.dir < 0 ? " 높은 순" : " 낮은 순"));
   function paint() {
     if (typeof cmp === "undefined" || !cmp.ready || !box()) return;
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpVspSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.vscn === S.n)));
     document.querySelectorAll("#cmpVspH button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.vsch === S.h)));
     const t = $id("cmpVspTable"), sum = $id("cmpVspSum"), wrap = $id("cmpVspWrap"), foot = $id("cmpVspFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
-    const rows = syms.map(s => vscRow(s, vspTable(books[s].rows, S.n, "all"), S.h)), h = S.h;
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
+    const rows = syms.map(s => vscRow(s, vspTable(books[s].rows, S.n, "all"), S.h)), h = S.h, sorted = vscSort(rows, S.key, S.dir);
     wrap.hidden = false;
     const hr = make("tr");
     [["order", "종목", ""], ["n", "많은 날", "몇 번"], ["med", h + "일 뒤", "많은 날 뒤"], ["base", h + "일 뒤", "모든 날"], ["last", "최근", "많은 날"]].forEach(c => {
@@ -89,7 +102,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       bt.setAttribute("aria-label", c[0] === "order" ? "내 순서로 되돌리기" : c[1] + " " + c[2] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S.dir > 0 ? "ascending" : "descending");
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
-    vscSort(rows, S.key, S.dir).forEach(x => {
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.vsco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (x.have <= VSP_AVG + 1) { const td = make("td", "저장 일봉이 " + x.have + "일뿐이라 직전 " + VSP_AVG + "일 평균을 아직 못 셈", "soft"); td.colSpan = 4; tr.appendChild(td); return; }
@@ -116,6 +129,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "작은 글씨 오른 % = 그 뒤 오른 비율, 표본 부족 = 서로 " + h + "거래일 이상 떨어진 날이 " + VSP_NMIN + "번이 안 됨. 최근 = 가장 최근 거래량 많았던 날의 평소 대비 배수와 그날 등락. 칸을 길게 누르거나 마우스를 올리면 평균·대기·95% 구간. "
       + "가격·거래량: 저장된 확정 일봉(분할 조정, 배당 미반영)" + (last ? " " + ymd(last) + "까지" : "") + ", 1년 = 최근 252거래일. 거래량 많은 날은 몰려 나오고 종목끼리 같이 움직여 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며 매수·매도 추천이 아닙니다.";
+    give({ scope: cmpScopeName(), sort: sortName(), rows: sorted.map(vscPack),
+      vsp: { span: S.n, spanName: S.n ? "최근 1년" : "저장 전체", h, nmin: VSP_NMIN, avg: VSP_AVG, times: VSP_TIMES, last: last || null, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
