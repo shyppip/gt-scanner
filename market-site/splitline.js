@@ -17,13 +17,21 @@ function splTurn(list, waitOf, fix, now, day) {
   const out = keep.slice(); let lost = 0; turned.forEach(x => { const same = out.findIndex(y => y.p === x.p); if (same < 0) out.push(x); else { lost++; if (!out[same].t && x.t) out[same] = Object.assign({}, out[same], { t: x.t }); } });
   return { list: out.sort((a, b) => b.p - a.p), moved, lost };
 }
-if (typeof module !== "undefined") module.exports = { splTurn };
+// 2026-12-30 15:50 개발 작업(후보 12 · 실패 안내 통일): 분할 확인(Stock Relay)이 커넥터가 없거나 실패하면 예전에는 아무 말 없이 넘어갔다. 이제 지금 종목의 가격선 칸 위에 까닭을 다른 카드의 커넥터 안내(ui.js connNone · connWhy · connBad, splithold.js sphWhyText)와 같은 형식으로 보인다.
+// splWhyNone() → 커넥터가 없을 때 글. splFailNote(s, why) → {title, text, tail} 또는 null(종목이 없을 때)
+function splWhyNone() { const S = "Stock Relay", w = "적어 둔 가격선 뒤의 주식 분할을 확인합니다"; return typeof connNone === "function" ? connNone(S, w) : S + " 커넥터 · Claude 앱 밖에서 열림 — Claude 앱에서 이 화면을 열면 " + w + "."; }
+function splFailNote(s, why) {
+  const t = String(s || "").replace(/[<>&]/g, "").slice(0, 12); if (!t) return null;
+  const w = String(why || "").replace(/[<>&]/g, "").trim() || (typeof sphWhyText === "function" ? sphWhyText("err") : "Stock Relay 커넥터 · 받지 못함 — 10분 뒤에 다시 확인합니다.");
+  return { title: "주식 분할 확인 못 함 · " + t, text: w, tail: "가격선을 적은 뒤 분할이 없었다면 차트의 가격선은 그대로 맞습니다. 확인되면 이 안내는 사라집니다." };
+}
+if (typeof module !== "undefined") module.exports = { splTurn, splWhyNone, splFailNote };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const host = document.getElementById("plBox"); if (!host || typeof window.sphScan !== "function" || typeof plClean !== "function") return;
   const DAY = /^20\d{2}-\d{2}-\d{2}$/, us = ms => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms == null ? Date.now() : ms));
   const read = k => { try { const o = JSON.parse(localStorage.getItem(k)); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }, lines = () => plClean(read(PL_KEY)), symNow = () => (typeof state !== "undefined" && state.sym) || "";
-  let G = read(SPL_GOT), busy = false, done = null, painted = null, warn = "";
+  let G = read(SPL_GOT), busy = false, done = null, painted = null, warn = "", noMcp = "";   // noMcp = 커넥터가 없을 때 까닭 글
   const idx = s => { const m = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return ((m && m.splits) || []).filter(z => z && DAY.test(z.date || "") && z.ratio > 0).map(z => ({ date: z.date, ratio: +z.ratio, ok: true })); };
   const mine = s => (G[s] && Array.isArray(G[s].list) ? G[s].list : []).filter(z => z && DAY.test(z.date || "") && z.ratio > 0);
   const waitOf = (s, x) => (x && x.at > 0 ? sphWaitList({ d: us(x.at), ok: x.ok }, sphJoin(idx(s), mine(s))) : []);   // 넣은 시각을 모르는 선(at 0)은 판단하지 않는다
@@ -32,10 +40,13 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   window.splCut = (s, x, d) => { const I = idx(s), W = waitOf(s, x); return mine(s).filter(z => z.date > d && z.ok && !W.some(w => w.date === z.date) && sphJoin(I, [z]).length > I.length).reduce((k, z) => k * z.ratio, 1); };
   const el = (to, tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; to.appendChild(x); return x; };
   const usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 }), md = d => +d.slice(0, 4) + "년 " + +d.slice(5, 7) + "/" + +d.slice(8, 10);
-  const st = document.createElement("style"); st.textContent = "#spl{display:flex;flex-direction:column;gap:8px}#spl:empty{display:none}#spl .slb{border:1px solid var(--ma5);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}#spl b{font-size:14px;font-weight:600;color:var(--ink)}#spl p{margin:0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}#spl .slr{font-size:14px;color:var(--ink)}#spl .slg{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}"; document.head.appendChild(st);
+  const st = document.createElement("style"); st.textContent = "#spl{display:flex;flex-direction:column;gap:8px}#spl:empty{display:none}#spl .slb{border:1px solid var(--ma5);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}#spl b{font-size:14px;font-weight:600;color:var(--ink)}#spl p{margin:0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}#spl .slr{font-size:14px;color:var(--ink)}#spl .slg{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}#spl .slf{font-size:11.5px;color:var(--muted)}"; document.head.appendChild(st);
   const box = document.createElement("div"); box.id = "spl"; box.setAttribute("aria-live", "polite"); host.querySelector(".pllist").before(box);
   function paint() {
-    const s = symNow(), L = lines()[s] || [], hit = L.map(x => ({ x, W: waitOf(s, x) })).filter(o => o.W.length), hot = !hit.length && L.length > 0 && !!G[s] && G[s].wait === true, d = done && done.s === s ? done : null, key = JSON.stringify([s, hit, L.length, hot, d && d.say, warn]); if (key === painted) return; painted = key; box.textContent = "";
+    const s = symNow(), L = lines()[s] || [], hit = L.map(x => ({ x, W: waitOf(s, x) })).filter(o => o.W.length), hot = !hit.length && L.length > 0 && !!G[s] && G[s].wait === true, d = done && done.s === s ? done : null, first = L.filter(x => x.at > 0).map(x => us(x.at)).sort()[0], g = G[s],
+      fail = hit.length || !first || first >= us() ? null : noMcp ? (g && g.from === first && !g.bad ? null : splFailNote(s, noMcp)) : (g && g.bad && g.from === first ? splFailNote(s, g.why) : null),
+      key = JSON.stringify([s, hit, L.length, hot, d && d.say, warn, fail]); if (key === painted) return; painted = key; box.textContent = "";
+    if (fail) { const b = el(box, "div", "slb"); el(b, "b", "", fail.title); el(b, "p", "", fail.text); el(b, "p", "slf", fail.tail); }
     if (d) { const b = el(box, "div", "slb"); el(b, "b", "", s + " 가격선에 분할을 반영했습니다"); el(b, "p", "", d.say); btn(el(b, "div", "slg"), "되돌리기", "undo", s); }
     if (hit.length) {
       const b = el(box, "div", "slb"), Z = []; hit.forEach(o => o.W.forEach(z => { if (!Z.some(y => y.date === z.date)) Z.push(z); })); Z.sort((p, q) => (p.date < q.date ? -1 : 1)); const sure = Z.every(z => z.ok), same = hit.some(o => o.W.some(z => z.date === us(o.x.at)));
@@ -68,7 +79,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (busy || document.hidden) return; const M = lines(), day = us(), now = Date.now(), at = {};
     Object.keys(M).forEach(s => { const d = M[s].filter(x => x.at > 0).map(x => us(x.at)).sort()[0]; if (d && d < day && !(G[s] && G[s].from === d && now - G[s].at < (G[s].bad ? SPH_AGAIN : SPH_EVERY))) at[s] = d; }); if (!Object.keys(at).length) return;
     busy = true;
-    try { const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; if (!mcp) return; Object.assign(G, await window.sphScan(mcp, at, mine)); Object.keys(G).forEach(s => { if (!M[s]) delete G[s]; }); try { localStorage.setItem(SPL_GOT, JSON.stringify(G)); } catch (e) { /* 이 화면을 닫을 때까지만 기억 */ } }
+    try { const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; if (!mcp) { if (!noMcp) { noMcp = splWhyNone(); painted = null; paint(); } return; } noMcp = ""; Object.assign(G, await window.sphScan(mcp, at, mine)); Object.keys(G).forEach(s => { if (!M[s]) delete G[s]; }); try { localStorage.setItem(SPL_GOT, JSON.stringify(G)); } catch (e) { /* 이 화면을 닫을 때까지만 기억 */ } }
     finally { busy = false; }
     window.dispatchEvent(new StorageEvent("storage", { key: PL_KEY }));
   }
