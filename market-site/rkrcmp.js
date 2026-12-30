@@ -5,7 +5,8 @@
 // 계산은 차트 탭 "수익과 흔들림을 함께 보면" 칸과 같은 함수(riskret.js rkrRows·rkrCut·rkrStats) — 두 화면 값이 늘 같다. 가격은 저장된 확정 일봉. 커넥터·db 는 부르지 않는다.
 // 지난 기록을 센 것일 뿐 — 앞으로의 수익·위험·확률·예측·점수·매수·매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
 // 2026-12-23 12:40: 표 아래 "두 종목 짝지어 보기"(#cmpRkrPair) — 고른 두 종목의 차이를 같은 날을 함께 다시 뽑아 잰 범위(rkcPairPick·rkcPair, 고른 짝은 기기에 기억 "cmp-rkr-pair").
-// 2026-12-30 10:31: "최대 낙폭" 칸 아래 "깊이 1에"(r.martin = riskret.js rkrMartin — 마틴 비율 방식, 오차 범위 없음, 정렬 키 아님).
+// 2026-12-30 10:31: "최대 낙폭" 칸 아래 "깊이 1에"(r.martin = riskret.js rkrMartin — 마틴 비율 방식, 정렬 키 아님).
+// 2026-12-30 12:10: 그 아래 "묶어 뽑으면 lo ~ hi"(r.mLo·mHi = riskret.js rkrBootOf 의 mLo·mHi — 차트 탭 칸과 같은 씨앗 · 같은 값, 0 판정 문턱 RKR_NEAR_M). 요약 문단 한 문장(rkcCount mn·mzero).
 // 2026-12-23 22:12: 표 아래 "수익과 흔들림 표 내보내기"(cmpexport.js kind "rkr") — 그린 줄을 그대로 넘긴다.
 // riskret.js·compare.js(cmpScope*·cmpColor·cddGoTo)·distcmp.js 다음에 불러온다. rkcPick·rkcRow·rkcSort·rkcCount 는 node 로 테스트할 수 있다(rkr* 함수가 전역에 있어야 한다).
 const RKC_KEYS = ["order", "total", "vol", "mdd", "sharpe", "sortino"], RKC_KEY = "cmp-rkr", RKC_MODE_KEY = "cmp-rkr-m", RKC_MODES = [["sharpe", "흔들림 1에"], ["sortino", "내린 쪽 1에"]], RKC_SPANS = [[126, "6개월"], [252, "1년"], [0, "전체"]], RKC_MIN = 60, RKC_PAIR_SHOW = 3, RKC_PAIR_KEY = "cmp-rkr-pair";   // RKC_MIN 은 riskret.js RKR_MIN 과 같은 값(하루 등락 60개 미만이면 세지 않음)
@@ -29,11 +30,13 @@ function rkcRow(sym, rows, span) {
     if (U && typeof rkrMartin === "function") r.martin = rkrMartin(S, U); }   // 2026-12-30 10:31: 낙폭 깊이 1 만큼에(마틴 비율 방식) — 차트 탭 칸과 같은 함수(riskret.js rkrMartin), 울서 0 이면 null
   r.cagr = S.cagr != null && S.n > RKR_YEAR ? S.cagr : null; r.zero = S.sharpe == null ? null : S.lo <= 0 && S.hi >= 0;
   // 블록 부트스트랩 범위(riskret.js rkrBootOf — 차트 탭 칸과 같은 씨앗이라 같은 값). bLo·bHi = 범위, bZero = 그 범위에 0 이 들었거나 끝이 0 에 바짝 붙었는지(rkrZero 가 "out" 이 아님 — 셀 수 없으면 null), bNear = 바짝 붙은 쪽인지 — 2026-12-23 10:31
-  r.bLo = null; r.bHi = null; r.bZero = null; r.bNear = null; r.sLo = null; r.sHi = null; r.sZero = null; r.sNear = null;
+  r.bLo = null; r.bHi = null; r.bZero = null; r.bNear = null; r.sLo = null; r.sHi = null; r.sZero = null; r.sNear = null; r.mLo = null; r.mHi = null; r.mZero = null; r.mNear = null;
   if (S.sharpe != null && typeof rkrBootOf === "function") { let B = null; try { B = rkrBootOf(sym, rkrCut(rkrRows(rows), span), null); } catch (e) { B = null; }
     if (B && B.lo != null) { r.bLo = B.lo; r.bHi = B.hi; const z = rkrZero(B.lo, B.hi); r.bZero = z !== "out"; r.bNear = z === "near"; }
     // 소르티노 방식의 묶음 범위(같은 벌로 함께 센 것, 문턱은 RKR_NEAR_S). sLo·sHi·sZero·sNear — 2026-12-23 11:00
-    if (B && B.sLo != null && S.sortino != null) { r.sLo = B.sLo; r.sHi = B.sHi; const z = rkrZero(B.sLo, B.sHi, RKR_NEAR_S); r.sZero = z !== "out"; r.sNear = z === "near"; } }
+    if (B && B.sLo != null && S.sortino != null) { r.sLo = B.sLo; r.sHi = B.sHi; const z = rkrZero(B.sLo, B.sHi, RKR_NEAR_S); r.sZero = z !== "out"; r.sNear = z === "near"; }
+    // 마틴 방식의 묶음 범위(같은 벌로 함께 센 것 — 다시 뽑은 등락으로 종가 길을 다시 만들어 울서를 다시 잼, 문턱 RKR_NEAR_M) — 2026-12-30 12:10
+    if (B && B.mLo != null && r.martin != null) { r.mLo = B.mLo; r.mHi = B.mHi; const z = rkrZero(B.mLo, B.mHi, typeof RKR_NEAR_M === "number" ? RKR_NEAR_M : 0.3); r.mZero = z !== "out"; r.mNear = z === "near"; } }
   return r;
 }
 // 값으로 줄을 세운다. 값이 없는 줄은 늘 맨 아래, 입력은 바꾸지 않는다. 같은 값이면 내 순서
@@ -51,6 +54,7 @@ function rkcCount(rows) {
     bn: R.filter(x => x.bZero != null).length, bzero: R.filter(x => x.bZero === true).map(x => x.sym), bdiff: R.filter(x => x.bZero != null && x.bZero !== x.zero).map(x => x.sym),   // 블록 부트스트랩 범위로 센 것: 셀 수 있었던 종목 수 · 0 이 든 종목 · 식으로 잰 범위와 결론이 다른 종목
     sn: L.filter(x => x.sZero != null).length, szero: L.filter(x => x.sZero === true).map(x => x.sym), sdiff: L.filter(x => x.sZero != null && x.bZero != null && x.sZero !== x.bZero).map(x => x.sym),   // 소르티노 방식 묶음 범위로 센 것: 셀 수 있었던 종목 수 · 0 이 들었거나 바짝 붙은 종목 · 샤프 방식 묶음 범위와 결론이 다른 종목
     spos: L.filter(x => x.sZero === false && x.sLo > 0).map(x => x.sym), sneg: L.filter(x => x.sZero === false && x.sHi < 0).map(x => x.sym),
+    mn: L.filter(x => x.mZero != null).length, mzero: L.filter(x => x.mZero === true).map(x => x.sym),   // 2026-12-30 12:10: 마틴 방식 묶음 범위를 셀 수 있었던 종목 수 · 0 이 들었거나 끝이 0 에 바짝 붙은 종목
     un: L.filter(x => x.ulcer != null).length, endUnder: L.filter(x => x.uwNow > 0).map(x => x.sym),   // 2026-12-30 08:31: 울서 지수를 센 종목 수 · 센 기간 마지막 날 그때까지의 고점보다 낮게 마친 종목
     pairs: R.length * (R.length - 1) / 2, apart, odd: L.filter(x => x.to !== k).map(x => x.sym), few: rows.filter(x => !x.ok).map(x => x.sym), part: L.filter(x => !x.full || x.from !== f0).map(x => x.sym) };
 }
@@ -205,9 +209,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       a.title = x.from + " 종가 → " + x.to + " 종가 " + pct(x.total, 2) + (x.cagr != null ? " · 1년에 " + pct(x.cagr, 2) + " 꼴" : ""); tr.appendChild(a);
       const v = make("td", x.vol.toFixed(1) + "%", "num"); v.appendChild(make("small", x.dvol.toFixed(1) + "%")); v.title = "변동성 " + x.vol.toFixed(2) + "% · 내린 쪽 흔들림 " + x.dvol.toFixed(2) + "% · 내린 날 " + x.nDown + " / " + x.n; tr.appendChild(v);
       const m = make("td", pct(x.mdd), "num " + (x.mdd < 0 ? "down" : "")); m.appendChild(make("small", x.mdd < 0 ? ymd(x.mddFrom) + " → " + ymd(x.mddTo) : "낙폭 없음"));
-      if (x.ulcer != null) { m.appendChild(make("small", "깊이·길이 " + x.ulcer.toFixed(1) + "%")); m.appendChild(make("small", "고점 아래 " + Math.round(x.share) + "%")); m.appendChild(make("small", "깊이 1에 " + rat(x.martin))); if (x.open) m.appendChild(make("small", "아직 못 되찾음", "rkcopen")); }   // 2026-12-30 08:31: 울서 지수 · 고점 아래 머문 날의 비율(최장 구간은 칸 설명 · 펼친 줄에) · 노란 "아직 못 되찾음" = 가장 긴 구간이 기간 끝까지 이어짐
+      if (x.ulcer != null) { m.appendChild(make("small", "깊이·길이 " + x.ulcer.toFixed(1) + "%")); m.appendChild(make("small", "고점 아래 " + Math.round(x.share) + "%")); m.appendChild(make("small", "깊이 1에 " + rat(x.martin))); if (x.mLo != null) m.appendChild(make("small", "묶어 뽑으면 " + rat(x.mLo) + " ~ " + rat(x.mHi), "rkcr rkcbt" + (x.mZero ? " rkcedge" : ""))); else if (x.martin != null) m.appendChild(make("small", "범위 못 셈")); if (x.open) m.appendChild(make("small", "아직 못 되찾음", "rkcopen")); }   // 2026-12-30 08:31: 울서 지수 · 고점 아래 머문 날의 비율(최장 구간은 칸 설명 · 펼친 줄에) · 노란 "아직 못 되찾음" = 가장 긴 구간이 기간 끝까지 이어짐
       m.title = "최대 낙폭 " + pct(x.mdd, 2) + (x.mdd < 0 ? " · " + x.mddFrom + " 종가 → " + x.mddTo + " 종가" : "") + " · 낙폭 1 만큼에 " + rat(x.perMdd)
-        + (x.ulcer != null ? " · 낙폭 깊이·길이(울서 지수) " + x.ulcer.toFixed(2) + "% · 낙폭 깊이 1 만큼에(마틴 비율 방식) " + rat(x.martin) + (x.martin == null ? "(고점 아래로 간 날 없음)" : "") + " · 고점 아래 머문 날 " + x.under + " / " + x.n + "일" + (x.run ? " · 최장 " + x.run + "거래일(" + x.runFrom + " 고점부터 " + (x.open ? "아직 못 되찾음" : x.runTo + "까지") + ")" : "") : ""); tr.appendChild(m);
+        + (x.ulcer != null ? " · 낙폭 깊이·길이(울서 지수) " + x.ulcer.toFixed(2) + "% · 낙폭 깊이 1 만큼에(마틴 비율 방식) " + rat(x.martin) + (x.martin == null ? "(고점 아래로 간 날 없음)" : x.mLo != null ? "(묶어 다시 뽑은 범위 " + rat(x.mLo) + " ~ " + rat(x.mHi) + (x.mNear ? " — 끝이 0 에 바짝 붙음" : x.mZero ? " — 0 포함" : "") + ")" : "(범위 못 셈)") + " · 고점 아래 머문 날 " + x.under + " / " + x.n + "일" + (x.run ? " · 최장 " + x.run + "거래일(" + x.runFrom + " 고점부터 " + (x.open ? "아직 못 되찾음" : x.runTo + "까지") + ")" : "") : ""); tr.appendChild(m);
       if (so) {   // 마지막 칸을 소르티노 방식으로(2026-12-23 11:00): 값 + 묶음 범위(식으로 잰 어림 범위는 없음)
         const q = make("td", rat(x.sortino), "num " + (x.sortino == null ? "" : x.sortino < 0 ? "down" : x.sortino > 0 ? "up" : ""));
         if (x.sortino != null) { if (x.sLo != null) { q.appendChild(make("small", rat(x.sLo) + " ~ " + rat(x.sHi), "rkcr rkcbt" + (x.sZero ? " rkcedge" : ""))); if (x.sZero) q.appendChild(make("small", x.sNear ? "0 에 바짝" : "0 포함", "rkcedge")); } else q.appendChild(make("small", "범위 못 셈")); }
@@ -232,12 +236,13 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + (C.pairs ? " 종목 쌍 " + C.pairs + "개 가운데 두 어림 범위가 겹치지 않는 쌍은 " + C.apart.length + "개" + (C.apart.length ? "(" + C.apart.slice(0, RKC_PAIR_SHOW).map(p => p[0] + " > " + p[1]).join(", ") + (C.apart.length > RKC_PAIR_SHOW ? " 등" : "") + ")" : "") + " — 나머지 쌍은 범위가 겹쳐 어느 쪽이 높았다고 말하기 어렵습니다." : "")
       + (C.bn ? " 20거래일씩 묶어 다시 뽑은 범위(블록 부트스트랩)로는 0 이 들었거나 끝이 0 에 바짝 붙은 종목 " + C.bzero.length + "개" + names(C.bzero) + " / " + C.bn + "개" + (C.bdiff.length ? " — 두 방법의 결론이 다른 종목 " + C.bdiff.length + "개" + names(C.bdiff) + "는 0 과 구분된다고 말하기 어렵습니다." : " — 두 방법의 결론이 같습니다.") : "")
       + (C.few.length ? " 표본이 모자란 종목: " + C.few.join("·") + "." : "");
+    if (C.mn) sum.textContent += " \"깊이 1에\"(마틴 비율 방식)를 묶어 다시 뽑은 범위로는 0 이 들었거나 끝이 0 에 바짝 붙은 종목 " + C.mzero.length + "개" + names(C.mzero) + " / " + C.mn + "개(지난 기록일 뿐 앞으로의 수익이 아님).";   // 2026-12-30 12:10
     if (C.un) sum.textContent += " 센 기간 마지막 날 그때까지의 고점보다 낮게 마친 종목 " + C.endUnder.length + "개" + names(C.endUnder) + " / " + C.un + "개(최대 낙폭 칸 아래 \"깊이·길이\" · \"고점 아래\" 참고).";   // 2026-12-30 08:31
     if (C.part.length || C.odd.length) { warn.hidden = false; warn.textContent = (C.part.length ? "지나온 시기가 짧은 종목(" + C.part.join("·") + ")" : "") + (C.part.length && C.odd.length ? ", " : "") + (C.odd.length ? "마지막 거래일이 다른 종목(" + C.odd.join("·") + ")" : "")
       + "은 다른 종목과 센 날짜 범위가 달라 나란히 견주기 어렵습니다 — 기간 등락 아래 노란 글씨가 그 종목이 센 범위입니다."; }
     try { paintPair(); } catch (e) { const pr0 = $id("cmpRkrPair"); if (pr0) pr0.hidden = true; }
     foot.textContent = "기간 등락 = 첫 종가 → 마지막 종가(기록이 1년을 넘으면 아래에 \"1년에 몇 % 꼴\"). 변동성 = 하루 등락률(전일 종가 대비)의 표본 표준편차 × √252, 아래 작은 글씨 = 내린 쪽 흔들림(0% 아래로 내린 날의 등락만 제곱해 전체 날 수로 나눈 뒤 √ · × √252). "
-      + "최대 낙폭 = 기간 안 고점에서 저점까지 가장 깊었던 하락과 그 날짜. 그 아래 \"깊이·길이\" = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균 낸 뒤 √(흔히 울서 지수라 부름 — 가장 깊은 한 점만 보는 최대 낙폭과 달리 얼마나 깊이 · 오래 고점 아래 있었는지를 함께 담음, 0 = 날마다 고점에서 마침), \"고점 아래\" = 그때까지의 최고 종가보다 낮게 마친 날의 비율(고점 아래로 가장 길게 이어진 거래일 수는 칸을 길게 누르거나 줄을 펼치면 보임, 노란 \"아직 못 되찾음\" = 그 가장 긴 구간이 기간 끝까지 이어짐). \"깊이 1에\" = (하루 평균 등락 × 252) ÷ 깊이·길이(울서 지수) — 흔히 마틴 비율(울서 성과 지수)이라 부르며 차트 탭 \"낙폭 깊이 1 만큼에\"와 같은 셈(무위험 금리 0%, 고점 아래로 간 날이 없으면 \"—\"). 이 비율에는 어림 범위 · 묶음 범위를 세지 않아 종목 사이 값 차이가 우연인지 가릴 수 없습니다. 고점은 센 기간 첫날부터만 봅니다 — 그 전 고점은 모름. "
+      + "최대 낙폭 = 기간 안 고점에서 저점까지 가장 깊었던 하락과 그 날짜. 그 아래 \"깊이·길이\" = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균 낸 뒤 √(흔히 울서 지수라 부름 — 가장 깊은 한 점만 보는 최대 낙폭과 달리 얼마나 깊이 · 오래 고점 아래 있었는지를 함께 담음, 0 = 날마다 고점에서 마침), \"고점 아래\" = 그때까지의 최고 종가보다 낮게 마친 날의 비율(고점 아래로 가장 길게 이어진 거래일 수는 칸을 길게 누르거나 줄을 펼치면 보임, 노란 \"아직 못 되찾음\" = 그 가장 긴 구간이 기간 끝까지 이어짐). \"깊이 1에\" = (하루 평균 등락 × 252) ÷ 깊이·길이(울서 지수) — 흔히 마틴 비율(울서 성과 지수)이라 부르며 차트 탭 \"낙폭 깊이 1 만큼에\"와 같은 셈(무위험 금리 0%, 고점 아래로 간 날이 없으면 \"—\"). 그 아래 \"묶어 뽑으면\" = 하루 등락을 20거래일씩 묶어 1,000번 다시 뽑을 때마다 종가 길을 다시 만들어 울서 지수까지 다시 잰 범위(차트 탭과 같은 값, 식으로 잰 어림 범위는 없음, 하루 등락 100개 이상일 때만 · 못 세면 \"범위 못 셈\"). 이 범위는 위쪽으로 길게 늘어지고 위 끝은 다시 뽑을 때마다 1 안팎 흔들립니다. 노란 글씨 = 범위에 0 이 들었거나 끝이 0 에서 0.3 안쪽으로 바짝 붙음. 범위끼리 견줄 뿐 종목 사이 순위가 아니며, 범위가 없으면 값 차이가 우연인지 가릴 수 없습니다. 고점은 센 기간 첫날부터만 봅니다 — 그 전 고점은 모름. "
       + "\"흔들림 1에\" = (하루 평균 등락 × 252) ÷ 변동성 — 흔히 샤프 비율이라 부르는 셈법이며 무위험 금리는 0% 로 두었습니다. 아래 작은 글씨 = 어림 범위(값 ± 1.96 × 표준오차, 표준오차 = √((1 + 하루 비율² ÷ 2) ÷ 날 수) × √252). "
       + "날마다의 등락이 서로 독립이라고 본 어림이라 실제 불확실성은 더 클 수 있고, 범위에 0 이 들면 노란 글씨로 \"0 포함\"이라 적습니다. 그 아래 둘째 범위(묶음 범위) = 하루 등락을 20거래일씩 이어진 묶음으로 1,000번 다시 뽑아 잰 범위(블록 부트스트랩, 아래 2.5% ~ 위 2.5%) — 며칠씩 이어지는 흐름을 묶음 안에 그대로 둔 채 잰 것이며, 0 이 들었거나 끝이 0 에 0.2 안쪽으로 바짝 붙으면 노랗게 적습니다(다시 뽑기는 난수라 끝값이 0.1 안팎 달라질 수 있음. 20거래일·1,000번은 정해 둔 관습값, 하루 등락 100개 이상일 때만 셈). 1년 남짓한 기록으로는 이 범위가 넓어 종목 사이 크고 작음을 가리기 어렵습니다. "
       + "위 \"내린 쪽 1에\"를 누르면 마지막 칸이 소르티노 방식 = (하루 평균 등락 × 252) ÷ 내린 쪽 흔들림으로 바뀌고, 아래 작은 글씨는 같은 벌(같은 날)로 다시 뽑아 잰 묶음 범위입니다 — 이 셈법은 식으로 잰 어림 범위가 없고, 값이 더 크게 나오는 만큼 끝값도 더 흔들려 0 에 " + (typeof RKR_NEAR_S === "number" ? RKR_NEAR_S : 0.5) + " 안쪽으로 붙으면 노랗게 적습니다. "
