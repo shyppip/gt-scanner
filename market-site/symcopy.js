@@ -8,6 +8,7 @@
 // 주봉 뒤 1 · 4주 한 줄(2026-12-28 05:31 개발 작업, sycCdlWkFwd): 주봉 한 줄 바로 다음에 candle.js cdlWkFwd(끝난 주 전체)로 마지막 끝난 주 모양이 나온 주 뒤 1주 · 4주 등락을 적는다(차트 탭 "주봉 모양이 나온 주 뒤 1 · 4주" 표와 같은 값, 새 기준 없음).
 // 주봉 캔들 한 줄(2026-12-28 03:10 개발 작업, sycCdlWk): 캔들 묶음의 "최근 N거래일에 나온 모양" 다음에 candle.js cdlWeek 의 이번 주 · 끝난 주 모양과 끝난 주 최근 52주 모양별 번 수를 한 줄로 적는다(차트 탭 #chartCdlWk 와 같은 값).
 // 크게 오른 날 · 내린 날 뒤 묶음(2026-12-29 15:50 개발 작업, sycBmv): 캔들 묶음 다음 칸. bigmove.js bmvTable(최근 1년 · 발표 날 포함) · bmvWkTable(끝난 주) 결과를 글로만 옮김(새 기준 없음).
+// 수익과 흔들림 묶음(2026-12-30 09:31 개발 작업, sycRkr): 등락 분포 칸 다음. riskret.js rkrStats · rkrUw(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // 등락 분포 묶음(2026-12-30 05:11 개발 작업, sycRtd): 다음 날 칸 다음. retdist.js rtdRets · rtdStats · rtdPlace · rtdShape(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // 다음 날 묶음(2026-12-29 23:11 개발 작업, sycNxd): 크게 오른 날 칸 다음. nextday.js nxdCond · nxdAcf · nxdVr · nxdMkt · nxdVolMkt · nxdCondReg(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // 같은 테마 ETF 줄(2026-12-28 14:50 개발 작업, sycThemeEtf): "내 브리핑" 칸 끝에 보고서 탭에서 이미 받은 테마 ETF 일봉(rptetf.js window.rteGot)으로 기준일 뒤 등락 · 같은 구간 QQQ · 이 종목과 차이. 받기 전이면 받는 곳 안내 한 줄.
@@ -238,6 +239,24 @@ function sycRtd(R, P) {
   out.push("기준은 차트 탭 “등락 분포” 칸과 같음(이 글은 늘 최근 1년 · 하루 · 5 · 20거래일, 확정 종가 · 분할 조정 · 배당 미반영, 지금 가격 안 넣음) · 표준오차는 날마다 서로 독립인 종 모양을 가정해 두꺼운 꼬리 자료에선 작게 나올 수 있음 · 5 · 20거래일은 겹쳐 세어 판단 말을 붙이지 않음 · 지난 기록을 센 것일 뿐 앞으로의 범위 · 확률 · 예측 아님");
   return out;
 }
+// 수익과 흔들림 묶음(2026-12-30 09:31 개발 작업, sycRkr): 등락 분포 칸 다음. riskret.js rkrRows · rkrCut · rkrSame · rkrStats · rkrUw(늘 최근 1년)를 그대로 불러
+// 기간 등락 · 변동성 · 최대 낙폭과 낙폭 깊이·길이(울서 지수) · 고점 아래 머문 날 · 가장 길게 이어진 구간을 적고, QQQ 가 같은 날짜 범위로 있으면 같은 값을 한 줄 더. 새 셈 없음.
+// R: sycRows 결과, Q: QQQ 일봉(없으면 null), P: cxpPct, sym: 종목. → 글 줄 배열. 화면에서 고른 기간(6개월 · 1년 · 전체)은 따르지 않는다(글에 밝힘)
+const SYC_RKR_SPAN = 252;
+function sycRkr(R, Q, P, sym) {
+  if (typeof rkrCut !== "function" || typeof rkrStats !== "function" || typeof rkrUw !== "function" || typeof rkrRows !== "function") return ["수익과 흔들림 계산을 불러오지 못함"];
+  const MIN = typeof RKR_MIN === "number" ? RKR_MIN : 60, REF = typeof RKR_REF === "string" ? RKR_REF : "QQQ", X = rkrCut(rkrRows(R), SYC_RKR_SPAN), S = rkrStats(X);
+  if (!S || S.n < MIN) return ["표본 부족: 하루 등락을 " + (S ? S.n : 0) + "개밖에 셀 수 없음(" + MIN + "개 이상일 때 셈)"];
+  const v = x => x.toFixed(1) + "%", uw = U => !U ? "낙폭 깊이·길이: 셀 수 없음" : "낙폭 깊이·길이(울서 지수) " + U.ulcer.toFixed(2) + "% · 고점 아래 머문 날 " + U.under + " / " + U.n + "일(" + Math.round(U.share) + "%)"
+    + (U.run ? " · 가장 길게 " + U.run + "거래일(" + U.runFrom + " 고점부터 " + (U.open ? "기간 끝까지 아직 못 되찾음" : U.runTo + "까지") + ")" : " · 날마다 고점에서 마침");
+  const line = (t, A) => t + " 기간 등락 " + P(A.total) + " · 변동성(1년 치) " + v(A.vol) + " · 최대 낙폭 " + P(A.mdd) + (A.mdd < 0 ? "(" + A.mddFrom + " → " + A.mddTo + ")" : "");
+  const out = [line((S.n === SYC_RKR_SPAN ? "최근 1년" : "저장된 기록 전체(1년보다 짧음)") + "(" + S.from + " ~ " + S.to + ", 하루 등락 " + S.n + "개):", S), uw(rkrUw(X))];
+  if (sym !== REF && Q) { const rb = rkrSame(rkrRows(Q), S.from, S.to), T = rkrStats(rb);
+    if (T && T.from === S.from && T.to === S.to && T.n >= MIN) out.push(line("같은 날짜 범위의 " + REF + ":", T), "   " + REF + " " + uw(rkrUw(rb)));
+    else out.push(REF + " 일봉이 같은 날짜 범위로 없어 나란히 적지 않음"); }
+  out.push("기준은 차트 탭 “수익과 흔들림을 함께 보면” 칸과 같음(이 글은 늘 최근 1년, 확정 종가 · 분할 조정 · 배당 미반영, 지금 가격 안 넣음) · 울서 지수 = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균한 값의 제곱근(깊이 빠질수록 · 오래 머물수록 커짐) · 고점은 센 기간 첫날부터만 봄 · 고점과 같게 마치면 되찾은 것으로 셈 · 지난 기록의 모양일 뿐 앞으로의 위험 · 예측 아님");
+  return out;
+}
 // 끝 5% 평균 한 줄(2026-12-30 07:10 개발 작업, sycRtdTail): 차트 탭 "등락 분포" 칸의 #chartRtdTail 줄과 같은 함수(retdist.js rtdTail, 5% · 10개 이상)로
 // 아래 · 위 5% 경계 너머 날들의 평균과 경계와의 차이를 글로 옮김. W: rtdWindow 결과([{d, r}]). → 글 줄 배열(1줄). 새 기준 없음
 function sycRtdTail(W) {
@@ -324,6 +343,7 @@ function sycText(o) {
   head("크게 오른 날 · 내린 날 뒤"); L.push(...sycBmv(R, P));   // 2026-12-29 15:50: bigmove.js bmvTable · bmvWkTable 그대로
   head("오른 날 · 내린 날 다음 날"); L.push(...sycNxd(R, P, o.spy ? sycRows(o.spy) : null, o.q ? sycRows(o.q) : null, o.sym));   // 2026-12-29 23:11: nextday.js 그대로
   head("등락 분포(지난 기록)"); L.push(...sycRtd(R, P));   // 2026-12-30 05:11: retdist.js 그대로
+  head("수익과 흔들림(지난 기록)"); L.push(...sycRkr(R, o.q ? sycRows(o.q) : null, P, o.sym));   // 2026-12-30 09:31: riskret.js rkrStats · rkrUw 그대로
 
   head("실적"); const f = o.fin || {}, F = f.F;
   if (o.etf) L.push("ETF 라 회사 실적이 없음");
@@ -361,7 +381,7 @@ function sycBriefAge(A) {
   if (A.stale) L.push("주의: 이 브리핑은 " + A.text + "에 가져온 뒤로 바뀌지 않음 — 역할 · 촉매 · 다음 일정이 지금과 다를 수 있음(원문 최신 요약 확인 필요)");
   return L;
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_RTD_SPAN, sycRtd, sycRtdTail, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_RTD_SPAN, sycRtd, sycRtdTail, SYC_RKR_SPAN, sycRkr, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
