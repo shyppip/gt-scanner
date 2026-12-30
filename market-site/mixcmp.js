@@ -32,7 +32,13 @@ function mxcCalc(items, n, baseRows, dd) {
   if (B.size && D.every(d => B.has(d))) { const v = D.map(d => ({ d, c: B.get(d) / B.get(a) * 100 })), q = dd(v, 0); out.base = { val: v, r: v[n].c - 100, mdd: q.mdd ? q.mdd.pct : 0, vol: q.vol }; }
   return out;
 }
-if (typeof module !== "undefined") module.exports = { mxcParse, mxcOf, mxcStep, mxcCalc };
+// 2026-12-30 21:10 개발 작업: 표 내보내기(cmpexport.js kind "mxc")에 넘길 줄 — mxcCalc 결과에서 값만 옮긴다(새 계산 없음).
+// w = 정한 몫, on = 몫이 1 이상, short = 일봉이 짧아 빠짐, ok = 섞은 셈에 들어감
+function mxcPack(sym, w, C) {
+  const x = C && C.ok ? C.each.find(k => k.sym === sym) : null;
+  return { sym, w, on: w > 0, short: !!(C && C.short && C.short.includes(sym)), ok: !!x, w0: x ? x.w0 : null, w1: x ? x.w1 : null, r: x ? x.r : null, mdd: x ? x.mdd : null, vol: x ? x.vol : null, add: x ? x.add : null };
+}
+if (typeof module !== "undefined") module.exports = { mxcParse, mxcOf, mxcStep, mxcCalc, mxcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { w: null, n: 252 };
@@ -127,7 +133,12 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "종목별 평균 = 한 종목씩 따로 담았을 때 값을 처음 비중으로 평균한 것으로, 서로 다른 날 움직이면 섞은 값이 이보다 작아지고, 크게 오른 한 종목의 비중이 커지면 섞은 낙폭이 오히려 더 깊을 수도 있습니다. "
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)" + (C.ok ? " " + ymd(C.from) + " → " + ymd(C.to) + "(" + C.n + "거래일)" : "") + ". 수수료·환율·세금은 넣지 않았습니다. 지금 관심종목은 이미 알려진 결과를 보고 고른 것일 수 있어 지난 등락이 좋게 보이기 쉽습니다. "
       + "정한 몫은 이 기기에만 기억합니다. 지난 기록의 계산일 뿐 비중을 권하는 것이 아니며 매수·매도 추천이 아닙니다.";
+    give({ scope: "관심종목", sort: "내 순서", rows: syms.map(s => mxcPack(s, mxcOf(S.w, s), C)),
+      mxc: { n: S.n, spanName: lab, ok: C.ok, why: C.ok ? "" : C.why, short: C.short.slice(), from: C.ok ? C.from : null, to: C.ok ? C.to : null, r: C.ok ? C.r : null,
+        mdd: C.ok && C.mdd ? { pct: C.mdd.pct, peakD: C.mdd.peakD, troughD: C.mdd.troughD, rec: C.mdd.rec } : null, vol: C.ok ? C.vol : null, mddAvg: C.ok ? C.mddAvg : null, volAvg: C.ok ? C.volAvg : null,
+        base: C.ok && C.base ? { sym: MXC_BASE, r: C.base.r, mdd: C.base.mdd, vol: C.base.vol } : null, saved: !!S.w, sum: sum.textContent } });
   }
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("mxc", info); } catch (e) { /* 내보내기만 못 함 */ } };   // 2026-12-30 21:10: 표 내보내기
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 칸이 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
   document.addEventListener("books-ready", () => setTimeout(later, 0));
