@@ -14,7 +14,8 @@ const CGO_MAP = [
   ["hlco", "신고가 · 신저가 뒤 움직임"], ["hdco", "들고 있었다면"], ["krco", "원화로 보면"],
   ["mcco", "MACD 가 신호선을 넘은 날 뒤"], ["mvco", "이동평균선과의 거리"], ["mpco", "오늘 움직임, 시장 몫과 종목 몫"],
   ["rkco", "수익과 흔들림을 함께 보면"], ["stco", "연속 오른 날 · 내린 날"], ["vsco", "거래량 많았던 날 뒤 움직임"],
-  ["vrco", "요즘 흔들림, 예전과 견주면"], ["wyco", "한 주 단위로 보면"], ["wkco", "요일별 하루 등락"], ["ytco", "올해 들어 · 분기별로 보면"]
+  ["vrco", "요즘 흔들림, 예전과 견주면"], ["wyco", "한 주 단위로 보면"], ["wkco", "요일별 하루 등락"], ["ytco", "올해 들어 · 분기별로 보면"],
+  ["dfco", "고점에서 떨어진 뒤"]   // 2026-12-31 07:31 추가(dfpcmp.js 표)
 ];
 // 2026-12-28 08:50: 갭 · 신고가 · 거래량 표도 — gapcmp.js gpcGoPre → gap.js gapSetSpan, hilocmp.js hlcGoPre → hilo.js hilSetLook, volcmp.js vscGoPre → volspike.js vspSetSpan.
 // 2026-12-28 09:11: 하루 폭 · 분포 · 연속 · 요일 표도 — daycmp.js dpcGoPre → dayrange.js drgSetSpan, distcmp.js dscGoPre → retdist.js rtdSetPick(기간 · 며칠 뒤),
@@ -27,7 +28,9 @@ const CGO_MAP = [
 const CGO_PRE = { adco: "adcGoPre", mcco: "mccGoPre", gpco: "gpcGoPre", hlco: "hlcGoPre", vsco: "vscGoPre",
   dpco: "dpcGoPre", dsco: "dscGoPre", stco: "stcGoPre", wkco: "wkcGoPre",
   dcco: "dccGoPre", hdco: "hdcGoPre", vrco: "vrcGoPre", rkco: "rkcGoPre",
-  wyco: "wycGoPre", mvco: "mvcGoPre", krco: "krcGoPre", emopen: "emcGoPre" };
+  wyco: "wycGoPre", mvco: "mvcGoPre", krco: "krcGoPre", emopen: "emcGoPre",
+  dfco: "dfcGoPre" };
+// 2026-12-31 07:31: 고점에서 떨어진 뒤 표도 — dfpcmp.js dfcGoPre → dropfrom.js dfpSetCut(−5 · −10 · −15 · −20 · −30%). 범위(관심종목 · 고른 종목)는 차트 칸에 없어 맞추지 않음.
 // 누른 단추의 dataset → {sym, card, k} | null (k = 맞은 속성 이름, 2026-12-28 08:33 추가). 앞에서부터 처음 맞는 속성 하나만 본다. 티커 모양(영문 대문자 · 숫자 · . -, 1~10자)이 아니면 null
 function cgoPick(ds, map) {
   if (!ds) return null;

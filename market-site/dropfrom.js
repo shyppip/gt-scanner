@@ -99,6 +99,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       + "가격: 저장된 확정 일봉 " + T.from + " ~ " + T.last.d + "(분할 조정, 배당 미반영). 이 기간의 시장 흐름이 그대로 담긴 지난 기록일 뿐 앞으로도 되찾는다는 뜻이 아니며, 매수·매도 추천이 아닙니다.");
   }
   window.paintChartDfp = paint;
+  // 2026-12-31 07:31 개발 작업: 비교 탭 "고점에서 떨어진 뒤" 표 종목 이름을 누를 때 표의 폭을 이 칸에도 맞춘다(cmpgo.js CGO_PRE → dfpcmp.js dfcGoPre).
+  //   폭 목록(DFP_CUTS)에 없는 값은 무시. 같은 폭이어도 "더 보기"(all)는 접어 처음 모양으로. 기억(localStorage)도 그 폭으로
+  window.dfpSetCut = v => { const n = +v; if (v == null || v === "" || !DFP_CUTS.includes(n)) return; if (n === cut && !all) return; cut = n; all = false;
+    try { localStorage.setItem(KEY, String(cut)); } catch (e) { /* 기억만 못 함 */ } try { paint(); } catch (e) { /* 다음에 그릴 때 맞춰짐 */ } };
   if (typeof window.paintChartMon === "function") { const prev = window.paintChartMon; window.paintChartMon = function () { try { prev(); } finally { try { paint(); } catch (e) { /* 이 칸이 실패해도 차트는 그대로 */ } } }; }
   setInterval(() => { if (document.hidden || typeof currentTab === "undefined" || currentTab !== "chart" || !shown || !T0) return; const box = document.getElementById("chartDfp"); if (box && !box.hidden) { try { nowLine(box, T0); } catch (e) {} } }, 3000);
 })();

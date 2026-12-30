@@ -126,4 +126,6 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     if (e.target.closest("[data-cscope],#cmpPick")) setTimeout(later, 0);
     else if (go) { setCut(+go.dataset.cut); if (typeof showTab === "function") showTab("compare"); if (typeof cddGoTo === "function") cddGoTo("cmpDfpBox"); } }, true);   // 누른 버튼이 다시 그려지며 사라지므로 먼저(capture) 듣는다
   document.addEventListener("books-ready", () => setTimeout(later, 0));
+  // 2026-12-31 07:31 개발 작업: 종목 이름을 눌러 차트 칸으로 갈 때(cmpgo.js CGO_MAP dfco · CGO_PRE) 표에서 고른 폭을 차트 칸(dropfrom.js)에도 맞춤
+  window.dfcGoPre = () => { if (typeof window.dfpSetCut === "function") window.dfpSetCut(S0.cut); };
 })();
