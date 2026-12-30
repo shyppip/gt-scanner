@@ -61,6 +61,10 @@ const RKR_BLOCK = 20, RKR_BOOT = 1000, RKR_BOOT_BLOCKS = 5, RKR_NEAR = 0.2;
 // — MU 1년(252개)으로 씨앗 40개를 바꿔 보니 끝값의 표준편차가 0.11 ~ 0.24 이었다(2026-12-23 잰 값). 그래서 "바짝 붙음" 문턱을 따로 RKR_NEAR_S(0.5, 그 흔들림의 2배쯤)로 둔다. 결과를 보고 바꾸지 않는다(규칙 7-9).
 // 다시 뽑은 벌에 내린 날이 하나도 없으면 그 벌은 셀 수 없다(null) — 셀 수 있었던 벌이 RKR_BOOT_OK(90%)에 못 미치면 범위를 내지 않는다.
 const RKR_NEAR_S = 0.5, RKR_BOOT_OK = 0.9;
+// 마틴 방식("낙폭 깊이 1 만큼에")의 묶음 범위(2026-12-30 11:51 개발 작업): 같은 벌(같은 날)로 함께 센다 — 다시 뽑은 등락으로 종가 길을 다시 만들어 울서 지수를 다시 잰다(rkrMartinOf).
+// 값이 한쪽(위)으로 길게 늘어져, 1년(252개) 범위의 위 끝은 씨앗에 따라 많이 흔들리고 아래 끝은 덜 흔들린다 — 씨앗 40개를 바꿔 보니 아래 끝 표준편차 MU 0.14 · NVDA 0.06 · QQQ 0.05, 위 끝 MU 1.43 · NVDA 0.69 · QQQ 1.02(2026-12-30 잰 값).
+// 0 에 가까운 쪽은 이 셋 모두 아래 끝이라 "바짝 붙음" 문턱을 RKR_NEAR_M(0.3, 아래 끝 흔들림의 2배쯤)으로 둔다. 결과를 보고 바꾸지 않는다(규칙 7-9).
+const RKR_NEAR_M = 0.3;
 // 범위와 0 의 사이: "in" = 0 이 듦 · "near" = 벗어났지만 끝이 0 에서 RKR_NEAR 안쪽 · "out" = 그보다 멀리 벗어남 · null = 범위 없음
 function rkrZero(lo, hi, near) { if (lo == null || hi == null) return null; if (lo <= 0 && hi >= 0) return "in"; return Math.min(Math.abs(lo), Math.abs(hi)) < (near == null ? RKR_NEAR : near) ? "near" : "out"; }
 function rkrRets(R) { const r = []; for (let i = 1; i < R.length; i++) r.push(R[i].c / R[i - 1].c - 1); return r; }
@@ -71,6 +75,9 @@ function rkrRand(seed) { let a = seed >>> 0; return function () { a = (a + 0x6D2
 function rkrSharpeOf(r) { const n = r.length; if (n < 2) return null; let m = 0; for (let i = 0; i < n; i++) m += r[i]; m /= n; let v = 0; for (let i = 0; i < n; i++) v += (r[i] - m) * (r[i] - m); const sd = Math.sqrt(v / (n - 1)); return sd > 0 ? m / sd * Math.sqrt(RKR_YEAR) : null; }
 // 하루 등락 묶음 → "내린 쪽 1 만큼에"(rkrStats 의 sortino 와 같은 셈: 하루 평균 × 252 ÷ (√(내린 날 등락² 합 ÷ 전체 날 수) × √252)). 내린 날이 없으면 null
 function rkrSortinoOf(r) { const n = r.length; if (n < 2) return null; let m = 0, q = 0; for (let i = 0; i < n; i++) { m += r[i]; if (r[i] < 0) q += r[i] * r[i]; } m /= n; const dsd = Math.sqrt(q / n); return dsd > 0 ? m / dsd * Math.sqrt(RKR_YEAR) : null; }
+// 하루 등락 묶음 → "낙폭 깊이 1 만큼에"(마틴 비율 방식, 2026-12-30 11:51 개발 작업). 등락을 1 에서부터 차례로 곱해 종가 길을 다시 만든 뒤
+// rkrUw 와 같은 셈(첫 값을 첫 고점으로, 고점과 같거나 넘으면 되찾음, 낙폭² 합 ÷ 날 수의 √)으로 울서 지수를 재고, (하루 평균 × 252 × 100) ÷ 울서 지수. 원래 등락을 넣으면 rkrMartin(rkrStats, rkrUw) 와 같은 값. 울서 0 이면 null
+function rkrMartinOf(r) { const n = r.length; if (n < 2) return null; let m = 0, c = 1, peak = 1, sq = 0; for (let i = 0; i < n; i++) { m += r[i]; c *= 1 + r[i]; if (c >= peak) peak = c; else { const dd = (c / peak - 1) * 100; sq += dd * dd; } } m /= n; const u = Math.sqrt(sq / n); return u > 0 ? m * RKR_YEAR * 100 / u : null; }
 // 정렬된 값의 분위수(선형 보간 — numpy percentile 기본과 같음)
 function rkrQ(sorted, q) { const n = sorted.length; if (!n) return null; const p = (n - 1) * q, i = Math.floor(p), f = p - i; return i + 1 < n ? sorted[i] + (sorted[i + 1] - sorted[i]) * f : sorted[i]; }
 // 다시 뽑은 한 벌의 자리(index) — 길이 n, 묶음 L 개씩. 시작 자리는 0 ~ n − L 가운데 고르게
@@ -80,18 +87,22 @@ function rkrBootIdx(n, L, rnd) { const idx = [], starts = n - L + 1; while (idx.
 // 소르티노 방식도 같은 벌로 함께 센다: sLo·sHi·sUsed, 짝이 있으면 sLo2·sHi2·sdLo·sdHi·sdUsed(셀 수 있었던 벌이 RKR_BOOT_OK 에 못 미치면 그 범위는 null). 난수를 더 쓰지 않으므로 샤프 방식 범위는 예전 값 그대로다
 function rkrBoot(r, r2, block, B, seed) {
   const n = r.length, L = Math.min(block || RKR_BLOCK, n), times = B || RKR_BOOT; if (n < RKR_BOOT_BLOCKS * (block || RKR_BLOCK)) return null;
-  const pair = Array.isArray(r2) && r2.length === n, rnd = rkrRand(seed >>> 0), a = [], b = [], d = [], sa = [], sb = [], sd = [], x = new Array(n), y = pair ? new Array(n) : null;
+  const pair = Array.isArray(r2) && r2.length === n, rnd = rkrRand(seed >>> 0), a = [], b = [], d = [], sa = [], sb = [], sd = [], ma = [], mb = [], md = [], x = new Array(n), y = pair ? new Array(n) : null;
   for (let k = 0; k < times; k++) {
     const idx = rkrBootIdx(n, L, rnd); for (let i = 0; i < n; i++) { x[i] = r[idx[i]]; if (pair) y[i] = r2[idx[i]]; }
     const s1 = rkrSharpeOf(x), s2 = pair ? rkrSharpeOf(y) : null; if (s1 != null) a.push(s1); if (s2 != null) b.push(s2); if (s1 != null && s2 != null) d.push(s1 - s2);
     const t1 = rkrSortinoOf(x), t2 = pair ? rkrSortinoOf(y) : null; if (t1 != null) sa.push(t1); if (t2 != null) sb.push(t2); if (t1 != null && t2 != null) sd.push(t1 - t2);
+    const u1 = rkrMartinOf(x), u2 = pair ? rkrMartinOf(y) : null; if (u1 != null) ma.push(u1); if (u2 != null) mb.push(u2); if (u1 != null && u2 != null) md.push(u1 - u2);   // 마틴 방식(2026-12-30 11:51) — 난수를 더 쓰지 않음
   }
-  const num = (p, q) => p - q; a.sort(num); b.sort(num); d.sort(num); sa.sort(num); sb.sort(num); sd.sort(num);
+  const num = (p, q) => p - q; a.sort(num); b.sort(num); d.sort(num); sa.sort(num); sb.sort(num); sd.sort(num); ma.sort(num); mb.sort(num); md.sort(num);
   const out = { block: L, B: times, used: a.length, lo: rkrQ(a, 0.025), hi: rkrQ(a, 0.975), lo2: null, hi2: null, dLo: null, dHi: null, dUsed: 0 };
   if (pair) { out.lo2 = rkrQ(b, 0.025); out.hi2 = rkrQ(b, 0.975); out.dLo = rkrQ(d, 0.025); out.dHi = rkrQ(d, 0.975); out.dUsed = d.length; }
   const okN = times * RKR_BOOT_OK, sOk = sa.length >= okN;
   out.sUsed = sa.length; out.sLo = sOk ? rkrQ(sa, 0.025) : null; out.sHi = sOk ? rkrQ(sa, 0.975) : null; out.sLo2 = null; out.sHi2 = null; out.sdLo = null; out.sdHi = null; out.sdUsed = 0;
   if (pair) { if (sb.length >= okN) { out.sLo2 = rkrQ(sb, 0.025); out.sHi2 = rkrQ(sb, 0.975); } if (sd.length >= okN) { out.sdLo = rkrQ(sd, 0.025); out.sdHi = rkrQ(sd, 0.975); } out.sdUsed = sd.length; }
+  const mOk = ma.length >= okN;   // 마틴 방식 범위(2026-12-30 11:51): 울서 0 인 벌은 셀 수 없음 — 셀 수 있었던 벌이 RKR_BOOT_OK 에 못 미치면 null
+  out.mUsed = ma.length; out.mLo = mOk ? rkrQ(ma, 0.025) : null; out.mHi = mOk ? rkrQ(ma, 0.975) : null; out.mLo2 = null; out.mHi2 = null; out.mdLo = null; out.mdHi = null; out.mdUsed = 0;
+  if (pair) { if (mb.length >= okN) { out.mLo2 = rkrQ(mb, 0.025); out.mHi2 = rkrQ(mb, 0.975); } if (md.length >= okN) { out.mdLo = rkrQ(md, 0.025); out.mdHi = rkrQ(md, 0.975); } out.mdUsed = md.length; }
   return out;
 }
 // 종가 묶음 R(rkrCut 을 거친 것)과 견줄 종가 묶음 R2(같은 날짜 범위, 없으면 null) → rkrBoot. 같은 물음은 한 번만 센다(render 때마다 다시 뽑지 않음)
@@ -103,7 +114,7 @@ function rkrBootOf(tag, R, R2) {
   const v = rkrBoot(rkrRets(R), R2 && R2.length === R.length ? rkrRets(R2) : null, RKR_BLOCK, RKR_BOOT, rkrSeed(range));
   if (rkrBootMemo.size > 200) rkrBootMemo.clear(); rkrBootMemo.set(key, v); return v;
 }
-if (typeof module !== "undefined") module.exports = { rkrUw, rkrMartin, rkrRows, rkrCut, rkrSame, rkrStats, RKR_MIN, RKR_YEAR, RKR_SPANS, RKR_BLOCK, RKR_BOOT, RKR_BOOT_BLOCKS, RKR_NEAR, RKR_NEAR_S, RKR_BOOT_OK, rkrZero, rkrRets, rkrSeed, rkrRand, rkrSharpeOf, rkrSortinoOf, rkrQ, rkrBootIdx, rkrBoot, rkrBootOf };
+if (typeof module !== "undefined") module.exports = { rkrUw, rkrMartin, rkrRows, rkrCut, rkrSame, rkrStats, RKR_MIN, RKR_YEAR, RKR_SPANS, RKR_BLOCK, RKR_BOOT, RKR_BOOT_BLOCKS, RKR_NEAR, RKR_NEAR_S, RKR_NEAR_M, RKR_BOOT_OK, rkrZero, rkrRets, rkrSeed, rkrRand, rkrSharpeOf, rkrSortinoOf, rkrMartinOf, rkrQ, rkrBootIdx, rkrBoot, rkrBootOf };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   let span = 252;
@@ -147,6 +158,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     let BT = null; try { BT = rkrBootOf(sym + (Q ? ">" + RKR_REF : ""), R, Q ? rb : null); } catch (e) { BT = null; }
     S.bt = BT && BT.lo != null ? { lo: BT.lo, hi: BT.hi } : null; if (Q) Q.bt = BT && BT.lo2 != null ? { lo: BT.lo2, hi: BT.hi2 } : null;
     S.sbt = BT && BT.sLo != null ? { lo: BT.sLo, hi: BT.sHi } : null; if (Q) Q.sbt = BT && BT.sLo2 != null ? { lo: BT.sLo2, hi: BT.sHi2 } : null;   // 소르티노 방식의 묶음 범위(2026-12-23 11:00)
+    S.mbt = BT && BT.mLo != null ? { lo: BT.mLo, hi: BT.mHi } : null; if (Q) Q.mbt = BT && BT.mLo2 != null ? { lo: BT.mLo2, hi: BT.mHi2 } : null;   // 마틴 방식의 묶음 범위(2026-12-30 11:51)
+    S.uw = rkrUw(R); if (Q) Q.uw = rkrUw(rb); const mS = rkrMartin(S, S.uw), mQ = Q ? rkrMartin(Q, Q.uw) : null;
     add(box, "p", ymd(S.from) + " → " + ymd(S.to) + " 종가 " + pct(S.total) + ", 그동안 변동성 " + plain(S.vol) + "(1년 치로 바꾼 값), 가장 깊었던 낙폭 " + pct(S.mdd) + ".", "rkrbig");
     if (S.sharpe != null) {
       const zero = S.lo <= 0 && S.hi >= 0;
@@ -164,6 +177,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       add(box, "p", "내린 쪽 1 만큼에(소르티노 방식) " + rat(S.sortino) + " — 같은 방법으로 다시 뽑은 범위 " + rat(S.sbt.lo) + " ~ " + rat(S.sbt.hi) + (sz === "in" ? " — 이 범위에도 0 이 들어 있습니다." : sz === "near" ? nearS : " — 이 범위는 0 을 벗어나 있습니다(이 기간에 한한 이야기입니다).")
         + (differ ? " 위 \"흔들림 1 만큼에\" 범위와 결론이 달라, 0 과 구분된다고 말하기 어렵습니다." : ""), sz !== "out" || differ ? "cddw" : "cddq").id = "chartRkrBootS";
     }
+    if (mS != null && S.mbt) {   // 마틴 방식도 같은 벌로 다시 뽑은 범위(2026-12-30 11:51)
+      const mz = rkrZero(S.mbt.lo, S.mbt.hi, RKR_NEAR_M);
+      add(box, "p", "낙폭 깊이 1 만큼에(마틴 비율 방식) " + rat(mS) + " — 같은 방법으로 다시 뽑은 범위 " + rat(S.mbt.lo) + " ~ " + rat(S.mbt.hi) + (mz === "in" ? " — 이 범위에도 0 이 들어 있습니다." : mz === "near" ? " — 범위가 0 을 벗어났지만 끝이 0 에 바짝 붙어 있어(" + RKR_NEAR_M + " 안쪽 — 다시 뽑을 때마다 그만큼은 달라집니다) 구분된다고 말하기 어렵습니다." : " — 이 범위는 0 을 벗어나 있습니다(이 기간에 한한 이야기입니다).")
+        + " 위쪽 끝은 다시 뽑을 때마다 크게 달라질 수 있습니다.", mz !== "out" ? "cddw" : "cddq").id = "chartRkrBootM";
+    } else if (mS != null && BT) add(box, "p", "낙폭 깊이 1 만큼에(마틴 비율 방식)는 다시 뽑은 벌 가운데 고점 아래로 간 날이 없는 벌이 많아 범위를 세지 않았습니다.", "cddq").id = "chartRkrBootM";
     if (span && S.n < span) add(box, "p", "시세가 짧아 하루 등락 " + S.n + "개만 셌습니다.", "cddw");
     const g = add(box, "div", null, "rkrg"); g.setAttribute("role", "table"); g.setAttribute("aria-label", "수익과 흔들림 표");
     const row = (k, sub, fn) => { const c = add(g, "div", k, "k"); if (sub) add(c, "small", sub); const v = add(g, "div", null, "v"); fn(v, S); const w = add(g, "div", null, "v"); if (Q) fn(w, Q); else add(w, "span", sym === RKR_REF ? "" : "—"); };
@@ -176,27 +194,29 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     row("흔들림 1 만큼에", "샤프 비율 방식 · 아래는 어림 범위와 묶어 다시 뽑은 범위", ratio);
     row("내린 쪽 1 만큼에", "소르티노 방식 · 아래는 묶어 다시 뽑은 범위", (c, X) => { add(c, "span", rat(X.sortino), col(X.sortino)); if (X.sortino != null && X.sbt) { add(c, "small", "묶어 뽑으면", "rkrbt"); add(c, "small", rat(X.sbt.lo) + " ~ " + rat(X.sbt.hi), "rkrbt"); } });
     row("낙폭 1 만큼에", "기간 등락 ÷ 최대 낙폭", (c, X) => add(c, "span", rat(X.perMdd), col(X.perMdd)));
-    // 2026-12-30 08:10: 고점 아래 머문 깊이 · 길이(rkrUw). QQQ 도 같은 날짜 범위(rb)로 센다.
-    S.uw = rkrUw(R); if (Q) Q.uw = rkrUw(rb);
+    // 2026-12-30 08:10: 고점 아래 머문 깊이 · 길이(rkrUw). QQQ 도 같은 날짜 범위(rb)로 센다(11:51 부터 위에서 미리 셈).
     row("낙폭 깊이 · 길이", "울서 지수 · 고점 대비 낙폭² 평균의 √", (c, X) => { if (!X.uw) { add(c, "span", "—"); return; } add(c, "span", plain(X.uw.ulcer), "num"); });
     row("고점 아래 머문 날", "아래는 가장 길게(최장) 이어진 구간 — 그 고점 날 · 마지막 날", (c, X) => { const u = X.uw; if (!u) { add(c, "span", "—"); return; }
       add(c, "span", u.under + " / " + u.n + "일", "num"); add(c, "small", Math.round(u.share) + "%");
       if (u.run) { add(c, "small", "최장 " + u.run + "거래일"); add(c, "small", ymd(u.runFrom) + " 고점부터"); add(c, "small", u.open ? "아직 못 되찾음" : ymd(u.runTo) + "까지"); } });
     // 2026-12-30 10:10: 낙폭 깊이 1 만큼에(마틴 비율 방식) = 1년 치 평균 등락 ÷ 울서 지수
-    row("낙폭 깊이 1 만큼에", "마틴 비율 방식 · (하루 평균 × 252) ÷ 울서 지수 · 오차 범위 없음", (c, X) => { const m = rkrMartin(X, X.uw); add(c, "span", rat(m), col(m)); if (m == null && X.uw && !(X.uw.ulcer > 0)) add(c, "small", "고점 아래로 간 날 없음"); });
+    row("낙폭 깊이 1 만큼에", "마틴 비율 방식 · (하루 평균 × 252) ÷ 울서 지수 · 아래는 묶어 다시 뽑은 범위", (c, X) => { const m = rkrMartin(X, X.uw); add(c, "span", rat(m), col(m)); if (m == null && X.uw && !(X.uw.ulcer > 0)) add(c, "small", "고점 아래로 간 날 없음");
+      if (m != null && X.mbt) { add(c, "small", "묶어 뽑으면", "rkrbt"); add(c, "small", rat(X.mbt.lo) + " ~ " + rat(X.mbt.hi), "rkrbt"); } else if (m != null) add(c, "small", "범위 없음"); });
     if (Q && S.sharpe != null && Q.sharpe != null) {
       const apart = S.lo > Q.hi || S.hi < Q.lo;
       add(box, "p", "같은 날짜 범위의 " + RKR_REF + " 는 " + rat(Q.sharpe) + " (" + rat(Q.lo) + " ~ " + rat(Q.hi) + "). " + (apart ? "두 어림 범위가 겹치지 않습니다." : "두 어림 범위가 겹쳐, 어느 쪽이 높았다고 말하기 어렵습니다."), "cddq");
       if (BT && BT.dLo != null) { const dz = rkrZero(BT.dLo, BT.dHi);
         const p = add(box, "p", "같은 날을 함께 다시 뽑아 잰 차이(" + sym + " − " + RKR_REF + ") " + rat(S.sharpe - Q.sharpe) + " (범위 " + rat(BT.dLo) + " ~ " + rat(BT.dHi) + ")" + (dz === "in" ? " — 범위에 0 이 들어, 이 기간에 어느 쪽이 높았다고 말하기 어렵습니다." : dz === "near" ? nearTxt : " — 범위가 0 을 벗어나 있습니다(이 기간에 한한 이야기이며 앞으로도 그렇다는 뜻이 아닙니다)."), dz === "out" ? "cddq" : "cddw"); p.id = "chartRkrBootD"; }
       if (BT && BT.sdLo != null && S.sortino != null && Q.sortino != null) { const dz = rkrZero(BT.sdLo, BT.sdHi, RKR_NEAR_S);
+        if (BT && BT.mdLo != null && mS != null && mQ != null) { const dz = rkrZero(BT.mdLo, BT.mdHi, RKR_NEAR_M);   // 마틴 방식 차이(2026-12-30 11:51)
+        add(box, "p", "마틴 비율 방식으로 잰 차이(" + sym + " − " + RKR_REF + ") " + rat(mS - mQ) + " (범위 " + rat(BT.mdLo) + " ~ " + rat(BT.mdHi) + ")" + (dz === "in" ? " — 범위에 0 이 들어, 이 기간에 어느 쪽이 높았다고 말하기 어렵습니다." : dz === "near" ? " — 범위가 0 을 벗어났지만 끝이 0 에 바짝 붙어 있어(" + RKR_NEAR_M + " 안쪽) 구분된다고 말하기 어렵습니다." : " — 범위가 0 을 벗어나 있습니다(이 기간에 한한 이야기이며 앞으로도 그렇다는 뜻이 아닙니다)."), dz === "out" ? "cddq" : "cddw").id = "chartRkrBootMD"; }
         add(box, "p", "소르티노 방식으로 잰 차이(" + sym + " − " + RKR_REF + ") " + rat(S.sortino - Q.sortino) + " (범위 " + rat(BT.sdLo) + " ~ " + rat(BT.sdHi) + ")" + (dz === "in" ? " — 범위에 0 이 들어, 이 기간에 어느 쪽이 높았다고 말하기 어렵습니다." : dz === "near" ? " — 범위가 0 을 벗어났지만 끝이 0 에 바짝 붙어 있어(" + RKR_NEAR_S + " 안쪽) 구분된다고 말하기 어렵습니다." : " — 범위가 0 을 벗어나 있습니다(이 기간에 한한 이야기이며 앞으로도 그렇다는 뜻이 아닙니다)."), dz === "out" ? "cddq" : "cddw").id = "chartRkrBootSD"; }
     } else if (sym !== RKR_REF && !Q) add(box, "p", RKR_REF + " 일봉이 같은 날짜 범위로 없어 나란히 놓지 않았습니다.", "cddw");
     if (typeof cmp !== "undefined" && typeof order !== "undefined" && Array.isArray(order) && order.length > 1) { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartRkrGo"; go.dataset.n = String(span); go.style.alignSelf = "flex-start"; }   // 누르면 rkrcmp.js 가 비교 탭 "수익·흔들림" 표를 같은 기간으로 연다(2026-12-23)
     add(box, "small", "변동성 = 하루 등락률(전일 종가 대비)의 표본 표준편차 × √252. 내린 쪽 흔들림 = 0% 아래로 내린 날의 등락만 제곱해 전체 날 수로 나눈 뒤 √ · × √252. "
       + "\"흔들림 1 만큼에\" = (하루 평균 등락 × 252) ÷ 변동성 — 흔히 샤프 비율이라 부르는 셈법이며 무위험 금리는 0% 로 두었습니다. \"내린 쪽 1 만큼에\" = 같은 분자 ÷ 내린 쪽 흔들림(소르티노 방식). "
       + "\"낙폭 1 만큼에\" = 기간 등락 ÷ 최대 낙폭의 크기(1년 치로 바꾸지 않음). "
-      + "\"낙폭 깊이 · 길이\" = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균 낸 뒤 √ — 흔히 울서 지수라 부르며, 가장 깊은 한 점만 보는 최대 낙폭과 달리 얼마나 깊이 · 오래 고점 아래 있었는지를 함께 담습니다(0 = 날마다 고점에서 마침). \"고점 아래 머문 날\" = 그때까지의 최고 종가보다 낮게 마친 날 수, 가장 길게 = 고점 아래로 이어진 가장 긴 거래일 수(고점은 센 기간 첫날부터만 봅니다 — 그 전 고점은 모름). \"낙폭 깊이 1 만큼에\" = (하루 평균 등락 × 252) ÷ 울서 지수 — 흔히 마틴 비율(울서 성과 지수)이라 부르며, 같은 등락을 얻는 동안 고점 아래에 얼마나 깊이 · 오래 있었는지로 나눈 값입니다(무위험 금리 0%, 울서 지수가 0 이면 셀 수 없음). 이 비율에는 아직 어림 범위 · 다시 뽑은 범위를 세지 않아, 두 종목의 값 차이가 우연인지 가릴 수 없습니다. 어림 범위 = 값 ± 1.96 × 표준오차, 표준오차 = √((1 + 하루 비율² ÷ 2) ÷ 날 수) × √252 — 날마다의 등락이 서로 독립이라고 본 어림이라 실제 불확실성은 더 클 수 있습니다. "
+      + "\"낙폭 깊이 · 길이\" = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균 낸 뒤 √ — 흔히 울서 지수라 부르며, 가장 깊은 한 점만 보는 최대 낙폭과 달리 얼마나 깊이 · 오래 고점 아래 있었는지를 함께 담습니다(0 = 날마다 고점에서 마침). \"고점 아래 머문 날\" = 그때까지의 최고 종가보다 낮게 마친 날 수, 가장 길게 = 고점 아래로 이어진 가장 긴 거래일 수(고점은 센 기간 첫날부터만 봅니다 — 그 전 고점은 모름). \"낙폭 깊이 1 만큼에\" = (하루 평균 등락 × 252) ÷ 울서 지수 — 흔히 마틴 비율(울서 성과 지수)이라 부르며, 같은 등락을 얻는 동안 고점 아래에 얼마나 깊이 · 오래 있었는지로 나눈 값입니다(무위험 금리 0%, 울서 지수가 0 이면 셀 수 없음). 이 비율은 식으로 잰 어림 범위가 없고, 아래 \"묶어 뽑으면\" 범위만 적습니다(다시 뽑은 등락으로 종가 길을 다시 만들어 울서 지수까지 다시 잼). 이 범위는 위로 길게 늘어져 위쪽 끝이 다시 뽑을 때마다 1 안팎 달라질 수 있고, 0 에서 " + RKR_NEAR_M + " 안쪽이면 벗어났다고 적지 않습니다. 범위가 없으면 두 종목의 값 차이가 우연인지 가릴 수 없습니다. 어림 범위 = 값 ± 1.96 × 표준오차, 표준오차 = √((1 + 하루 비율² ÷ 2) ÷ 날 수) × √252 — 날마다의 등락이 서로 독립이라고 본 어림이라 실제 불확실성은 더 클 수 있습니다. "
       + "1년 남짓한 기록으로는 이 범위가 넓어 종목 사이 크고 작음을 가리기 어렵습니다. "
       + "\"묶어 뽑으면\" 범위(블록 부트스트랩) = 하루 등락을 " + RKR_BLOCK + "거래일씩 이어진 묶음으로 다시 뽑아 같은 길이의 기록 " + RKR_BOOT.toLocaleString("en-US") + "개를 만들고 그 값들의 아래 2.5% ~ 위 2.5% 를 잡은 것 — 며칠씩 이어지는 흐름과 흔들림 몰림을 묶음 안에 그대로 둔 채 잽니다(" + RKR_BLOCK + "거래일·" + RKR_BOOT.toLocaleString("en-US") + "번은 정해 둔 관습값). "
       + RKR_REF + " 와의 차이는 두 종목의 같은 날을 함께 뽑아 잰 것이라, 둘이 같이 움직인 만큼은 범위에서 빠집니다. 다시 뽑기는 난수를 써서 범위 끝이 0.1 안팎 달라질 수 있어(같은 날짜 범위면 늘 같은 값이 나오게 고정해 둠), 끝이 0 에서 " + RKR_NEAR + " 안쪽이면 벗어났다고 적지 않습니다. "
