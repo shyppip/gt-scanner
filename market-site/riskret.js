@@ -44,6 +44,11 @@ function rkrUw(R) {
   const open = cur > 0 && cur === best && bFrom === curFrom;   // 가장 긴 구간이 기간 끝까지 이어짐(아직 못 되찾음)
   return { n, ulcer: Math.sqrt(sq / n), under, share: under / n * 100, run: best, runFrom: bFrom, runTo: bTo, open, now: cur };
 }
+// ── 낙폭 깊이 1 만큼에(2026-12-30 10:10 개발 작업) ──
+// rkrMartin(S, U): rkrStats 의 1년 치 평균 등락(annMean, %) ÷ rkrUw 의 울서 지수(ulcer, %) — 흔히 마틴 비율(울서 성과 지수, UPI)이라 부르는 셈.
+// 분자는 "흔들림 1 만큼에" · "내린 쪽 1 만큼에"와 같고(무위험 금리 0%), 분모만 고점 아래 깊이 · 길이로 바꾼 것. 울서 지수가 0(날마다 고점에서 마침)이면 셀 수 없어 null.
+// 지난 기록의 비율일 뿐이며 앞으로의 수익 · 위험을 말해 주지 않는다. 표본 오차 범위는 아직 없다(식 · 다시 뽑기 모두 하지 않음 — 화면에 밝힘).
+function rkrMartin(S, U) { if (!S || !U || !isFinite(S.annMean) || !isFinite(U.ulcer) || !(U.ulcer > 0)) return null; return S.annMean / U.ulcer; }
 // ── 블록 부트스트랩 범위(2026-12-23 10:31 개발 작업, 고정 규칙 7-6) ──
 // 하루 등락을 RKR_BLOCK(20)거래일씩 이어진 묶음으로 다시 뽑아(이동 블록, 복원 추출) 같은 길이의 가짜 기록을 RKR_BOOT(1,000)개 만들고, 그 "흔들림 1 만큼에" 값의 아래 2.5% ~ 위 2.5% 를 범위로 삼는다.
 // 날마다 독립이라고 본 식(Lo 2002)과 달리, 묶음 안에서 며칠씩 이어지는 흐름·흔들림 몰림을 그대로 둔 채 잰다. 20거래일·1,000회는 표시용 관습값이며 결과를 보고 바꾸지 않는다(규칙 7-9).
@@ -98,7 +103,7 @@ function rkrBootOf(tag, R, R2) {
   const v = rkrBoot(rkrRets(R), R2 && R2.length === R.length ? rkrRets(R2) : null, RKR_BLOCK, RKR_BOOT, rkrSeed(range));
   if (rkrBootMemo.size > 200) rkrBootMemo.clear(); rkrBootMemo.set(key, v); return v;
 }
-if (typeof module !== "undefined") module.exports = { rkrRows, rkrCut, rkrSame, rkrStats, RKR_MIN, RKR_YEAR, RKR_SPANS, RKR_BLOCK, RKR_BOOT, RKR_BOOT_BLOCKS, RKR_NEAR, RKR_NEAR_S, RKR_BOOT_OK, rkrZero, rkrRets, rkrSeed, rkrRand, rkrSharpeOf, rkrSortinoOf, rkrQ, rkrBootIdx, rkrBoot, rkrBootOf };
+if (typeof module !== "undefined") module.exports = { rkrUw, rkrMartin, rkrRows, rkrCut, rkrSame, rkrStats, RKR_MIN, RKR_YEAR, RKR_SPANS, RKR_BLOCK, RKR_BOOT, RKR_BOOT_BLOCKS, RKR_NEAR, RKR_NEAR_S, RKR_BOOT_OK, rkrZero, rkrRets, rkrSeed, rkrRand, rkrSharpeOf, rkrSortinoOf, rkrQ, rkrBootIdx, rkrBoot, rkrBootOf };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   let span = 252;
@@ -177,6 +182,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     row("고점 아래 머문 날", "아래는 가장 길게(최장) 이어진 구간 — 그 고점 날 · 마지막 날", (c, X) => { const u = X.uw; if (!u) { add(c, "span", "—"); return; }
       add(c, "span", u.under + " / " + u.n + "일", "num"); add(c, "small", Math.round(u.share) + "%");
       if (u.run) { add(c, "small", "최장 " + u.run + "거래일"); add(c, "small", ymd(u.runFrom) + " 고점부터"); add(c, "small", u.open ? "아직 못 되찾음" : ymd(u.runTo) + "까지"); } });
+    // 2026-12-30 10:10: 낙폭 깊이 1 만큼에(마틴 비율 방식) = 1년 치 평균 등락 ÷ 울서 지수
+    row("낙폭 깊이 1 만큼에", "마틴 비율 방식 · (하루 평균 × 252) ÷ 울서 지수 · 오차 범위 없음", (c, X) => { const m = rkrMartin(X, X.uw); add(c, "span", rat(m), col(m)); if (m == null && X.uw && !(X.uw.ulcer > 0)) add(c, "small", "고점 아래로 간 날 없음"); });
     if (Q && S.sharpe != null && Q.sharpe != null) {
       const apart = S.lo > Q.hi || S.hi < Q.lo;
       add(box, "p", "같은 날짜 범위의 " + RKR_REF + " 는 " + rat(Q.sharpe) + " (" + rat(Q.lo) + " ~ " + rat(Q.hi) + "). " + (apart ? "두 어림 범위가 겹치지 않습니다." : "두 어림 범위가 겹쳐, 어느 쪽이 높았다고 말하기 어렵습니다."), "cddq");
@@ -189,7 +196,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     add(box, "small", "변동성 = 하루 등락률(전일 종가 대비)의 표본 표준편차 × √252. 내린 쪽 흔들림 = 0% 아래로 내린 날의 등락만 제곱해 전체 날 수로 나눈 뒤 √ · × √252. "
       + "\"흔들림 1 만큼에\" = (하루 평균 등락 × 252) ÷ 변동성 — 흔히 샤프 비율이라 부르는 셈법이며 무위험 금리는 0% 로 두었습니다. \"내린 쪽 1 만큼에\" = 같은 분자 ÷ 내린 쪽 흔들림(소르티노 방식). "
       + "\"낙폭 1 만큼에\" = 기간 등락 ÷ 최대 낙폭의 크기(1년 치로 바꾸지 않음). "
-      + "\"낙폭 깊이 · 길이\" = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균 낸 뒤 √ — 흔히 울서 지수라 부르며, 가장 깊은 한 점만 보는 최대 낙폭과 달리 얼마나 깊이 · 오래 고점 아래 있었는지를 함께 담습니다(0 = 날마다 고점에서 마침). \"고점 아래 머문 날\" = 그때까지의 최고 종가보다 낮게 마친 날 수, 가장 길게 = 고점 아래로 이어진 가장 긴 거래일 수(고점은 센 기간 첫날부터만 봅니다 — 그 전 고점은 모름). 어림 범위 = 값 ± 1.96 × 표준오차, 표준오차 = √((1 + 하루 비율² ÷ 2) ÷ 날 수) × √252 — 날마다의 등락이 서로 독립이라고 본 어림이라 실제 불확실성은 더 클 수 있습니다. "
+      + "\"낙폭 깊이 · 길이\" = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균 낸 뒤 √ — 흔히 울서 지수라 부르며, 가장 깊은 한 점만 보는 최대 낙폭과 달리 얼마나 깊이 · 오래 고점 아래 있었는지를 함께 담습니다(0 = 날마다 고점에서 마침). \"고점 아래 머문 날\" = 그때까지의 최고 종가보다 낮게 마친 날 수, 가장 길게 = 고점 아래로 이어진 가장 긴 거래일 수(고점은 센 기간 첫날부터만 봅니다 — 그 전 고점은 모름). \"낙폭 깊이 1 만큼에\" = (하루 평균 등락 × 252) ÷ 울서 지수 — 흔히 마틴 비율(울서 성과 지수)이라 부르며, 같은 등락을 얻는 동안 고점 아래에 얼마나 깊이 · 오래 있었는지로 나눈 값입니다(무위험 금리 0%, 울서 지수가 0 이면 셀 수 없음). 이 비율에는 아직 어림 범위 · 다시 뽑은 범위를 세지 않아, 두 종목의 값 차이가 우연인지 가릴 수 없습니다. 어림 범위 = 값 ± 1.96 × 표준오차, 표준오차 = √((1 + 하루 비율² ÷ 2) ÷ 날 수) × √252 — 날마다의 등락이 서로 독립이라고 본 어림이라 실제 불확실성은 더 클 수 있습니다. "
       + "1년 남짓한 기록으로는 이 범위가 넓어 종목 사이 크고 작음을 가리기 어렵습니다. "
       + "\"묶어 뽑으면\" 범위(블록 부트스트랩) = 하루 등락을 " + RKR_BLOCK + "거래일씩 이어진 묶음으로 다시 뽑아 같은 길이의 기록 " + RKR_BOOT.toLocaleString("en-US") + "개를 만들고 그 값들의 아래 2.5% ~ 위 2.5% 를 잡은 것 — 며칠씩 이어지는 흐름과 흔들림 몰림을 묶음 안에 그대로 둔 채 잽니다(" + RKR_BLOCK + "거래일·" + RKR_BOOT.toLocaleString("en-US") + "번은 정해 둔 관습값). "
       + RKR_REF + " 와의 차이는 두 종목의 같은 날을 함께 뽑아 잰 것이라, 둘이 같이 움직인 만큼은 범위에서 빠집니다. 다시 뽑기는 난수를 써서 범위 끝이 0.1 안팎 달라질 수 있어(같은 날짜 범위면 늘 같은 값이 나오게 고정해 둠), 끝이 0 에서 " + RKR_NEAR + " 안쪽이면 벗어났다고 적지 않습니다. "
