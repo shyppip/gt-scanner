@@ -250,23 +250,32 @@ function sycRkr(R, Q, P, sym) {
   const v = x => x.toFixed(1) + "%", uw = U => !U ? "낙폭 깊이·길이: 셀 수 없음" : "낙폭 깊이·길이(울서 지수) " + U.ulcer.toFixed(2) + "% · 고점 아래 머문 날 " + U.under + " / " + U.n + "일(" + Math.round(U.share) + "%)"
     + (U.run ? " · 가장 길게 " + U.run + "거래일(" + U.runFrom + " 고점부터 " + (U.open ? "기간 끝까지 아직 못 되찾음" : U.runTo + "까지") + ")" : " · 날마다 고점에서 마침");
   const line = (t, A) => t + " 기간 등락 " + P(A.total) + " · 변동성(1년 치) " + v(A.vol) + " · 최대 낙폭 " + P(A.mdd) + (A.mdd < 0 ? "(" + A.mddFrom + " → " + A.mddTo + ")" : "");
-  const U0 = rkrUw(X), out = [line((S.n === SYC_RKR_SPAN ? "최근 1년" : "저장된 기록 전체(1년보다 짧음)") + "(" + S.from + " ~ " + S.to + ", 하루 등락 " + S.n + "개):", S), uw(U0)], m0 = sycRkrMartin(S, U0);
+  // 2026-12-30 12:50 개발 작업: 마틴 비율 줄에 묶어 다시 뽑은 범위(차트 탭과 같은 rkrBootOf — 같은 날짜 범위의 씨앗이라 같은 값). QQQ 가 같은 날짜로 있으면 함께 뽑아 그 범위도
+  const rb = sym !== REF && Q ? rkrSame(rkrRows(Q), S.from, S.to) : null, T = rb ? rkrStats(rb) : null, Tok = !!(T && T.from === S.from && T.to === S.to && T.n >= MIN);
+  let BT = null; try { BT = typeof rkrBootOf === "function" ? rkrBootOf(sym + (Tok ? ">" + REF : ""), X, Tok ? rb : null) : null; } catch (e) { BT = null; }
+  const U0 = rkrUw(X), out = [line((S.n === SYC_RKR_SPAN ? "최근 1년" : "저장된 기록 전체(1년보다 짧음)") + "(" + S.from + " ~ " + S.to + ", 하루 등락 " + S.n + "개):", S), uw(U0)], m0 = sycRkrMartin(S, U0, BT ? { lo: BT.mLo, hi: BT.mHi } : null);
   if (m0) out.push(m0);
-  if (sym !== REF && Q) { const rb = rkrSame(rkrRows(Q), S.from, S.to), T = rkrStats(rb);
-    if (T && T.from === S.from && T.to === S.to && T.n >= MIN) { const U1 = rkrUw(rb), m1 = sycRkrMartin(T, U1); out.push(line("같은 날짜 범위의 " + REF + ":", T), "   " + REF + " " + uw(U1)); if (m1) out.push("   " + REF + " " + m1); }
+  if (sym !== REF && Q) {
+    if (Tok) { const U1 = rkrUw(rb), m1 = sycRkrMartin(T, U1, BT ? { lo: BT.mLo2, hi: BT.mHi2 } : null); out.push(line("같은 날짜 범위의 " + REF + ":", T), "   " + REF + " " + uw(U1)); if (m1) out.push("   " + REF + " " + m1); }
     else out.push(REF + " 일봉이 같은 날짜 범위로 없어 나란히 적지 않음"); }
   out.push("기준은 차트 탭 “수익과 흔들림을 함께 보면” 칸과 같음(이 글은 늘 최근 1년, 확정 종가 · 분할 조정 · 배당 미반영, 지금 가격 안 넣음) · 울서 지수 = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균한 값의 제곱근(깊이 빠질수록 · 오래 머물수록 커짐) · 고점은 센 기간 첫날부터만 봄 · 고점과 같게 마치면 되찾은 것으로 셈 · 지난 기록의 모양일 뿐 앞으로의 위험 · 예측 아님");
-  if (m0) out.push("낙폭 깊이 1 만큼에(마틴 비율 방식) = (하루 평균 등락 × 252) ÷ 울서 지수, 무위험 금리 0% · 고점 아래로 간 날이 없으면 – · 오차 범위는 세지 않아 " + (sym !== REF ? REF + " 와의" : "다른 종목과의") + " 값 차이가 우연인지 가릴 수 없음 · 지난 기록의 비율일 뿐 앞으로의 수익 · 위험 아님");
+  if (m0) out.push("낙폭 깊이 1 만큼에(마틴 비율 방식) = (하루 평균 등락 × 252) ÷ 울서 지수, 무위험 금리 0% · 고점 아래로 간 날이 없으면 – · “묶어 다시 뽑은 범위” = 하루 등락을 20거래일씩 묶어 1,000번 다시 뽑아 종가 길 · 울서 지수를 다시 잰 값의 가운데 95%(차트 탭과 같은 씨앗이라 같은 값, 위 끝은 난수에 따라 1 안팎 흔들림) · 0 이 들었거나 끝이 0 에서 " + (typeof RKR_NEAR_M === "number" ? RKR_NEAR_M : 0.3) + " 안쪽이면 이 기간 값이 0 보다 크다 · 작다고 가릴 수 없음 · 범위가 없으면 하루 등락이 100개 미만이거나 못 센 것 · " + (sym !== REF ? REF + " 와의" : "다른 종목과의") + " 차이 범위는 이 글에 적지 않음(차트 탭 칸에 있음) · 지난 기록의 비율일 뿐 앞으로의 수익 · 위험 아님");
   return out;
 }
 // 마틴 비율 한 줄(2026-12-30 11:10 개발 작업, sycRkrMartin): riskret.js rkrMartin(S, U)을 그대로 불러 글 한 줄로. 새 셈 없음.
 // S: rkrStats 결과, U: rkrUw 결과. rkrMartin 이 없으면 "" (줄을 붙이지 않음). 울서 0(날마다 고점에서 마침)이면 "–(고점 아래로 간 날 없음)".
 // 부호 · 소수 둘째 자리는 비교 탭 내보내기(cmpexport.js cxpRkrMartinLine)와 같게.
-function sycRkrMartin(S, U) {
+// 2026-12-30 12:50: 셋째 인자 B = {lo, hi}(rkrBootOf 의 mLo · mHi 또는 mLo2 · mHi2)가 둘 다 수이면 " · 묶어 다시 뽑은 범위 lo ~ hi(0 포함 / 끝이 0 에 바짝 붙음)"를 붙임.
+// 0 판정은 riskret.js rkrZero(lo, hi, RKR_NEAR_M) 그대로(차트 탭 · 비교 탭 · 내보내기와 같은 문턱). B 가 없거나 값이 null 이면 예전 글 그대로.
+const sycSg2 = v => (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2);
+function sycRkrMartin(S, U, B) {
   if (typeof rkrMartin !== "function" || !S || !U) return "";
   const v = rkrMartin(S, U), num = typeof v === "number" && isFinite(v);
   if (!num && U.ulcer > 0) return "";
-  return "낙폭 깊이 1 만큼에(마틴 비율 방식) " + (num ? (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) : "–(고점 아래로 간 날 없음)");
+  const ok = num && B && typeof B.lo === "number" && isFinite(B.lo) && typeof B.hi === "number" && isFinite(B.hi);
+  const z = ok && typeof rkrZero === "function" ? rkrZero(B.lo, B.hi, typeof RKR_NEAR_M === "number" ? RKR_NEAR_M : 0.3) : null;
+  return "낙폭 깊이 1 만큼에(마틴 비율 방식) " + (num ? sycSg2(v) : "–(고점 아래로 간 날 없음)")
+    + (ok ? " · 묶어 다시 뽑은 범위 " + sycSg2(B.lo) + " ~ " + sycSg2(B.hi) + (z === "in" ? "(0 포함)" : z === "near" ? "(끝이 0 에 바짝 붙음)" : "") : "");
 }
 // 끝 5% 평균 한 줄(2026-12-30 07:10 개발 작업, sycRtdTail): 차트 탭 "등락 분포" 칸의 #chartRtdTail 줄과 같은 함수(retdist.js rtdTail, 5% · 10개 이상)로
 // 아래 · 위 5% 경계 너머 날들의 평균과 경계와의 차이를 글로 옮김. W: rtdWindow 결과([{d, r}]). → 글 줄 배열(1줄). 새 기준 없음
@@ -392,7 +401,7 @@ function sycBriefAge(A) {
   if (A.stale) L.push("주의: 이 브리핑은 " + A.text + "에 가져온 뒤로 바뀌지 않음 — 역할 · 촉매 · 다음 일정이 지금과 다를 수 있음(원문 최신 요약 확인 필요)");
   return L;
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_RTD_SPAN, sycRtd, sycRtdTail, SYC_RKR_SPAN, sycRkr, sycRkrMartin, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_RTD_SPAN, sycRtd, sycRtdTail, SYC_RKR_SPAN, sycRkr, sycRkrMartin, sycSg2, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
