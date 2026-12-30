@@ -50,7 +50,20 @@ function chartUdRows(r) {
   rows.forEach(x => { x.w = max ? Math.abs(x.v) / max * 100 : 0; x.qw = max ? Math.abs(x.q) / max * 100 : 0; });
   return { max, rows };
 }
-if (typeof module !== "undefined") module.exports = { cmpUdPickN, cmpUdMean, cmpUdCalc, cmpUdSort, chartUdRows };
+// 2026-12-31 06:10 개발 작업: 표 내보내기(cmpexport.js kind "udc"). 화면 줄(cmpUdPair 결과)에서 값만 옮김 — 새 계산 없음.
+// x = {sym, r}, b = QQQ 줄의 r → {sym, isB, days, from, to, short, nDown, nUp, nBig, flat, down{m,err}, up, held, heldN, big|null, downB, upB, bigB, odd(기간이 QQQ 줄보다 짧음)}
+function cmpUdPack(x, b) {
+  const r = x.r || {}, mm = m => (m ? { m: m.m, err: m.err } : null), isB = x.sym === CMP_UD_BASE;
+  return { sym: x.sym, isB, days: r.days || 0, from: r.from || null, to: r.to || null, short: !!r.short, nDown: r.nDown || 0, nUp: r.nUp || 0, nBig: r.nBig || 0, flat: r.flat || 0,
+    down: mm(r.down), up: mm(r.up), held: r.short || isB ? null : r.held, heldN: r.short || isB ? null : r.heldN, big: mm(r.big), downB: r.short ? null : r.downB, upB: r.short ? null : r.upB, bigB: r.big ? r.bigB : null,
+    odd: !isB && !r.short && !!b && !b.short && r.days < b.days };
+}
+// 지금 정렬 이름(내보내기 글 머리에)
+function cmpUdSortName(key, dir) {
+  const n = { down: "내린 날 평균", up: "오른 날 평균", held: "버틴 날", big: "크게 내린 날 평균" }[key];
+  return n ? n + (dir > 0 ? " 작은 순" : " 큰 순") : "내 순서";
+}
+if (typeof module !== "undefined") module.exports = { cmpUdPickN, cmpUdMean, cmpUdCalc, cmpUdSort, chartUdRows, cmpUdPack, cmpUdSortName };
 
 function cmpUdBox() {
   let box = document.getElementById("cmpUdBox");
@@ -92,10 +105,11 @@ function cmpUdRender() {
   document.querySelectorAll("#cmpUdSpan button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.udn === N)));
   try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
   t.textContent = ""; foot.textContent = "";
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("udc", info); } catch (e) { /* 내보내기만 못 함 */ } }, none = () => give({ scope: "", sort: "", rows: [], udc: null });   // 2026-12-31 06:10: 표 내보내기
   const base = books[CMP_UD_BASE] && books[CMP_UD_BASE].rows ? cmpDdRows(books[CMP_UD_BASE].rows) : null, syms = cmpScopeNow();
   wrap.hidden = !base || !syms.length;
-  if (!base) { sum.textContent = "견줄 기준인 QQQ 시세가 없어 계산하지 못했습니다."; return; }
-  if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+  if (!base) { sum.textContent = "견줄 기준인 QQQ 시세가 없어 계산하지 못했습니다."; none(); return; }
+  if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; none(); return; }
   const hr = document.createElement("tr");
   [["order", "종목", ""], ["down", "내린 날", "평균"], ["up", "오른 날", "평균"], ["held", "버틴 날", "내린 날 중"], ["big", "크게 내린", "날 평균"]].forEach(h => {
     const th = cell("th"), bt = cell("button"), on = cmpUd.sortKey === h[0] && h[0] !== "order"; th.scope = "col"; bt.type = "button"; bt.dataset.udsort = h[0];
@@ -118,7 +132,7 @@ function cmpUdRender() {
     if (r.big) { const g = mean(r.big); g.lastChild.textContent = err(r.big) + " · " + r.nBig + "일"; tr.appendChild(g); } else { const g = cell("td", "–", "num"); g.appendChild(cell("small", r.nBig + "일뿐")); tr.appendChild(g); }
     tb.appendChild(tr);
   });
-  if (b0.r.short) { sum.textContent = "QQQ 의 내린 날·오른 날이 각각 " + CMP_UD_MIN + "일이 안 돼 견줄 수 없습니다."; return; }
+  if (b0.r.short) { sum.textContent = "QQQ 의 내린 날·오른 날이 각각 " + CMP_UD_MIN + "일이 안 돼 견줄 수 없습니다."; none(); return; }
   const ok = list.filter(x => !x.r.short && x.r.days === b0.r.days), by = f => ok.slice().sort((p, q) => f(q) - f(p));
   sum.textContent = (N ? "최근 " + cmpDdSpanName(N) : "저장된 전체") + " " + b0.r.days + "거래일 중 QQQ 가 내린 날 " + b0.r.nDown + "일(평균 " + cmpDdPct(b0.r.down.m, 2) + "), 오른 날 " + b0.r.nUp + "일(평균 " + cmpDdPct(b0.r.up.m, 2) + ")."
     + (ok.length > 1 ? " 내린 날 평균 낙폭이 가장 컸던 종목 " + (x => x.sym + " " + cmpDdPct(x.r.down.m, 2))(by(x => -x.r.down.m)[0]) + ", 내린 날에도 가장 자주 버틴 종목 " + (x => x.sym + " " + x.r.held.toFixed(0) + "%")(by(x => x.r.held)[0]) + (shorter.length ? " (기간이 짧은 " + shorter.join(", ") + " 제외)" : "") + "." : "");
@@ -127,6 +141,8 @@ function cmpUdRender() {
     + "내린 날·오른 날 = QQQ 종가가 전날보다 내린 날·오른 날, 숫자는 그날 그 종목 등락률의 평균. 버틴 날 = QQQ 가 내린 날 중 이 종목은 내리지 않은 날의 비율. 크게 내린 날 = QQQ 가 " + cmpDdPct(CMP_UD_BIG, 0) + " 이하로 내린 날(" + CMP_UD_BIG_MIN + "일 미만이면 평균을 내지 않음). "
     + "±는 평균의 대략적인 95% 오차 폭(%p)으로, 두 종목 차이가 이보다 작으면 다르다고 보기 어렵습니다. 실적 발표처럼 종목만의 사건이 있던 날도 들어 있고, 같은 날 함께 움직인 정도일 뿐 원인은 아닙니다. 레버리지 ETF 는 하루 움직임이 원래 크게 설계돼 있습니다. "
     + "머리글을 누르면 그 값으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기간의 집계이며 앞으로도 같다는 뜻이 아니고, 매수·매도 추천이 아닙니다.";
+  give({ scope: cmpScopeName(), sort: cmpUdSortName(cmpUd.sortKey, cmpUd.sortDir), rows: [b0].concat(list).map(x => cmpUdPack(x, b0.r)),
+    udc: { n: N, spanName: N ? "최근 " + cmpDdSpanName(N) : "저장된 전체", days: b0.r.days, from: b0.r.from, to: b0.r.to, base: CMP_UD_BASE, min: CMP_UD_MIN, big: CMP_UD_BIG, bigMin: CMP_UD_BIG_MIN, sum: sum.textContent } });
 }
 // 차트 탭: 지금 보는 종목의 "나스닥이 내린 날 · 오른 날" 칸(월별 수익률 칸 다음). 계산과 기간은 비교 탭 표와 같은 것을 쓴다. 커넥터는 부르지 않는다.
 function paintChartUd() {
