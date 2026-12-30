@@ -400,14 +400,38 @@ function l2FxParse(payload) {
   if (o && typeof o === "object" && (o.status === "error" || o.code >= 400)) return { err: { ok: false, why: "refused", raw, msg: l2CleanMsg(o.message || "") } };
   return { err: { ok: false, why: !t.trim() ? "shape" : o ? "shape" : "json", raw } };
 }
-if (typeof module !== "undefined") module.exports = { l2PerNa, l2OptWait, l2EarnFromDays, l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdFromBreadth, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse, l2FxFromFile };
+/* 렌즈 ⑮ 매매 기록 저장(db lens_trades) 실패 까닭을 다른 카드의 안내와 같은 형식으로(2026-12-30 16:51 개발 작업, 후보 12 · 16:31 기록의 이어 할 후보).
+   l2TradeWhy(e, where, phase) → "매매 기록 저장소 · 〈상태〉 — 〈할 일〉" 한 줄. 코드 뜻은 watch.js watchDbWhy 와 같은 db 오류 코드 표를 따른다.
+   where === "local": 이 기기(브라우저) 저장소 실패. phase: "read" 읽기 · "save" 저장(이 기기로 대신 저장했음) · "drop" 지우기(화면에서만 빠짐).
+   e.message 가 "t" 이면 lens2.js 가 건 시간 초과(읽기 10초). 글자는 el() 의 textContent 로만 넣는다. */
+const L2_TRADE_DB = "매매 기록 저장소";
+function l2TradeCode(e) { return e == null ? "" : typeof e === "string" ? e : e.code ? String(e.code) : e.message === "t" ? "timeout" : ""; }
+function l2TradeWhy(e, where, phase) {
+  if (where === "local") return "이 기기(브라우저) 저장소 · 쓰지 못함 — 브라우저 저장 공간이 가득 찼거나 사생활 보호(시크릿) 창일 수 있습니다. 지금 적은 기록은 이 화면을 닫으면 사라집니다.";
+  const c = l2TradeCode(e), msg = e && typeof e === "object" && e.message && e.message !== "t" ? String(e.message).replace(/\s+/g, " ").slice(0, 70) : "";
+  const after = phase === "read" ? "내 계정의 기록 대신 이 기기에 저장된 기록을 보여 줍니다." : phase === "drop" ? "화면에서만 빠졌고 내 계정에는 남아 있어, 다시 열면 다시 보입니다." : "이 기록은 이 기기에만 저장했고, 이 화면에서는 뒤의 기록도 이 기기에 저장합니다.";
+  let state, fix;
+  if (c === "invalid_argument" || c === "transform_error") { state = "저장을 받아 주지 않음"; fix = "보기 전용으로 공유받은 화면이면 쓸 수 없습니다."; }
+  else if (c === "resource_exhausted") { state = "너무 자주 저장해 잠시 쉼"; fix = "1분쯤 뒤 이 화면을 새로 열어 주세요."; }
+  else if (c === "quota_exceeded") { state = "저장 공간이 가득 참" + (msg ? "(" + msg + ")" : ""); fix = "다시 해도 같습니다. 오래된 기록을 지운 뒤 이 화면을 새로 열면 내 계정에 다시 저장됩니다."; }
+  else if (c === "revoked" || c === "not_granted" || c === "capability_disabled" || c === "capability_removed") { state = "이 화면에서 연결이 끊김"; fix = "이 화면을 새로 열면 다시 연결합니다."; }
+  else if (c === "unavailable") { state = "잠시 응답 없음"; fix = phase === "read" ? "이 화면을 새로 열면 다시 읽습니다." : "한 번 더 시도했지만 안 됐습니다."; }
+  else if (c === "timeout") { state = "10초 안에 답이 없음"; fix = "이 화면을 새로 열면 다시 읽습니다."; }
+  else { state = "잠시 응답 없음(" + (c || "코드 없음") + ")"; fix = "잠시 뒤 이 화면을 새로 열어 주세요."; }
+  return L2_TRADE_DB + " · " + state + " — " + fix + " " + after;
+}
+// unavailable 만 짧게 쉬었다가 한 번 더(set · delete 는 같은 값을 두 번 써도 결과가 같다). 다른 코드는 그대로 던진다.
+async function l2TradeRetry(job, wait) {
+  try { return await job(); } catch (e) { if (l2TradeCode(e) !== "unavailable") throw e; await new Promise(r => setTimeout(r, wait == null ? 800 : wait)); return await job(); }
+}
+if (typeof module !== "undefined") module.exports = { L2_TRADE_DB, l2TradeCode, l2TradeWhy, l2TradeRetry, l2PerNa, l2OptWait, l2EarnFromDays, l2DupWhy, L2_DUP_SAY, l2PeersPick, l2PeerSrcNote, l2PeerList, l2PeerActs, l2PeerInfo, l2PeersSaved, l2GainOf, l2TaxAsset, l2TaxDiv, l2TaxSold, l2ConnLines, l2ConnGroups, l2ConnMerge, l2Ncdf, l2Bs, l2Iv, l2ThirdFriday, l2Step, l2Occ, l2IvPlan, l2IvSeries, l2IvRank, l2Matrix, L2_MATRIX, l2EarnDates, l2EarnClean, l2EarnMoves, l2EmVsHist, l2Crush, l2AnnualEps, l2AnnualEpsSaved, l2PerHistory, l2PeerPer, l2Type, L2_TYPES, l2Cup, l2BaseCount, l2Diverge, l2RsiArr, l2Rs, l2FollowThrough, l2AdLine, l2AdFromBreadth, l2AdDiverge, l2Session, l2Journal, l2Corr, l2Portfolio, l2Fx, l2SellStress, l2Tax, l2TaxYear, l2TaxRoll, L2_TAX_Y, l2KrYear, l2CleanMsg, l2AvEarnParse, l2FxParse, l2FxFromFile };
 
 // ───────────────────────── 화면 ─────────────────────────
 (function () {
   if (typeof document === "undefined" || typeof window === "undefined") return;
   const SERVER = "Stock Relay", AV = "Alpha Vantage MCP Server", TD = "Twelve Data";
   const M = { sym: null, step: "", iv: null, ivState: "", oi: null, flow: null, flowState: "", earn: null, earnState: "", av: null, peers: null, peersState: "", mktD: null, ad: null, adState: "", fx: null, fxSaved: null, trades: null, tradesState: "", px: {}, rets: null, tax: null, db: null, pending: false, cerr: {}, cstop: {} };
-  const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
   const day = () => new Date(Date.now() - 14 * 3600000).toISOString().slice(0, 10), js = v => { if (v && typeof v === "object") return v; try { return JSON.parse(String(v)); } catch (e) { return null; } };
   const body = p => { let o = js(p); if (!o) return null; if (typeof o.body === "string") { if (o.status !== 200) return null; o = js(o.body); } return o; };
   const typing = () => { const a = document.activeElement, box = document.getElementById("lensBody"); return !!(a && box && box.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
@@ -513,10 +537,10 @@ if (typeof module !== "undefined") module.exports = { l2PerNa, l2OptWait, l2Earn
   }
   // ── 매매 기록 저장: 계정 저장소(db)가 되면 거기에, 안 되면 이 기기에 ──
   async function loadTrades() { M.tradesState = "loading"; try { M.db = window.claude && window.claude.use ? await Promise.race([window.claude.use("db"), new Promise(r => setTimeout(() => r(null), 8000))]) : null; } catch (e) { M.db = null; }
-    if (M.db && typeof M.db.collection === "function") { try { const snap = await Promise.race([M.db.collection("lens_trades").get(), new Promise((_, rej) => setTimeout(() => rej(new Error("t")), 10000))]); M.trades = (snap.docs || []).map(x => Object.assign({}, x.data(), { id: x.id })); M.where = "db"; } catch (e) { M.trades = read("l2-trades", []); M.where = "local"; } } else { M.trades = read("l2-trades", []); M.where = "local"; }
+    if (M.db && typeof M.db.collection === "function") { try { const snap = await Promise.race([M.db.collection("lens_trades").get(), new Promise((_, rej) => setTimeout(() => rej(new Error("t")), 10000))]); M.trades = (snap.docs || []).map(x => Object.assign({}, x.data(), { id: x.id })); M.where = "db"; M.tradeMsg = ""; } catch (e) { M.trades = read("l2-trades", []); M.where = "local"; M.tradeMsg = "매매 기록을 읽지 못했습니다. " + l2TradeWhy(e, "db", "read"); } } else { M.trades = read("l2-trades", []); M.where = "local"; }
     M.trades.sort((a, b) => (b.opened || 0) - (a.opened || 0)); M.tradesState = "ok"; }
-  async function saveTrade(t) { const i = M.trades.findIndex(x => x.id === t.id); if (i >= 0) M.trades[i] = t; else M.trades.unshift(t); if (M.where === "db") { try { const o = Object.assign({}, t); delete o.id; await M.db.doc("lens_trades/" + t.id).set(o); } catch (e) { M.where = "local"; } } if (M.where !== "db") write("l2-trades", M.trades); }
-  async function dropTrade(id) { M.trades = M.trades.filter(x => x.id !== id); if (M.where === "db") { try { await M.db.doc("lens_trades/" + id).delete(); } catch (e) {} } else write("l2-trades", M.trades); }
+  async function saveTrade(t) { const i = M.trades.findIndex(x => x.id === t.id); if (i >= 0) M.trades[i] = t; else M.trades.unshift(t); if (M.where === "db") { try { const o = Object.assign({}, t); delete o.id; await l2TradeRetry(() => M.db.doc("lens_trades/" + t.id).set(o)); M.tradeMsg = ""; } catch (e) { M.where = "local"; M.tradeMsg = "저장하지 못했습니다. " + l2TradeWhy(e, "db", "save"); } } if (M.where !== "db" && !write("l2-trades", M.trades)) M.tradeMsg = "저장하지 못했습니다. " + l2TradeWhy(null, "local"); }
+  async function dropTrade(id) { M.trades = M.trades.filter(x => x.id !== id); if (M.where === "db") { try { await l2TradeRetry(() => M.db.doc("lens_trades/" + id).delete()); M.tradeMsg = ""; } catch (e) { M.tradeMsg = "기록을 지우지 못했습니다. " + l2TradeWhy(e, "db", "drop"); } } else if (!write("l2-trades", M.trades)) M.tradeMsg = "기록을 지우지 못했습니다. " + l2TradeWhy(null, "local"); }
   async function loadHoldings(m) { const open = (M.trades || []).filter(t => !(t.exit > 0)), syms = [...new Set(open.map(t => t.sym))].filter(t => /^[A-Z.]{1,6}$/.test(t)); if (!syms.length || !m) { M.rets = {}; return; } const key = syms.join(","); if (M.holdKey === key + day()) return;
     try { const o = rb(await relay(m, "/v2/stocks/bars?symbols=" + key + "&timeframe=1Day&feed=sip&limit=10000&adjustment=split&start=" + new Date(Date.now() - 190 * 86400000).toISOString().slice(0, 19) + "Z"), "bars", "보유 종목 일봉"); M.rets = {}; if (o && o.bars) syms.forEach(s => { const b = (o.bars[s] || []).slice(-121); if (b.length) { M.px[s] = +b[b.length - 1].c; M.rets[s] = b.slice(1).map((x, i) => x.c / b[i].c - 1); } }); M.holdKey = key + day(); delete M.cerr.hold; } catch (e) { cfail("hold", SERVER, e); } }
   // "다시 받기"(2026-12-26 16:32 회차): 받지 못한 칸만 "아직 안 받음"으로 되돌리고 more 를 다시 부른다. 이미 받은 칸은 다시 받지 않는다
@@ -625,6 +649,7 @@ if (typeof module !== "undefined") module.exports = { l2PerNa, l2OptWait, l2Earn
       const g = (L.gate && L.gate.rows ? L.gate.rows : []).map(r => ({ n: r[0], p: r[1] })), fails = g.filter(x => x.p === false).map(x => x.n);
       const b = el("button", "wbtn", sym + " 진입 기록"); b.type = "button"; b.dataset.l2 = "add"; c.appendChild(b);
       c.appendChild(el("p", "foot", "기록하면 지금의 규칙서 점검 결과가 함께 저장됩니다" + (fails.length ? " — 지금 미달: " + fails.join(", ") + " (기록은 되지만 '게이트 건너뜀'으로 표시)" : " — 지금 미달 없음") + ". 진입 시간대(미국 동부 기준)와 그날 환율도 자동으로 붙습니다. 실제 주문은 넣지 않습니다. 저장 위치: " + (M.where === "db" ? "내 계정(다른 기기에서도 보임)" : M.where === "local" ? "이 기기" : "확인 중")));
+      if (M.tradeMsg) { const n = el("p", "", M.tradeMsg); n.setAttribute("role", "status"); n.style.cssText = "border:1px solid var(--ma5);border-radius:10px;padding:8px 10px;margin:6px 0;font-size:13px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere";   /* foot 이 아니라 접히지 않음(ui.js 2줄 접기) */ c.appendChild(n); }
       const open = (M.trades || []).filter(t => !(t.exit > 0)), done = (M.trades || []).filter(t => t.exit > 0);
       if (open.length || done.length) c.dataset.lead = [open.length ? "보유 중 " + open.length + "건" : "", done.length ? "청산 " + done.length + "건" : ""].filter(Boolean).join(" · ");   // 접힌 카드의 요약 맨 앞
       if (open.length) { c.appendChild(el("p", "lsub", "보유 중 " + open.length + "건")); open.forEach(t => { const now = t.sym === sym ? px : M.px[t.sym], R = now > 0 && t.entry > t.stop ? (now - t.entry) / (t.entry - t.stop) : null, wk = Math.floor((Date.now() - t.opened) / (7 * 86400000)), fx = l2Fx(t.entry, now, t.fx, fxLive());
