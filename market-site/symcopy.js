@@ -278,15 +278,26 @@ function sycRkrMartin(S, U, B) {
     + (ok ? " · 묶어 다시 뽑은 범위 " + sycSg2(B.lo) + " ~ " + sycSg2(B.hi) + (z === "in" ? "(0 포함)" : z === "near" ? "(끝이 0 에 바짝 붙음)" : "") : "");
 }
 // 끝 5% 평균 한 줄(2026-12-30 07:10 개발 작업, sycRtdTail): 차트 탭 "등락 분포" 칸의 #chartRtdTail 줄과 같은 함수(retdist.js rtdTail, 5% · 10개 이상)로
-// 아래 · 위 5% 경계 너머 날들의 평균과 경계와의 차이를 글로 옮김. W: rtdWindow 결과([{d, r}]). → 글 줄 배열(1줄). 새 기준 없음
+// 아래 · 위 5% 경계 너머 날들의 평균과 경계와의 차이를 글로 옮김. W: rtdWindow 결과([{d, r}]). → 글 줄 배열. 새 기준 없음
+// 2026-12-30 14:31 개발 작업: 쪽마다 "다시 뽑은 범위 a% ~ b%"(retdist.js rtdTailBootOf(W, 1) 그대로 — 같은 씨앗 · 메모라 차트 탭 #chartRtdTailBoot · 비교 탭 표 · 분포 내보내기와 같은 값).
+// 범위를 셀 수 있던 쪽이 하나라도 있으면 범위 뜻 · 한계 한 줄을 더 붙임. 함수가 없거나 기록이 짧으면(묶음 5개 미만) 범위 글 없음, 셀 수 없던 쪽은 ", 범위 못 셈".
+function sycRtdBoot(W) {
+  if (typeof rtdTailBootOf !== "function") return null;
+  try { return rtdTailBootOf(Array.isArray(W) ? W : [], 1); } catch (e) { return null; }
+}
 function sycRtdTail(W) {
   if (typeof rtdTail !== "function") return ["끝 5% 평균: 계산을 불러오지 못함"];
   const T = rtdTail((Array.isArray(W) ? W : []).map(x => x.r)); if (!T) return ["끝 5% 평균: 셀 수 없음"];
   const MIN = typeof RTD_TAIL_MIN === "number" ? RTD_TAIL_MIN : 10, f2 = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%";
+  const K = (T.esLo != null || T.esHi != null) ? sycRtdBoot(W) : null;
+  const bt = lo => { if (!K) return ""; const a = lo ? K.loA : K.hiA, b = lo ? K.loB : K.hiB;
+    return typeof a === "number" && isFinite(a) && typeof b === "number" && isFinite(b) ? ", 다시 뽑은 범위 " + f2(a) + " ~ " + f2(b) : ", 범위 못 셈"; };
   const side = (es, n, q, lo) => es == null ? "표본 부족(끝 " + n + "개, " + MIN + "개 이상일 때 셈)"
-    : n + "개 평균 " + f2(es) + "(경계 " + f2(q) + "보다 " + Math.abs(es - q).toFixed(2) + "%p 더 " + (lo ? "내림" : "오름") + ")";
-  return ["끝 " + T.p + "% 평균(기대 손실): 가장 나빴던 끝 " + T.p + "% 날 " + side(T.esLo, T.nLo, T.qlo, true) + " · 가장 좋았던 끝 " + T.p + "% 날 " + side(T.esHi, T.nHi, T.qhi, false)
+    : n + "개 평균 " + f2(es) + "(경계 " + f2(q) + "보다 " + Math.abs(es - q).toFixed(2) + "%p 더 " + (lo ? "내림" : "오름") + bt(lo) + ")";
+  const out = ["끝 " + T.p + "% 평균(기대 손실): 가장 나빴던 끝 " + T.p + "% 날 " + side(T.esLo, T.nLo, T.qlo, true) + " · 가장 좋았던 끝 " + T.p + "% 날 " + side(T.esHi, T.nHi, T.qhi, false)
     + " — 경계 너머로 갔던 날들의 평균일 뿐 앞으로의 손실 크기 아님"];
+  if (K) out.push("   다시 뽑은 범위 = 하루 등락을 " + K.block + "거래일씩 이어진 묶음으로 " + K.B.toLocaleString("en-US") + "번 다시 뽑아 끝 5% 평균을 다시 잰 값의 가운데 95%(차트 탭 “등락 분포” 칸과 같은 씨앗이라 같은 값) · 끝에 든 값이 십여 개뿐이라 이만큼 흔들릴 수 있었다는 뜻 · 지난 한 시기를 다시 뽑은 것이라 겪지 않은 장세는 담지 못함 · 앞으로의 손실 범위 아님");
+  return out;
 }
 function sycBriefMove(b, R, live, q, sym) {
   const base = b && b.baseline_price, m = /(\d{4}-\d{2}-\d{2})/.exec(String((b && b.baseline_time) || ""));
@@ -401,7 +412,7 @@ function sycBriefAge(A) {
   if (A.stale) L.push("주의: 이 브리핑은 " + A.text + "에 가져온 뒤로 바뀌지 않음 — 역할 · 촉매 · 다음 일정이 지금과 다를 수 있음(원문 최신 요약 확인 필요)");
   return L;
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_RTD_SPAN, sycRtd, sycRtdTail, SYC_RKR_SPAN, sycRkr, sycRkrMartin, sycSg2, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_RTD_SPAN, sycRtd, sycRtdTail, sycRtdBoot, SYC_RKR_SPAN, sycRkr, sycRkrMartin, sycSg2, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
