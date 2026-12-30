@@ -2,11 +2,11 @@
 // 관심종목마다 같은 기간의 달러 등락률과 원화 기준 등락률, 그 차이(환율 때문에 달라진 폭), 1주가 몇 원인지를 한 표로 견준다.
 // 계산은 차트 탭 칸과 같은 krwAlign·krwSplit·krwMerge(krwview.js), 환율은 data/usdkrw.json + 차트 탭 "지금 환율 받기"로 받아 둔 날, 가격은 저장된 확정 일봉. 커넥터는 부르지 않는다.
 // 지난 기록과 셈일 뿐이다 — 환율·주가 예측, 환전 시점, 점수, 매수·매도 판단을 만들지 않는다. 글자는 textContent 로만 넣는다.
-// krwview.js·compare.js(cmpScope*·cmpDdPct·cddGoTo) 다음에 불러온다. krcRow·krcSort·krcBase·krcFlip·krcWon 은 node 로 테스트할 수 있다.
+// krwview.js·compare.js(cmpScope*·cmpDdPct·cddGoTo) 다음에 불러온다. krcRow·krcSort·krcBase·krcFlip·krcWon·krcPack 은 node 로 테스트할 수 있다.
 // list = krwAlign 결과(오래된 날이 앞), split = krwSplit(list, n) 결과 또는 null
 function krcRow(sym, list, split) {
   const b = list.length ? list[list.length - 1] : null;
-  return { sym, days: list.length, usd: b ? b.c : null, won: b ? b.c * b.f : null, stock: split ? split.stock : null, krw: split ? split.krw : null, diff: split ? split.krw - split.stock : null, r: split };
+  return { sym, days: list.length, last: b ? b.d : null, f: b ? b.f : null, usd: b ? b.c : null, won: b ? b.c * b.f : null, stock: split ? split.stock : null, krw: split ? split.krw : null, diff: split ? split.krw - split.stock : null, r: split };
 }
 // 값(부호 그대로)으로 줄을 세운다. 값이 없는 줄은 늘 맨 아래, 입력은 바꾸지 않는다
 function krcSort(rows, key, dir) {
@@ -25,7 +25,16 @@ function krcFlip(rows) {
   return { down: L.filter(x => s(x.stock) > 0 && s(x.krw) < 0).map(x => x.sym), up: L.filter(x => s(x.stock) < 0 && s(x.krw) > 0).map(x => x.sym) };
 }
 function krcWon(v) { return v == null ? "–" : v < 99995 ? Math.round(v).toLocaleString("en-US") + "원" : (v / 10000).toFixed(1) + "만원"; }
-if (typeof module !== "undefined") module.exports = { krcRow, krcSort, krcBase, krcFlip, krcWon };
+// 2026-12-30 20:50 개발 작업: 표 내보내기(cmpexport.js kind "krc")에 넘길 줄 — krcRow 결과(krwview.js krwAlign · krwSplit 셈)에서 값만 옮긴다(새 계산 없음).
+// ok = 이 기간 등락을 셀 수 있음. odd = 시작 · 끝 날짜가 가장 많은 종목의 기간(base)과 다름. late = 환율 자료가 끝나 그 뒤 시세를 빼고 셈
+const KRC_COLS = { stock: "주가(달러)", krw: "원화 기준", diff: "차이(환율 때문)", won: "1주 원화 값" };
+function krcPack(x, base, late) {
+  const r = x.r, ok = !!r;
+  return { sym: x.sym, ok, days: x.days, last: x.last, f: x.f, usd: x.usd, won: x.won, from: ok ? r.from : null, to: ok ? r.to : null,
+    stock: ok ? x.stock : null, fx: ok ? r.fx : null, krw: ok ? x.krw : null, diff: ok ? x.diff : null, f0: ok ? r.f0 : null, f1: ok ? r.f1 : null,
+    odd: !!(ok && base && (r.from !== base.from || r.to !== base.to)), late: !!late };
+}
+if (typeof module !== "undefined") module.exports = { krcRow, krcSort, krcBase, krcFlip, krcWon, KRC_COLS, krcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { state: "idle", data: null, key: "order", dir: -1, n: 252 }, KEY = "krwcmp-n";
@@ -71,15 +80,18 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { S.data = await window.krwFxFile(); S.state = "ok"; } catch (e) { S.state = "failed"; }
     if (currentTab === "compare") paint();
   }
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("krc", info); } catch (e) { /* 내보내기만 못 함 */ } };   // 2026-12-30 20:50: 표 내보내기
+  const krcSortName = () => (S.key === "order" || !KRC_COLS[S.key] ? "내 순서" : KRC_COLS[S.key] + (S.dir < 0 ? " 큰 순" : " 작은 순"));
+  const none = () => give({ scope: "", sort: "", rows: [], krc: null });
   function paint() {
     if (typeof cmp === "undefined" || !cmp.ready || !box()) return;
     if (S.state === "idle") load();
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpKrwSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.krcn === S.n)));
     const t = $id("cmpKrwTable"), sum = $id("cmpKrwSum"), flip = $id("cmpKrwFlip"), wrap = $id("cmpKrwWrap"), foot = $id("cmpKrwFoot"); t.textContent = ""; foot.textContent = ""; flip.textContent = ""; wrap.hidden = true;
-    if (S.state === "loading") { sum.textContent = "환율을 불러오는 중…"; return; }
-    if (S.state === "failed") { sum.textContent = "환율 파일(data/usdkrw.json)을 읽지 못했습니다. 페이지를 다시 열어 주세요."; return; }
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    if (S.state === "loading") { sum.textContent = "환율을 불러오는 중…"; none(); return; }
+    if (S.state === "failed") { sum.textContent = "환율 파일(data/usdkrw.json)을 읽지 못했습니다. 페이지를 다시 열어 주세요."; none(); return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; none(); return; }
     const fx = window.krwFxRows(S.data), rows = syms.map(s => { const A = krwAlign(books[s].rows, fx); return krcRow(s, A, krwSplit(A, S.n)); }), base = krcBase(rows);
     wrap.hidden = false;
     const hr = make("tr");
@@ -89,7 +101,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       bt.setAttribute("aria-label", h[0] === "order" ? "내 순서로 되돌리기" : h[1] + " " + h[2] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S.dir > 0 ? "ascending" : "descending");
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
-    krcSort(rows, S.key, S.dir).forEach(x => {
+    const sorted = krcSort(rows, S.key, S.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.krco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (x.r) { tr.appendChild(make("td", cmpDdPct(x.stock), "num " + tone(x.stock))); tr.appendChild(make("td", cmpDdPct(x.krw), "num krcb " + tone(x.krw))); tr.appendChild(make("td", cmpDdPct(x.diff).replace("%", "%p"), "num")); }
@@ -107,6 +120,10 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + (late.length ? "환율 자료가 " + ymd(fx[fx.length - 1][0]) + "까지라 그 뒤 시세는 빼고 계산한 종목: " + late.join(", ") + ". " : "")
       + "원화 기준 = (1 + 주가 등락률) × (1 + 환율 변화) − 1. 차이 = 원화 기준 − 주가(많이 오른 종목일수록 같은 환율에도 %p 차이가 커집니다). 1주 = 마지막 저장 종가 × 그날 환율(지금 가격 아님). 기간은 " + S.n + "거래일 전 종가와 견줌. 환전 수수료·세금·배당은 넣지 않았습니다. "
       + "환율: " + (S.data.source || "출처 미확인") + "(" + (S.data.collected_at_kst || "시각 미확인") + " 한국시간 저장), 가격: 저장된 확정 일봉(분할 조정, 배당 미반영). 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 셈한 것일 뿐 환율·주가 예측이나 매수·매도 추천이 아닙니다.";
+    const F = base ? krcFlip(rows) : { down: [], up: [] };
+    give({ scope: cmpScopeName(), sort: krcSortName(), rows: sorted.map(x => krcPack(x, base, late.includes(x.sym))),
+      krc: { n: S.n, spanName: name(S.n), base: base ? { from: base.from, to: base.to, f0: base.f0, f1: base.f1, fx: base.fx } : null, fxLast: fx.length ? fx[fx.length - 1][0] : null,
+        fxSource: S.data.source || "", fxAt: S.data.collected_at_kst || "", down: F.down, up: F.up, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
