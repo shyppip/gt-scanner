@@ -28,7 +28,17 @@ function hlcCount(rows, nmin) {
   return { n: L.length, hi: pick(1), lo: pick(-1), same: pick(0), enough: rows.filter(x => x.P && x.P.apart.n >= (nmin || HLC_NMIN)).map(x => x.sym),
     atHi: rows.filter(x => x.ready && x.fromHi != null && x.fromHi > -0.05).map(x => x.sym), atLo: rows.filter(x => x.ready && x.fromLo != null && x.fromLo < 0.05).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { HLC_KEYS, hlcRow, hlcSort, hlcCount };
+// 2026-12-30 18:50 개발 작업: 표 내보내기(cmpexport.js kind "hlc")에 넘길 줄 — hlcRow 결과에서 값만 옮긴다(새 계산 없음). ready = 직전 N거래일 최고·최저를 셀 수 있음
+function hlcPack(x) {
+  const T = x.T || {}, N = T.now, P = x.P, B = x.B, ap = P ? P.apart : null, L = x.lastDay;
+  return { sym: x.sym, date: x.date, have: x.have, ready: x.ready, h: x.h, k: x.k, total: T.total || 0,
+    fromHi: x.fromHi, fromLo: x.fromLo, hi: N ? N.hi : null, hiD: N ? N.hiD : null, lo: N ? N.lo : null, loD: N ? N.loD : null, c: N ? N.c : null,
+    nHi: x.nHi, nLo: x.nLo, cnt: x.cnt, lastD: L ? L.d : null, ago: x.ago,
+    med: x.med, mean: P && P.sp.n ? P.sp.mean : null, spN: P ? P.sp.n : 0, ratio: P && P.sp.n ? P.sp.ratio : null, wait: P ? P.wait : 0,
+    allMed: x.base, allN: B ? B.sp.n : 0, allRatio: B && B.sp.n ? B.sp.ratio : null, gap: x.gap,
+    apN: ap ? ap.n : 0, apRatio: ap && ap.n ? ap.ratio : null, ci: P && P.ci ? [P.ci[0], P.ci[1]] : null };
+}
+if (typeof module !== "undefined") module.exports = { HLC_KEYS, hlcRow, hlcSort, hlcCount, hlcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, n: 252, h: 5, k: 1 };
@@ -83,13 +93,17 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
   }
+  // 2026-12-30 18:50: 표 내보내기(cmpexport.js)로 지금 보이는 줄 · 정렬 · 범위를 넘김(없으면 내보내기만 빠짐)
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("hlc", info); } catch (e) { /* 내보내기만 못 함 */ } };
+  const HLC_COLS = { fromHi: "최고 대비", cnt: "몇 번", med: "그날 뒤 가운데 값", base: "모든 날 가운데 값" };
+  const hlcSortName = () => (S.key === "order" || !HLC_COLS[S.key] ? "내 순서" : HLC_COLS[S.key] + (S.dir < 0 ? " 높은 순" : " 낮은 순"));
   function paint() {
     if (typeof cmp === "undefined" || !cmp.ready || !box()) return;
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     const press = (sel, key, v) => document.querySelectorAll(sel).forEach(x => x.setAttribute("aria-pressed", String(+x.dataset[key] === v)));
     press("#cmpHilSpan button", "hlcn", S.n); press("#cmpHilH button", "hlch", S.h); press("#cmpHilKind button", "hlck", S.k);
     const t = $id("cmpHilTable"), sum = $id("cmpHilSum"), wrap = $id("cmpHilWrap"), foot = $id("cmpHilFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const lab = HIL_LOOKS.find(x => x[1] === S.n)[0], kw = S.k > 0 ? "신고가" : "신저가", h = S.h;
     const rows = syms.map(s => hlcRow(s, hilTable(books[s].rows, S.n), h, S.k));
     wrap.hidden = false;
@@ -100,7 +114,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       bt.setAttribute("aria-label", c[0] === "order" ? "내 순서로 되돌리기" : c[1] + " " + c[2] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S.dir > 0 ? "ascending" : "descending");
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
-    hlcSort(rows, S.key, S.dir).forEach(x => {
+    const sorted = hlcSort(rows, S.key, S.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.hlco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (!x.ready) { const td = make("td", "저장 일봉이 " + x.have + "거래일뿐이라 직전 " + S.n + "거래일(" + lab + ") 최고·최저 종가를 아직 셀 수 없음", "soft"); td.colSpan = 4; tr.appendChild(td); return; }
@@ -130,6 +145,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + h + "일 뒤 = 그날 종가에서 " + h + "거래일 뒤 종가까지 등락의 가운데 값, 모든 날 = 직전 " + S.n + "거래일이 모인 뒤 모든 날의 같은 값(견줄 기준). 작은 글씨 오른 % = 그 뒤 오른 비율, 표본 부족 = 서로 " + h + "거래일 이상 떨어진 날이 " + HLC_NMIN + "번이 안 됨. "
       + "칸을 길게 누르거나 마우스를 올리면 최고·최저 가격과 날짜, 평균·대기·95% 구간. 가격: 저장된 확정 일봉(분할 조정, 배당 미반영)" + (last ? " " + ymd(last) + "까지" : "") + ". "
       + "신고가·신저가는 몰려 나오고 종목끼리 같이 움직여 서로 독립인 셈이 아닙니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로의 방향이나 확률이 아니며 매수·매도 추천이 아닙니다.";
+    give({ scope: cmpScopeName(), sort: hlcSortName(), rows: sorted.map(hlcPack),
+      hlc: { span: S.n, spanName: lab, h, k: S.k, kw, nmin: HLC_NMIN, last: last || null, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
