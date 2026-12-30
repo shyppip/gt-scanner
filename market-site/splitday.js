@@ -4,6 +4,7 @@
 // 쓰는 곳: watchnow.js(지금 가격) · watchlive.js(한 번에 받기) · intraday.js(실시간 차트 머리) · overnight.js(야간 줄) · live.js. 평소에는 커넥터를 더 부르지 않는다.
 // 지난 값을 바로잡기만 한다. 예측·추천이 아니다. live.js 앞에서 불러온다. spdRows·spdFix·spdName 은 node 로 테스트할 수 있다.
 const SPD_NEAR = 15, SPD_BIG = 40, SPD_KEEP = 10 * 60000;   // 15% 이상 움직이면 확인, 40% 이상인데 분할 기록이 없으면 "확인되지 않음", 같은 종목은 10분에 한 번만 다시 확인
+const SPD_KEEP_BAD = 60000;   // 확인에 실패했으면 1분 뒤에는 다시 확인할 수 있게(2026-12-30 15:10 개발 작업, 후보 12)
 
 // 커넥터 답 두 개(원값·조정 값 일봉) → { 티커: [{d, raw, adj}] } (오래된 날이 앞). 하나라도 읽지 못하면 null
 function spdRows(rawPay, adjPay) {
@@ -36,34 +37,53 @@ function spdJudge(info, price, ref) {
   const pct = (price / ref - 1) * 100; if (Math.abs(pct) < SPD_NEAR) return { pct, note: "", fix: null, wait: false };
   if (!info) return { pct: null, note: "분할인지 확인하는 중", fix: null, wait: true };
   const f = spdFix(info.rows, ref); if (f) return { pct: (price / f.ref - 1) * 100, note: spdName(f.k) + " 반영", fix: f, wait: false };
-  return { pct, note: Math.abs(pct) >= SPD_BIG ? "분할 때문인지 확인되지 않음" : "", fix: null, wait: false };
+  const why = info.bad && info.why ? String(info.why) : "";
+  return { pct, note: Math.abs(pct) >= SPD_BIG ? "분할 때문인지 확인되지 않음" + (why ? "(" + spdWhyShort(why) + ")" : "") : "", fix: null, wait: false, why };
 }
-if (typeof module !== "undefined") module.exports = { spdRows, spdFix, spdName, spdJudge, SPD_NEAR, SPD_BIG };
+// 2026-12-30 15:10 개발 작업(후보 12 · 실패 안내 통일): 확인에 실패한 까닭. 화면의 다른 커넥터 안내(ui.js connWhy · connNone · connBad)와 같은 형식의 긴 글 →
+// 칩·한 줄에 붙일 짧은 말. "Stock Relay 커넥터 · 연결 안 됨 — 고칠 일" → "확인 못 함: 연결 안 됨". 형식이 다르면 앞 24자. < > & 는 지운다
+function spdWhyShort(why) {
+  const t = String(why || "").replace(/[<>&]/g, "").replace(/\s+/g, " ").trim(); if (!t) return "";
+  const m = /커넥터 · (.+?) — /.exec(t), st = (m ? m[1] : t).replace(/\(.*$/, "").trim();
+  return "확인 못 함: " + (st.length > 24 ? st.slice(0, 24) + "…" : st);
+}
+// 실패 까닭 긴 글을 만든다. kind: "none"(커넥터 없음) · "shape"(받은 값을 못 읽음, raw = 받은 값) · "err"(오류, e = 오류). ui.js 가 없으면(node 테스트) 짧은 기본 글
+function spdWhyText(kind, e, raw) {
+  const S = "Stock Relay";
+  if (kind === "empty") return S + " 커넥터 · 이 종목의 최근 일봉이 오지 않음 — 1분 뒤 다시 확인합니다.";
+  if (kind === "none") return typeof connNone === "function" ? connNone(S, "분할 여부를 확인합니다") : S + " 커넥터 · Claude 앱 밖에서 열림 — Claude 앱에서 열면 확인합니다.";
+  if (kind === "shape") return typeof connBad === "function" ? connBad(S, raw, { what: "분할 확인용 일봉" }) : S + " 커넥터 · 받은 값을 읽지 못함 — 잠시 뒤 다시 확인합니다.";
+  return typeof connWhy === "function" ? connWhy(S, e, { again: "1분 뒤에" }) : S + " 커넥터 · 받지 못함(" + (e && e.code ? String(e.code) : "코드 없음") + ") — 잠시 뒤 다시 확인합니다.";
+}
+if (typeof module !== "undefined") module.exports = { spdRows, spdFix, spdName, spdJudge, spdWhyShort, spdWhyText, SPD_NEAR, SPD_BIG, SPD_KEEP_BAD };
 
 if (typeof window !== "undefined") (function () {
   const K = {}, busy = {}; let queue = [], job = null, last = Promise.resolve();   // K[티커] = { rows, at, bad }
   const pay = r => (r && typeof r.payload === "string" && r.payload ? r.payload : r && Array.isArray(r.content) ? (r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n") || r.payload) : r && r.payload !== undefined ? r.payload : r);
   const iso = ms => new Date(ms).toISOString().slice(0, 19) + "Z";
   async function run() {
-    const ss = queue; queue = []; job = null; let got = null;
+    const ss = queue; queue = []; job = null; let got = null, why = "";
     try {
       const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null;
       if (mcp) {
         const now = Date.now(), base = "/v2/stocks/bars?symbols=" + ss.map(encodeURIComponent).join(",") + "&timeframe=1Day&start=" + iso(now - 12 * 86400000).slice(0, 10) + "&end=" + iso(now - 20 * 60000) + "&feed=sip&limit=1000&adjustment=";
         const two = await Promise.all(["raw", "split"].map(a => mcp.callTool("Stock Relay", "alpaca_probe", { symbol: base + a }))); got = spdRows(pay(two[0]), pay(two[1]));
-      }
-    } catch (e) { got = null; }
-    ss.forEach(s => { delete busy[s]; K[s] = got && got[s] ? { rows: got[s], at: Date.now() } : { rows: (K[s] || {}).rows || [], at: Date.now(), bad: true }; });
+        if (!got) why = spdWhyText("shape", null, pay(two[0]));
+      } else why = spdWhyText("none");
+    } catch (e) { got = null; why = spdWhyText("err", e); }
+    ss.forEach(s => { delete busy[s]; K[s] = got && got[s] ? { rows: got[s], at: Date.now() } : { rows: (K[s] || {}).rows || [], at: Date.now(), bad: true, why: why || spdWhyText("empty") }; });
     try { dispatchEvent(new Event("spd-ready")); } catch (e) { /* 다음 그리기 때 반영 */ }
   }
   // 확인할 종목을 모아 한 번에 받는다. 받은 지 10분이 안 됐으면 다시 부르지 않는다
   window.spdAsk = function (list) {
-    const need = (list || []).filter(s => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) && !busy[s] && !(K[s] && Date.now() - K[s].at < SPD_KEEP));
+    const need = (list || []).filter(s => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) && !busy[s] && !(K[s] && Date.now() - K[s].at < (K[s].bad ? SPD_KEEP_BAD : SPD_KEEP)));
     need.forEach(s => { busy[s] = true; queue.push(s); });
     if (queue.length && !job) last = job = Promise.all([last, new Promise(ok => setTimeout(() => run().then(ok, ok), 60))]);
     return last;   // 이미 받는 중이면 그것이 끝날 때까지 기다린다
   };
   // 화면이 부르는 함수. 확인이 필요하면 스스로 받고, 끝나면 "spd-ready" 를 알린다
+  // 마지막 확인이 실패했으면 그 까닭(connWhy 형식 긴 글), 아니면 "". 화면이 자세한 안내를 보여 줄 때 쓴다
+  window.spdWhy = function (sym) { const k = K[sym]; return k && k.bad && k.why ? String(k.why) : ""; };
   window.spdView = function (sym, price, ref) {
     if (price > 0 && ref > 0 && Math.abs(price / ref - 1) * 100 >= SPD_NEAR) window.spdAsk([sym]);
     return spdJudge(K[sym], price, ref);
