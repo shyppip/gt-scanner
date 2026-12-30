@@ -170,7 +170,8 @@ const GH_MORE = {
   "chart:캔들 모양이 이랬던 날 뒤": ["일봉 · 주봉 (캔들)", "시가 · 고가 · 저가", "기준선 · 모든 날", "가운데 값 (중앙값)", "겹치지 않는 표본", "95% 구간", "표본 부족", "거래일", "분할 조정", "배당 미반영", "지난 기록"],
   "compare:캔들 모양 견주기": ["일봉 · 주봉 (캔들)", "시가 · 고가 · 저가", "기준선 · 모든 날", "가운데 값 (중앙값)", "겹치지 않는 표본", "95% 구간", "표본 부족", "거래일", "분할 조정", "배당 미반영", "지난 기록"],
   "compare:섞어 담았다면": ["매수 후 보유 (들고 있었다면)", "낙폭 · 최대 낙폭 (MDD)", "변동성"],
-  "compare:등락률 그래프": ["등락률"],
+  // 2026-12-31 03:50: 비교 탭 맨 위 안내 글(p.lead) 끝 "?" — 등락률 그래프 · 기간 등락률 표 · 그 아래 안내(cmpNote · 분할 반영 줄 · cmpFoot)에 실제로 나오는 말(compare.js 화면 글 grep). 자리는 GH_LEAD.
+  "compare:등락률 그래프": ["등락률", "종가", "거래일", "분할 조정", "배당 미반영", "ETF", "레버리지 ETF", "총보수 · 운용자산"],
   "compare:24시간 등락": ["정규장 · 프리장 · 애프터장", "실시간 · 15분 지연", "종가", "휴장 · 조기 폐장", "분할 조정"],
   // 2026-12-27 22:10: 시장 탐색 칸 4개 — 칸 파일의 화면 글(주석 아닌 줄)에 그 말이 있는 것만(breadth.js "50일 평균선" · "종가 기준", secturn.js "시총 가중" · "가운데 값" · "등락률" · "%p" 등)
   "explore:시장 폭": ["이동평균선", "종가"],
@@ -306,7 +307,8 @@ function ghMap(terms, feats, more) {
     if (same) { names.forEach(n => { if (!same.terms.includes(n)) same.terms.push(n); }); return; }
     // 카드 이름은 그 카드를 가리키는 첫 칸(= 카드 제목, 말이 없어도)의 것
     const f0 = w.kind === "wcard" ? (feats || []).find(x => { const v = ghWhere(x.go); return v && v.kind === "wcard" && v.key === w.key; }) || f : f;
-    out.push({ id: f0.id, name: f0.name, kind: w.kind, key: w.key, terms: names });
+    const ld = w.kind === "id" && typeof GH_LEAD !== "undefined" && Object.prototype.hasOwnProperty.call(GH_LEAD, w.key) ? GH_LEAD[w.key] : null;   // 안내 글에 붙는 칸은 보이는 이름만 바꾼다
+    out.push({ id: f0.id, name: ld ? ld.name : f0.name, kind: w.kind, key: w.key, terms: names });
   });
   return out;
 }
@@ -321,8 +323,10 @@ function ghCheck(terms, feats, more) {
 const GH_SUM = ["chartMon"];
 // 제목이 칸 안 첫 h2.dsh 인 칸(.cfhead · summary 없음). 이 칸은 그 h2 를 제목으로 보고 "?" 를 제목 줄 오른쪽 끝에 붙인다(2026-12-31 03:31 — 비교 탭 "24시간 등락", compare.js cmp24Box)
 const GH_H2 = ["cmp24Box"];
+// 제목 줄이 따로 없는 칸 → 정한 안내 글 끝에 "?" 를 붙이고 이름을 바꿔 보인다(2026-12-31 03:50 — 비교 탭 등락률 그래프(cmpPick) · 표(cmpTable)는 picks · table 뿐이라 탭 맨 위 p.lead 에, 이름은 둘을 함께)
+const GH_LEAD = { cmpPick: { sel: "#view-compare > p.lead", name: "등락률 그래프 · 표" } };
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_SUM, GH_H2, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_SUM, GH_H2, GH_LEAD, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -351,13 +355,16 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     // 월별 수익률(details > summary): 제목 글 오른쪽 36px 를 비우고 "?" 를 summary 오른쪽 위(높이 40px)에 띄운다. 누르면 펼침은 바뀌지 않고 풀이만 열림(아래 click 에서 preventDefault)
     + "#chartMon>summary{position:relative;padding-right:36px}#chartMon>summary>.ghq{position:absolute;top:0;right:-8px;margin:0}"
     // 24시간 등락(h2.dsh 제목): 제목 줄을 가로로 펴고 "?" 를 오른쪽 끝에. 위아래 음수 여백으로 제목 줄 높이는 그대로
-    + "#cmp24Box>h2.dsh{display:flex;align-items:center}#cmp24Box>h2.dsh>.ghq{margin:-10px -8px -10px auto}";
+    + "#cmp24Box>h2.dsh{display:flex;align-items:center}#cmp24Box>h2.dsh>.ghq{margin:-10px -8px -10px auto}"
+    // 비교 탭 맨 위 안내 글(p.lead) 끝: 글줄 높이를 늘리지 않게 위아래 음수 여백, 글 오른쪽에 바로 붙임
+    + "#view-compare>p.lead>.ghq{vertical-align:middle;margin:-10px -8px -10px -4px}";
   document.head.appendChild(st);
 
   function headOf(m) {
     if (m.kind === "sel") return document.querySelector(m.key);
     if (m.kind === "wcard") { const box = document.getElementById(m.key), h = box && box.tagName === "SECTION" ? box.firstElementChild : null; return h && h.tagName === "BUTTON" && h.hasAttribute("aria-expanded") ? h : null; }   // 펼치기 단추가 제목인 카드만
     if (m.kind === "id") {
+      if (Object.prototype.hasOwnProperty.call(GH_LEAD, m.key)) return document.querySelector(GH_LEAD[m.key].sel);   // 제목 줄 없는 칸: 정한 안내 글 끝
       const box = document.getElementById(m.key); if (!box) return null;
       const c = [...box.children].find(x => x.classList.contains("cfhead")); if (c) return c;   // cardfold.js 가 입힌 제목 줄
       if (GH_H2.includes(m.key)) return [...box.children].find(x => x.tagName === "H2" && x.classList.contains("dsh")) || null;   // h2 제목 칸은 정한 것만
