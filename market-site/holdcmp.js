@@ -27,7 +27,19 @@ function hdcCount(rows, base) {
   return { n: L.length, up: s(L.filter(x => x.med >= 0.05)), down: s(L.filter(x => x.med <= -0.05)), safe: s(L.filter(x => x.q10 > 0)), qn: Q.length, beat: s(Q.filter(x => x.beat > 0.5)),
     odd: s(rows.filter(x => x.ok && !L.includes(x))), few: s(rows.filter(x => x.ok && !x.T.ci)) };
 }
-if (typeof module !== "undefined") module.exports = { hdcRow, hdcSort, hdcBase, hdcCount };
+// 2026-12-30 20:31 개발 작업: 표 내보내기(cmpexport.js kind "hdc")에 넘길 줄 — hdcRow 결과(holdview.js hdvTable 셈)에서 값만 옮긴다(새 계산 없음). 셀 수 없는 줄(ok 아님)은 값이 모두 null.
+// odd = 첫 산 날 · 마지막 판 날이 가장 많은 종목의 기간(base)과 다름(요약에서 빠짐). isBase = 이 줄이 견줄 기준(QQQ) 자신
+const HDC_COLS = { med: "가운데 값", q10: "나쁜 쪽 10%", dip: "도중 하락", beat: HDC_BASE + "보다 높았던 날" };
+function hdcPack(x, base) {
+  const T = x.T, ok = !!x.ok, B = ok && T.base ? T.base : null;
+  return { sym: x.sym, ok, len: T ? T.len : null, n: ok ? T.n : null, from: x.from, to: x.to,
+    med: ok ? T.med : null, up: ok ? T.up : null, ratio: ok ? T.ratio : null, apN: ok ? T.apart.n : null, apUp: ok ? T.apart.up : null, ciLo: ok && T.ci ? T.ci[0] : null, ciHi: ok && T.ci ? T.ci[1] : null,
+    q10: ok ? T.q10 : null, q90: ok ? T.q90 : null, worstD: ok ? T.worst.d : null, worstR: ok ? T.worst.r : null, bestD: ok ? T.best.d : null, bestR: ok ? T.best.r : null,
+    dipMed: ok ? T.dipMed : null, dipWorst: ok ? T.dipWorst.dip : null, dipWorstD: ok ? T.dipWorst.d : null,
+    isBase: x.sym === HDC_BASE, beat: B ? B.beat : null, baseMed: B ? B.med : null, baseN: B ? B.n : null,
+    odd: !!(ok && base && (x.from !== base.from || x.to !== base.to)) };
+}
+if (typeof module !== "undefined") module.exports = { hdcRow, hdcSort, hdcBase, hdcCount, HDC_COLS, hdcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, h: 63 };
@@ -69,12 +81,14 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     if (a && b.previousElementSibling !== a) a.after(b);
     return b;
   }
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("hdc", info); } catch (e) { /* 내보내기만 못 함 */ } };   // 2026-12-30 20:31: 표 내보내기
+  const hdcSortName = () => (S.key === "order" || !HDC_COLS[S.key] ? "내 순서" : HDC_COLS[S.key] + (S.dir < 0 ? " 큰 순" : " 작은 순"));
   function paint() {
     if (typeof cmp === "undefined" || !cmp.ready || !box()) return;
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpHoldH button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.hdch === S.h)));
     const t = $id("cmpHoldTable"), sum = $id("cmpHoldSum"), wrap = $id("cmpHoldWrap"), foot = $id("cmpHoldFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ scope: "", sort: "", rows: [], hdc: null }); return; }
     const lab = HDV_HS.find(x => x[1] === S.h)[0], q = books[HDC_BASE] && books[HDC_BASE].rows ? books[HDC_BASE].rows : null;
     const rows = syms.map(s => hdcRow(s, hdvTable(books[s].rows, S.h, s === HDC_BASE ? null : q))), base = hdcBase(rows), C = hdcCount(rows, base);
     wrap.hidden = false;
@@ -85,7 +99,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       bt.setAttribute("aria-label", c[0] === "order" ? "내 순서로 되돌리기" : c[0] === "q10" ? "나쁜 쪽 10% 값 순으로 정렬" : c[0] === "dip" ? "도중 하락 가운데 값 순으로 정렬" : c[1] + " " + c[2] + " 순으로 정렬"); if (on) th.setAttribute("aria-sort", S.dir > 0 ? "ascending" : "descending");
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
-    hdcSort(rows, S.key, S.dir).forEach(x => {
+    const sorted = hdcSort(rows, S.key, S.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"), T = x.T; th.scope = "row"; go.type = "button"; go.dataset.hdco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       if (!x.ok) { const td = make("td", "저장 일봉이 " + T.len + "거래일뿐이라 " + lab + " 들고 있은 결과를 아직 셀 수 없음", "soft"); td.colSpan = 4; tr.appendChild(td); return; }
@@ -107,6 +122,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + HDC_BASE + "보다 = 같은 날 " + HDC_BASE + "를 사서 같은 날까지 들고 있은 것보다 높았던 산 날 비율, 작은 글씨 = " + HDC_BASE + "의 가운데 값. "
       + "하루 차이로 산 날끼리는 기간이 거의 겹치고 종목끼리도 같이 움직여 서로 독립인 셈이 아닙니다. 칸을 길게 누르거나 마우스를 올리면 산 날 수·날짜·95% 구간이 보입니다. "
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)" + (base ? " " + ymd(base.from) + " → " + ymd(base.to) : "") + ". 수수료·환율·세금은 넣지 않았습니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 앞으로 오를 확률이 아니며 매수·매도 추천이 아닙니다.";
+    give({ scope: cmpScopeName(), sort: hdcSortName(), rows: sorted.map(x => hdcPack(x, base)),
+      hdc: { h: S.h, lab, base: base || null, q: HDC_BASE, nmin: HDV_NMIN, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
