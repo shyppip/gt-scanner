@@ -23,7 +23,15 @@ function dfcCount(rows, cut, nmin) {
   return { n: L.length, deep: pick(x => x.now <= -cut + 1e-9), top: pick(x => x.now > -0.05), never: pick(x => x.n === 0), thin: pick(x => x.n > 0 && x.n < (nmin || 10)),
     open: pick(x => !!x.open), last: L.map(x => x.to).sort().pop() || null, diffLen: lens.size > 1 };
 }
-if (typeof module !== "undefined") module.exports = { DFC_COLS, dfcRow, dfcSort, dfcCount };
+// 2026-12-31 06:50 개발 작업: 표 내보내기(cmpexport.js kind "dfc"). 화면 줄(dfcRow 결과)에서 값만 옮김 — 새 계산 없음.
+function dfcPack(x) {
+  if (!x || !x.ok) return { sym: x ? x.sym : "", ok: false, len: x ? x.len || 0 : 0 };
+  return { sym: x.sym, ok: true, len: x.len, from: x.from, to: x.to, peakD: x.T && x.T.peak ? x.T.peak.d : null, now: x.now, n: x.n, done: x.done, down: x.down, worst: x.worst, back: x.back, backMax: x.backMax,
+    f21: x.f21, f21n: x.f21n, f21up: x.f21up, f21base: x.f21base, open: x.open ? { d: x.open.d, wait: x.open.wait, fall: x.open.fall } : null };
+}
+// 지금 정렬 이름(내보내기 글 머리에)
+function dfcSortName(key, dir) { const n = DFC_COLS[key]; return n && key !== "order" ? n + (dir > 0 ? " 작은 순" : " 큰 순") : "내 순서"; }
+if (typeof module !== "undefined") module.exports = { DFC_COLS, dfcRow, dfcSort, dfcCount, dfcPack, dfcSortName };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S0 = { key: "order", dir: -1, cut: 10 }, KEY = "cmp-dfp-cut", CUTS = typeof DFP_CUTS !== "undefined" ? DFP_CUTS : [5, 10, 15, 20, 30], NMIN = typeof DFP_NMIN !== "undefined" ? DFP_NMIN : 10;
@@ -71,7 +79,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpDfpCut button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.dfcc === S0.cut)));
     const t = $id("cmpDfpTable"), sum = $id("cmpDfpSum"), wrap = $id("cmpDfpWrap"), foot = $id("cmpDfpFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("dfc", info); } catch (e) { /* 내보내기만 못 함 */ } }, none = () => give({ scope: "", sort: "", rows: [], dfc: null });   // 2026-12-31 06:50: 표 내보내기
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; none(); return; }
     const cut = S0.cut, X = "\u2212" + cut + "%", rows = syms.map(s => dfcRow(s, dfpCalc(books[s].rows, cut)));
     wrap.hidden = false;
     const hr = make("tr");
@@ -93,7 +102,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       cell(x.done ? dd(x.back) : "아직", x.done ? "최대 " + dd(x.backMax) : "");
       cell(x.f21 == null ? "아직" : pct(x.f21), x.f21n ? [x.f21n + "번 중 " + x.f21up + "번 오름", "아무 날 " + pct(x.f21base)] : "", tone(x.f21));
     });
-    const C = dfcCount(rows, cut, NMIN);
+    const sorted = dfcSort(rows, S0.key, S0.dir), C = dfcCount(rows, cut, NMIN);
     if (!C.n) sum.textContent = "셀 수 있는 종목이 없습니다.";
     else sum.textContent = (C.last ? ymd(C.last) + " 종가 기준 " : "") + (C.deep.length ? "지금 고점에서 " + cut + "% 이상 떨어져 있는 종목 " + C.deep.length + "개(" + C.deep.join(", ") + ")" : "지금 고점에서 " + cut + "% 이상 떨어져 있는 종목은 없습니다")
       + (C.top.length ? ", 마지막 종가가 고점인 종목 " + C.top.length + "개(" + C.top.join(", ") + ")" : "") + ". "
@@ -106,6 +115,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "그 뒤 더 하락 = 떨어진 날 종가에서 되찾기 전 가장 낮은 종가까지(가운데 값 · 최대), 되찾기 = 떨어진 날에서 종가가 고점 이상이 된 날까지 거래일(이미 되찾은 것만 센 가운데 값이라 아직 못 되찾은 하락이 있으면 실제보다 짧게 보임), "
       + "1개월 뒤 = 떨어진 날 종가에서 21거래일 뒤 종가까지 등락의 가운데 값(아무 날 = 기록 안 모든 날에서 21거래일 뒤 등락의 가운데 값). 계산은 차트 탭 \"고점에서 떨어진 뒤\" 칸과 같습니다. "
       + "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)라 받아 둔 지금 가격은 넣지 않았습니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 이 기간의 시장 흐름이 그대로 담긴 지난 기록일 뿐 앞으로도 되찾는다는 뜻이 아니며, 매수·매도 추천이 아닙니다.";
+    if (!C.n) { none(); return; }
+    give({ scope: typeof cmpScopeName === "function" ? cmpScopeName() : "", sort: dfcSortName(S0.key, S0.dir), rows: sorted.map(dfcPack),
+      dfc: { cut, nmin: NMIN, h: 21, last: C.last, diffLen: C.diffLen, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
