@@ -40,7 +40,17 @@ function vrcCount(rows) {
   return { n: L.length, k, day: S.length, lo, hi, big: pick(x => x.times >= VRC_BIG), small: pick(x => x.times <= VRC_SMALL), same: pick(x => x.times > VRC_SMALL && x.times < VRC_BIG),
     top: pick(x => x.atHi), bottom: pick(x => x.atLo), odd: L.filter(x => x.to !== k).map(x => x.sym), few: rows.filter(x => !x.ok).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { VRC_KEYS, VRC_WINS, VRC_SPANS, VRC_BIG, VRC_SMALL, vrcPick, vrcRow, vrcSort, vrcCount };
+// 2026-12-30 19:50 개발 작업: 표 내보내기(cmpexport.js kind "vrc")에 넘길 줄 — vrcRow 결과(volroll.js vrlCalc 셈)에서 값만 옮긴다(새 계산 없음). 잰 날이 모자란 줄(ok 아님)은 값이 모두 null.
+// odd = 마지막 거래일이 표의 가장 늦은 날(k)과 다름(화면 요약 "큰·작은" 셈에서 빠지는 종목)
+const VRC_COLS = { now: "지금 변동성", times: "평소의 몇 배", lowPct: "지금보다 낮았던 날", diff: "한 달 전보다" };
+function vrcPack(x, k) {
+  const ok = !!x.ok;
+  return { sym: x.sym, ok, n: x.n, days: x.days, full: ok ? x.full : null, from: x.from, to: x.to, now: x.now, day: x.day, med: x.med, times: x.times,
+    below: x.below, others: x.others, lowPct: x.lowPct, agoV: x.agoV, agoD: x.agoD, diff: x.diff,
+    hiV: ok && x.hi ? x.hi.v : null, hiD: ok && x.hi ? x.hi.d : null, loV: ok && x.lo ? x.lo.v : null, loD: ok && x.lo ? x.lo.d : null,
+    atHi: ok ? x.atHi : null, atLo: ok ? x.atLo : null, odd: !!(ok && k && x.to !== k) };
+}
+if (typeof module !== "undefined") module.exports = { VRC_KEYS, VRC_WINS, VRC_SPANS, VRC_BIG, VRC_SMALL, VRC_COLS, vrcPick, vrcRow, vrcSort, vrcCount, vrcPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, win: 20, span: 252 };
@@ -99,18 +109,20 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       th.appendChild(bt); hr.appendChild(th); });
     t.appendChild(make("thead")).appendChild(hr); return t.appendChild(make("tbody"));
   }
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("vrc", info); } catch (e) { /* 내보내기만 못 함 */ } };
+  const vrcSortName = () => (S.key === "order" || !VRC_COLS[S.key] ? "내 순서" : VRC_COLS[S.key] + (S.dir < 0 ? " 높은 순" : " 낮은 순"));
   function paint() {
     if (typeof cmp === "undefined" || !cmp.ready || typeof vrlCalc !== "function" || !box()) return;
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpVrlWin button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.vrcw === S.win)));
     document.querySelectorAll("#cmpVrlSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.vrcn === S.span)));
     const t = $id("cmpVrlTable"), sum = $id("cmpVrlSum"), wrap = $id("cmpVrlWrap"), foot = $id("cmpVrlFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const rows = syms.map(s => vrcRow(s, vrlCalc(books[s].rows, S.win, S.span))), C = vrcCount(rows), sp = spanName(S.span);
     wrap.hidden = false; t.setAttribute("aria-label", "종목별 지금 변동성, 기간 가운데 값의 몇 배인지, 지금보다 낮았던 날의 비율, 한 달 전과의 차이");
     const cols = [["order", "종목", "잰 날"], ["now", "지금", "연환산"], ["times", "평소의", "몇 배"], ["lowPct", "낮았던 날", "지금보다"], ["diff", "한 달 전보다", "%p"]];
-    const tb = head(t, cols);
-    vrcSort(rows, S.key, S.dir).forEach(x => {
+    const tb = head(t, cols), sorted = vrcSort(rows, S.key, S.dir);
+    sorted.forEach(x => {
       const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.vrco = x.sym;
       const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
       th.appendChild(make("small", x.n + "일", x.ok && !x.full ? "vrcpart" : ""));
@@ -136,6 +148,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "변동성은 출렁인 크기일 뿐 오르내린 방향을 담지 않고, 종가만 보아 장중 움직임은 빠집니다. 레버리지 ETF 는 따라가는 지수보다 값이 크게 나옵니다. 차트 탭 \"흔들림\" 칸과 같은 계산입니다. "
       + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영)이라 받아 둔 지금 가격은 넣지 않았습니다. 종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. "
       + "머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 다시 잰 것일 뿐 앞으로 얼마나 출렁일지를 뜻하지 않으며 매수·매도 추천이 아닙니다.";
+    give({ scope: cmpScopeName(), sort: vrcSortName(), rows: sorted.map(x => vrcPack(x, C.k)),
+      vrc: { win: S.win, span: S.span, spanName: sp, min: typeof VRL_MIN !== "undefined" ? VRL_MIN : null, ago: typeof VRL_AGO !== "undefined" ? VRL_AGO : 21, big: VRC_BIG, small: VRC_SMALL, k: C.k, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
