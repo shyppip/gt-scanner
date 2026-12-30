@@ -41,7 +41,14 @@ function wycUCount(rows) {
   return { n: S.length, k, w: S.length ? S[0].lastW : null, up: S.filter(x => x.last > WYC_EPS).length, down: S.filter(x => x.last < -WYC_EPS).length,
     big: S.filter(x => x.times != null && x.times >= WYC_BIG).map(x => x.sym), odd: L.filter(x => x.lastW.k !== k).map(x => x.sym), few: rows.filter(x => x.ok && !x.u).map(x => x.sym) };
 }
-if (typeof module !== "undefined") module.exports = { WYC_KEYS, WYC_VIEWS, WYC_NW, WYC_SPAN, WYC_BIG, wycKeys, wycRow, wycSort, wycCount, wycUCount };
+// 2026-12-30 18:31 개발 작업: 내보내기(cmpexport.js kind "wyc")에 넘길 값만 옮긴다 — 계산 없음. 등락은 %
+function wycPack(x) {
+  const W = p => (p ? { k: p.k, d0: p.d0, d: p.d, r: p.r, done: !!p.done, days: p.days } : null), L = x.lastW;
+  return { sym: x.sym, date: x.to || null, ok: !!x.ok, w: (x.w || []).map(W), u: !!x.u, n: x.n,
+    last: x.u ? x.last : null, lastW: x.u && L ? { k: L.k, d0: L.d0, d: L.d, days: L.days } : null, amed: x.u ? x.amed : null, times: x.u ? x.times : null,
+    upN: x.u ? x.upN : null, downN: x.u ? x.downN : null, run: x.u ? x.run : 0, dir: x.u ? x.dir : 0 };
+}
+if (typeof module !== "undefined") module.exports = { WYC_KEYS, WYC_VIEWS, WYC_NW, WYC_SPAN, WYC_BIG, wycKeys, wycRow, wycSort, wycCount, wycUCount, wycPack };
 
 if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
   const S = { key: "order", dir: -1, view: "w" };
@@ -52,6 +59,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
   const pct = v => (v == null ? "–" : (Math.abs(v) < WYC_EPS ? "" : v < 0 ? "\u2212" : "+") + n1(v) + "%"), size = v => (v == null ? "–" : "±" + n1(v) + "%");
   const tone = v => (v == null || Math.abs(v) < WYC_EPS ? "" : v > 0 ? "up" : "down"), names = L => (L.length ? "(" + L.join("·") + ")" : "");
   const wk = w => md(w.d0) + "~" + md(w.d), usd = v => "$" + v.toFixed(2);
+  const give = info => { try { if (typeof cmpExpGive === "function") cmpExpGive("wyc", info); } catch (e) { /* 내보내기만 못 함 */ } };
+  const WYC_UNAME = { last: "마지막 끝난 주", amed: "평소 한 주 크기", up: "오른 주 비율" };
+  const wycSortName = keys => (S.key === "order" ? "내 순서" : (S.key.charAt(0) === "w" ? md((keys || [])[+S.key.slice(1)] || "0000-00-00") + " 주" : WYC_UNAME[S.key] || S.key) + " " + (S.dir < 0 ? "높은 순" : "낮은 순"));
   function box() {
     let b = $id("cmpWkyBox");
     if (!b) {
@@ -105,10 +115,10 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     try { cmpScopePaint(); } catch (e) { /* 범위 버튼 글자만 못 맞춤 */ }
     document.querySelectorAll("#cmpWkyView button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.wycv === S.view)));
     const t = $id("cmpWkyTable"), sum = $id("cmpWkySum"), wrap = $id("cmpWkyWrap"), foot = $id("cmpWkyFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true; t.className = S.view === "u" ? "wycu" : "";
-    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
+    const syms = cmpScopeNow(); if (!syms.length) { sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const W = {}; syms.forEach(s => { W[s] = wkyWeeks(books[s].rows); });
     const last = syms.filter(s => W[s].length).map(s => W[s][W[s].length - 1].d).sort().pop();
-    if (!last) { sum.textContent = "저장 일봉이 없어 셀 수 있는 종목이 없습니다."; return; }
+    if (!last) { sum.textContent = "저장 일봉이 없어 셀 수 있는 종목이 없습니다."; give({ rows: [] }); return; }
     const keys = wycKeys(wkyMonday(last).k, WYC_NW), rows = syms.map(s => wycRow(s, W[s], wkyCalc(books[s].rows, WYC_SPAN), keys)), odd = rows.filter(x => x.to && x.to !== last);
     const price = "가격: 저장된 확정 일봉 종가(분할 조정, 배당 미반영)라 받아 둔 지금 가격은 넣지 않았습니다. 달러 기준이며 환율·수수료·세금은 넣지 않았습니다. ";
     const tail = "종목끼리 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 센 것일 뿐 다음 주의 방향을 뜻하지 않으며 매수·매도 추천이 아닙니다.";
@@ -119,8 +129,8 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       const ref = rows.find(x => x.to === last), lw = ref ? ref.w[keys.length - 1] : null, live = !(lw && lw.done);
       t.setAttribute("aria-label", "종목별 최근 " + keys.length + "주의 한 주 등락");
       const cols = [["order", "종목", ""]].concat(keys.map((k, i) => ["w" + i, md(k) + " 주", i === keys.length - 1 ? (live ? "진행 중" : "끝난 주") : "", i === keys.length - 1 && live ? "wyclive" : ""]));
-      const tb = head(t, cols);
-      wycSort(rows, S.key, S.dir).forEach(x => {
+      const tb = head(t, cols), sorted = wycSort(rows, S.key, S.dir);
+      sorted.forEach(x => {
         const tr = line(tb, x);
         if (!x.ok) { const td = make("td", "저장 일봉이 없어 셀 수 없음", "soft"); td.colSpan = cols.length - 1; tr.appendChild(td); return; }
         x.w.forEach(p => {
@@ -139,14 +149,15 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
         + "\"진행 중\"·\"까지\"가 붙은 칸은 금요일 종가가 아직 저장되지 않은 주라 한 주가 다 지난 값이 아닙니다(요약의 \"모두 오른\" 셈에 넣지 않음). \"거래일 N일\"은 휴장이 끼어 5일보다 짧았던 주입니다. "
         + "칸을 길게 누르거나 마우스를 올리면 가격·날짜·거래일 수가 보입니다. 레버리지 ETF 는 따라가는 지수보다 크게 나옵니다. 차트 탭 \"주간\" 칸과 같은 계산입니다. "
         + price + "주가 " + keys.length + "개뿐이라 표본이 매우 적고, " + tail;
+      give({ scope: cmpScopeName(), sort: wycSortName(keys), rows: sorted.map(wycPack), wyc: { view: "w", keys, live, last, sum: sum.textContent, eps: WYC_EPS } });
       return;
     }
     // 평소와 견주면
     const U = wycUCount(rows);
     t.setAttribute("aria-label", "종목별 마지막 끝난 주 등락, 평소 한 주 등락 크기, 최근 1년 오른 주와 내린 주 수");
     const cols = [["order", "종목", ""], ["last", "마지막 끝난 주", U.w ? wk(U.w) : ""], ["amed", "평소 한 주", "크기 가운데 값"], ["up", "오른 주", "최근 1년"]];
-    const tb = head(t, cols);
-    wycSort(rows, S.key, S.dir).forEach(x => {
+    const tb = head(t, cols), sorted = wycSort(rows, S.key, S.dir);
+    sorted.forEach(x => {
       const tr = line(tb, x);
       if (!x.u) { const td = make("td", x.ok ? "끝난 주가 " + x.n + "주뿐이라 세지 않음(" + WKY_MIN + "주 이상일 때 셉니다)" : "저장 일봉이 없어 셀 수 없음", "soft"); td.colSpan = cols.length - 1; tr.appendChild(td); return; }
       const off = x.lastW.k !== U.k, a = make("td", pct(x.last), "num " + tone(x.last));
@@ -163,6 +174,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "평소 한 주 = 최근 1년(끝난 주 " + WYC_SPAN + "개까지) 한 주 등락의 오름·내림 구분 없는 크기 가운데 값, \"몇 배\" = 마지막 끝난 주 크기 ÷ 평소 한 주. \"N주째\" = 마지막 끝난 주와 같은 방향으로 이어진 주 수. "
       + "오른 주·내린 주 수는 그 기간에 주가가 전체로 올랐는지 내렸는지를 따라가며 확률이 아닙니다. 주 수가 노랗게 적힌 종목은 기록이 1년보다 짧아 지나온 시기가 다릅니다. "
       + "칸을 길게 누르거나 마우스를 올리면 가격과 날짜가 보입니다. 레버리지 ETF 는 따라가는 지수보다 크게 나옵니다. 차트 탭 \"주간\" 칸(기간 1년)과 같은 계산입니다. " + price + tail;
+    give({ scope: cmpScopeName(), sort: wycSortName(keys), rows: sorted.map(wycPack), wyc: { view: "u", keys, last, k: U.k, span: WYC_SPAN, big: WYC_BIG, min: WKY_MIN, sum: sum.textContent, eps: WYC_EPS } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
