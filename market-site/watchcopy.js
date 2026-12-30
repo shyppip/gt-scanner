@@ -9,6 +9,7 @@
 // 다음 날 이어짐 · 되돌림 한 마디(2026-12-29 23:31)는 nextday.js nxdCut · nxdAcf · nxdCond · nxdWord + movesize.js mvReturns(앞에 불러와짐 — 없으면 그 줄만 빠짐).
 // 등락 분포 한 마디(2026-12-30 05:31)는 retdist.js rtdRets · rtdWindow · rtdStats · rtdPlace · rtdShape(앞에 불러와짐 — 없으면 그 줄만 빠짐).
 // 낙폭 깊이·길이 한 마디(2026-12-30 09:50, wacRkr)는 riskret.js rkrRows · rkrCut · rkrStats · rkrUw(최근 1년, 앞에 불러와짐 — 없으면 그 줄만 빠짐).
+// 마틴 비율 한 마디(2026-12-30 11:31, wacRkrMartinTxt)는 riskret.js rkrMartin(S, U)을 그대로 부른다(없으면 그 말만 빠짐). 새 셈 없음.
 // symcopy.js 다음에 불러온다. wacOne · wacText 는 node 로 테스트할 수 있다(전역 함수들을 먼저 넣어 줄 것).
 const WAC_SPANS = [["5거래일", 5], ["1개월", 22], ["3개월", 63], ["1년", 252]], WAC_LATE = 4;
 const WAC_ASK = "아래는 내 관심종목의 값이야. 이 값만 근거로 정리해 줘. ① 함께 움직인 종목과 따로 움직인 종목 ② 눈에 띄는 사실(1년 범위 끝에 가까움, 이동평균선 위아래가 엇갈림 등) ③ 가까운 일정 ④ 더 확인할 것 순서로 짧게. 기준일이 오래됐으면 먼저 알려 주고, 사실과 추정을 구분해 줘. 종목 순위, 매수·매도 결론, 가격 예측은 빼 줘.";
@@ -187,17 +188,26 @@ function wacRkr(R) {
   const MIN = typeof RKR_MIN === "number" ? RKR_MIN : 60, X = rkrCut(rkrRows(R || []), WAC_RKR_SPAN), S = rkrStats(X), U = rkrUw(X);
   if (!S || !U || S.n < MIN) return { ok: false, n: S ? S.n : 0, need: MIN };
   return { ok: true, n: S.n, full: S.n === WAC_RKR_SPAN, from: S.from, to: S.to, mdd: S.mdd, mddFrom: S.mddFrom, mddTo: S.mddTo, vol: S.vol,
-    ulcer: U.ulcer, under: U.under, share: U.share, run: U.run, runFrom: U.runFrom, runTo: U.runTo, open: U.open };
+    ulcer: U.ulcer, under: U.under, share: U.share, run: U.run, runFrom: U.runFrom, runTo: U.runTo, open: U.open,
+    martin: typeof rkrMartin === "function" ? rkrMartin(S, U) : undefined };   // 2026-12-30 11:31: 마틴 비율(null = 울서 0, undefined = riskret.js 에 함수 없음)
 }
-// 한 줄씩 → "" | "울서 15.47%(고점 아래 92%)"
-function wacRkrShort(K) { return K && K.ok ? "울서 " + K.ulcer.toFixed(2) + "%(고점 아래 " + Math.round(K.share) + "%)" : ""; }
+// 마틴 비율 값 → 글(2026-12-30 11:31 개발 작업). 부호 · 소수 둘째 자리는 symcopy.js sycRkrMartin · cmpexport.js cxpRkrMartinLine 과 같게.
+// undefined(함수 없음) → "" · null 이고 울서 0 → "–(고점 아래로 간 날 없음)" · null 이고 울서 > 0 → ""
+function wacRkrMartinTxt(K) {
+  if (!K || !K.ok || K.martin === undefined) return "";
+  const v = K.martin; if (typeof v === "number" && isFinite(v)) return (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2);
+  return K.ulcer > 0 ? "" : "–(고점 아래로 간 날 없음)";
+}
+// 한 줄씩 → "" | "울서 15.47%(고점 아래 92% · 깊이 1에 −0.72)"
+function wacRkrShort(K) { if (!K || !K.ok) return ""; const m = wacRkrMartinTxt(K), mm = m && m.charAt(0) !== "–" ? " · 깊이 1에 " + m : ""; return "울서 " + K.ulcer.toFixed(2) + "%(고점 아래 " + Math.round(K.share) + "%" + mm + ")"; }
 // 자세히: 늘 한 줄 → "" | 글. P = cxpPct
 function wacRkrLong(K, P) {
   if (!K) return "";
   if (!K.ok) return "낙폭 깊이·길이: 하루 등락이 " + K.n + "개뿐이라 셀 수 없음(" + K.need + "개 이상일 때 셈)";
   return "낙폭(" + (K.full ? "최근 1년" : "저장된 " + K.n + "거래일") + "): 최대 낙폭 " + P(K.mdd) + (K.mdd < 0 ? "(" + K.mddFrom + " → " + K.mddTo + ")" : "")
     + " · 낙폭 깊이·길이(울서 지수) " + K.ulcer.toFixed(2) + "% · 고점 아래 머문 날 " + K.under + " / " + K.n + "일(" + Math.round(K.share) + "%)"
-    + (K.run ? " · 가장 길게 " + K.run + "거래일(" + K.runFrom + " 고점부터 " + (K.open ? "기간 끝까지 아직 못 되찾음" : K.runTo + "까지") + ")" : " · 날마다 고점에서 마침");
+    + (K.run ? " · 가장 길게 " + K.run + "거래일(" + K.runFrom + " 고점부터 " + (K.open ? "기간 끝까지 아직 못 되찾음" : K.runTo + "까지") + ")" : " · 날마다 고점에서 마침")
+    + (wacRkrMartinTxt(K) ? " · 낙폭 깊이 1 만큼에(마틴 비율 방식) " + wacRkrMartinTxt(K) : "");
 }
 // 글 끝 한 줄
 function wacRkrNote(A, long) {
@@ -206,6 +216,7 @@ function wacRkrNote(A, long) {
   const open = ok.filter(a => a.rkr.open).length, shy = k.length - ok.length;
   return "울서 지수(낙폭 깊이·길이) = 최근 1년 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균한 값의 제곱근(깊이 빠질수록 · 오래 머물수록 커짐) · 고점 아래 % = 고점보다 낮게 마친 날의 비율 · 고점은 센 기간 첫날부터만 봄 · 고점과 같게 마치면 되찾은 것으로 셈(차트 탭 '수익과 흔들림을 함께 보면' 칸과 같은 셈 · 지난 기록의 모양일 뿐 앞으로의 위험 · 예측 아님)"
     + (ok.length ? ". " + ok.length + "개 가운데 가장 긴 고점 아래 구간이 기간 끝까지 이어진(아직 못 되찾은) 종목 " + open + "개" : "")
+    + (ok.some(a => typeof a.rkr.martin === "number") ? ". 낙폭 깊이 1 만큼에(마틴 비율 방식, " + (long ? "" : "한 줄씩 글은 '깊이 1에', ") + "흔히 울서 성과 지수) = 같은 1년 하루 평균 등락 × 252 ÷ 울서 지수(무위험 금리 0% · 오차 범위는 세지 않아 종목 사이 차이가 우연인지 가릴 수 없음 · 차트 탭 '수익과 흔들림을 함께 보면' 칸 · 비교 탭 표와 같은 셈)" : "")
     + (shy ? ". " + shy + "개 종목은 하루 등락이 모자라 셈하지 않음" : "");
 }
 // 글 끝 한 줄. A = wacText 의 종목 값 배열(a.rtd)
@@ -266,7 +277,7 @@ function wacText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, WAC_NXD_SPAN, wacNxd, wacNxdShort, wacNxdLong, wacNxdNote, WAC_RTD_SPAN, wacRtd, wacRtdTail, wacRtdTailPart, wacRtdShort, wacRtdLong, wacRtdNote, WAC_RKR_SPAN, wacRkr, wacRkrShort, wacRkrLong, wacRkrNote, wacText };
+if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, WAC_NXD_SPAN, wacNxd, wacNxdShort, wacNxdLong, wacNxdNote, WAC_RTD_SPAN, wacRtd, wacRtdTail, wacRtdTailPart, wacRtdShort, wacRtdLong, wacRtdNote, WAC_RKR_SPAN, wacRkr, wacRkrMartinTxt, wacRkrShort, wacRkrLong, wacRkrNote, wacText };
 
 if (typeof document !== "undefined") (() => {
   const after = document.getElementById("watchList"); if (!after || typeof books === "undefined" || typeof watchItems !== "function") return;
