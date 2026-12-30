@@ -242,6 +242,27 @@ const GH_MORE = {
   "compare:따라 팔기 표 내보내기": ["종가", "가운데 값 (중앙값)", "표본 부족", "거래일", "ETF"],
   // 2026-12-28 01:50: 캔들 표 내보내기(cmpexport.js cxpCdlCsv · cxpCdlLines 주석 아닌 줄에 그 말이 있는 것만 — 캔들 모양 정의 · "모든 날" · 가운데 값 · 윌슨 95% · 겹치지 않는 날 · 표본 부족 · "%p" · 거래일 · 시가 · 고가 · 저가 · 종가 · ETF)
   "compare:캔들 표 내보내기": ["캔들 모양 (도지 · 망치 · 장악형)", "일봉 · 주봉 (캔들)", "시가 · 고가 · 저가", "종가", "기준선 · 모든 날", "가운데 값 (중앙값)", "겹치지 않는 표본", "95% 구간", "표본 부족", "%p (퍼센트포인트)", "거래일", "ETF"],
+  // 2026-12-31 08:10: 비교 탭 표 내보내기 20칸 — cmpexport.js 의 그 표 글 · CSV · 안내를 만드는 함수(cxpAdx… ~ cxpDfc…)의 따옴표 안 글(주석 빼고)에 그 말이 있는 것만. 분할 조정 · 배당 미반영 · 지난 기록은 GH_CXP_FOOT 가 보탠다
+  "compare:ADX 표 내보내기": ["ADX · DMI", "시가 · 고가 · 저가", "종가", "거래일", "ETF"],
+  "compare:큰 등락 표 내보내기": ["종가", "등락률", "표준편차 · 2배 밖", "가운데 값 (중앙값)", "95% 구간", "기준선 · 모든 날", "표본 부족", "거래일", "일봉 · 주봉 (캔들)", "ETF", "%p (퍼센트포인트)"],
+  "compare:다음 날 표 내보내기": ["종가", "95% 구간", "기준선 · 모든 날", "표준편차 · 2배 밖", "표본 부족", "거래일", "ETF", "자기상관 (이어짐 · 되돌림)", "분산비 (5거래일)", "시장 국면 (200일선 · 흔들림)"],
+  "compare:분포 표 내보내기": ["표준편차 · 2배 밖", "치우침 · 꼬리 두께 (왜도 · 첨도)", "끝 5% 평균 (기대 손실)", "종가", "거래일", "ETF", "표본 부족", "%p (퍼센트포인트)"],
+  "compare:24시간 등락 표 내보내기": ["실시간 · 15분 지연", "종가", "휴장 · 조기 폐장", "ETF", "등락률"],
+  "compare:올해 · 분기 표 내보내기": ["종가", "거래일", "낙폭 · 최대 낙폭 (MDD)", "%p (퍼센트포인트)", "레버리지 ETF", "ETF", "일봉 · 주봉 (캔들)", "올해 들어 (YTD) · 분기", "시가 · 고가 · 저가"],
+  "compare:거래량 많은 날 표 내보내기": ["종가", "거래일", "가운데 값 (중앙값)", "기준선 · 모든 날", "95% 구간", "표본 부족", "일봉 · 주봉 (캔들)", "거래량 · 거래대금", "ETF", "%p (퍼센트포인트)"],
+  "compare:신고가 · 신저가 표 내보내기": ["종가", "거래일", "가운데 값 (중앙값)", "기준선 · 모든 날", "95% 구간", "표본 부족", "일봉 · 주봉 (캔들)", "신고가 · 신저가", "ETF", "%p (퍼센트포인트)", "시가 · 고가 · 저가"],
+  "compare:하루 폭 표 내보내기": ["종가", "정규장 · 프리장 · 애프터장", "거래일", "일봉 · 주봉 (캔들)", "가운데 값 (중앙값)", "갭 · 갭 메움", "시가 · 고가 · 저가", "ATR", "하루 폭 · 마감 위치", "ETF"],
+  "compare:매달 나눠 샀다면 표 내보내기": ["평균 단가 (평단)", "%p (퍼센트포인트)", "종가", "거래일", "등락률", "일봉 · 주봉 (캔들)", "ETF", "환율 · 환차익"],
+  "compare:요즘 흔들림 표 내보내기": ["종가", "거래일", "표준편차 · 2배 밖", "가운데 값 (중앙값)", "%p (퍼센트포인트)", "레버리지 ETF", "일봉 · 주봉 (캔들)", "변동성", "ETF"],
+  "compare:연속 오른 날 · 내린 날 표 내보내기": ["종가", "정규장 · 프리장 · 애프터장", "등락률", "거래일", "표본 부족", "일봉 · 주봉 (캔들)", "연속 (며칠째 오름 · 내림)", "ETF"],
+  "compare:들고 있었다면 표 내보내기": ["종가", "거래일", "가운데 값 (중앙값)", "95% 구간", "표본 부족", "일봉 · 주봉 (캔들)", "ETF", "환율 · 환차익"],
+  "compare:원화로 보면 표 내보내기": ["종가", "등락률", "거래일", "일봉 · 주봉 (캔들)", "환율 · 환차익", "%p (퍼센트포인트)", "ETF"],
+  "compare:섞어 담았다면 표 내보내기": ["낙폭 · 최대 낙폭 (MDD)", "변동성", "종가", "거래일", "일봉 · 주봉 (캔들)", "%p (퍼센트포인트)", "ETF", "환율 · 환차익"],
+  "compare:밤사이 · 장중 표 내보내기": ["정규장 · 프리장 · 애프터장", "종가", "시가 · 고가 · 저가", "거래일", "95% 구간", "표본 부족", "일봉 · 주봉 (캔들)", "갭 · 갭 메움", "ETF", "가운데 값 (중앙값)"],
+  "compare:요일별 하루 등락 표 내보내기": ["종가", "등락률", "거래일", "표본 부족", "일봉 · 주봉 (캔들)", "ETF"],
+  "compare:한 주 단위 표 내보내기": ["종가", "거래일", "가운데 값 (중앙값)", "휴장 · 조기 폐장", "레버리지 ETF", "일봉 · 주봉 (캔들)", "ETF"],
+  "compare:나스닥이 내린 날 · 오른 날 표 내보내기": ["표본 부족", "종가", "거래일", "등락률", "%p (퍼센트포인트)", "레버리지 ETF", "일봉 · 주봉 (캔들)", "ETF"],
+  "compare:고점에서 떨어진 뒤 표 내보내기": ["종가", "거래일", "가운데 값 (중앙값)", "기준선 · 모든 날", "표본 부족", "일봉 · 주봉 (캔들)", "ETF"],
   "compare:시장 몫 · 종목 몫 표 내보내기": ["종가", "등락률", "가운데 값 (중앙값)", "베타", "시장 몫 · 종목 몫", "표본 부족", "거래일", "ETF"],
   // 2026-12-28 00:10: 관심종목 · 일정 탭 내보내기 6칸 — 각 파일(hcalexport · buyexport · bvsexport · sellexport · sumexport · calexport)의 글을 만드는 줄(주석 아닌 줄)에 그 말이 있는 것만.
   // (hcalexport "확정 종가(분할 조정 …)" · 환율 · "배당락" · 시장 몫 · 종목 몫 · "60거래일로 잰 베타" · "반도체 ETF" · "지난 기록" / buyexport "평균 단가" · 환율 · 종가 / bvsexport "%p" · "레버리지 ETF" · "저장 일봉(분할 조정)" · 평균 단가 · "지난 기록"
@@ -279,7 +300,9 @@ const GH_MORE = {
 };
 // 비교 탭 내보내기 칸 이름(QF_LIST 의 x: 뒤) → cmpexport.js 가 만드는 칸 id 앞글자. 글 끝 공통 줄의 말(GH_CXP_FOOT)은 fin 을 뺀 칸에 보탠다
 const GH_CXP = { cmpexport: "cxpRet", dayexport: "cxpDay", ddexport: "cxpDd", monexport: "cxpMon", relexport: "cxpRel", correxport: "cxpCorr", rkrexport: "cxpRkr", finexport: "cxpFin",
-  mavexport: "cxpMav", mcxexport: "cxpMcx", zonexport: "cxpZon", flpexport: "cxpFlp", emvexport: "cxpEmv", avxexport: "cxpAvx", tgdexport: "cxpTgd", trlexport: "cxpTrl", mvpexport: "cxpMvp", cdlexport: "cxpCdl" };
+  mavexport: "cxpMav", mcxexport: "cxpMcx", zonexport: "cxpZon", flpexport: "cxpFlp", emvexport: "cxpEmv", avxexport: "cxpAvx", tgdexport: "cxpTgd", trlexport: "cxpTrl", mvpexport: "cxpMvp", cdlexport: "cxpCdl",
+  // 2026-12-31 08:10: 남은 20칸
+  adxexport: "cxpAdx", bmvexport: "cxpBmv", nxdexport: "cxpNxd", dstexport: "cxpDst", h24export: "cxpH24", ytdexport: "cxpYtd", vspexport: "cxpVsp", hlcexport: "cxpHlc", dpcexport: "cxpDpc", dccexport: "cxpDcc", vrcexport: "cxpVrc", stcexport: "cxpStc", hdcexport: "cxpHdc", krcexport: "cxpKrc", mxcexport: "cxpMxc", gpcexport: "cxpGpc", wkcexport: "cxpWkc", wycexport: "cxpWyc", udcexport: "cxpUdc", dfcexport: "cxpDfc" };
 const GH_CXP_FOOT = ["분할 조정", "배당 미반영", "지난 기록"];
 Object.keys(GH_MORE).forEach(id => { if (id.startsWith("compare:") && id.endsWith(" 내보내기") && id !== "compare:실적 · 주가 배수 표 내보내기") GH_CXP_FOOT.forEach(n => { if (!GH_MORE[id].includes(n)) GH_MORE[id].push(n); }); });
 // "x:" 칸 중 제목 줄이 늘 같은 모양인 것만 — 칸 이름(QF_LIST 의 x: 뒤) → 제목 줄 선택자
