@@ -202,6 +202,9 @@ function cxpRkrCsv(rows) {
     [r.sharpe, r.lo, r.hi, r.bLo, r.bHi, r.sortino, r.sLo, r.sHi].map(cxpR2), [cxpRkrNote(r) || null], cxpRkrUwCsv(r))));
   // 2026-12-30 08:51 회차: 맨 끝 7칸 = 고점 아래 머문 깊이 · 길이(rkrcmp.js rkcRow 의 ulcer · under · share · run · runFrom · runTo · open 을 옮겨 적기만 함). 앞 칸 순서는 그대로.
   out[0] = out[0].concat(["ulcer_index_pct", "under_peak_days", "under_peak_share_pct", "longest_under_days", "longest_under_peak_date", "longest_under_last_date", "longest_under_open"]);
+  // 2026-12-30 10:50 회차: 그 뒤 1칸 = martin_ratio_rf0(rkcRow 의 martin = riskret.js rkrMartin 값 그대로, 울서 0 · 표본 부족이면 빈칸). 앞 칸 순서는 그대로.
+  out[0].push("martin_ratio_rf0");
+  rows.forEach((r, i) => out[i + 1].push(cxpRkrMartinCsv(r)));
   return out;
 }
 // 2026-12-30 08:51 회차: 울서 지수 · 고점 아래 머문 날(rkcRow 값 그대로, 새 계산 없음). 값이 없으면(옛 rkrcmp.js · 표본 부족) 빈칸 7개 / 빈 글
@@ -214,6 +217,13 @@ function cxpRkrUwLine(r) {
   return "   낙폭 깊이·길이(울서 지수) " + r.ulcer.toFixed(2) + "% · 고점 아래 머문 날 " + r.under + " / " + r.n + "일(" + Math.round(r.share) + "%)"
     + (r.run ? " · 가장 길게 " + r.run + "거래일(" + r.runFrom + " 고점부터 " + (r.open ? "기간 끝까지 아직 못 되찾음" : r.runTo + "까지") + ")" : "");
 }
+// 2026-12-30 10:50 회차: 낙폭 깊이 1 만큼에(마틴 비율 방식) — rkcRow 의 r.martin(riskret.js rkrMartin) 을 옮겨 적기만 함(새 계산 없음). 옛 rkrcmp.js(martin 칸 없음)면 빈칸 / 빈 글.
+function cxpRkrMartinCsv(r) { return r && r.ok && cxpNum(r.martin) ? cxpR2(r.martin) : null; }
+function cxpRkrMartinLine(r) {
+  if (!r || !r.ok || !cxpNum(r.ulcer) || !("martin" in r)) return "";
+  const v = r.martin;
+  return "   낙폭 깊이 1 만큼에(마틴 비율 방식) " + (cxpNum(v) ? (Math.abs(v) < 0.005 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) : "–(고점 아래로 간 날 없음)");
+}
 function cxpRkrLines(rows, o) {
   const L = [], so = o.mode === "sortino", ok = rows.filter(r => r.ok), span = r => r.from + " ~ " + r.to, main = cxpMainSpan(ok.map(span)), rat = v => (cxpNum(v) ? cxpPct(v, 2).slice(0, -1) : "–"), rg = (a, b) => rat(a) + " ~ " + rat(b);
   L.push(o.scope + " 수익과 흔들림 — " + o.span, rows.length + "종목 · " + o.sort + (main ? " · " + main + (ok.some(r => span(r) !== main) ? "(기간이 다른 종목은 줄에 따로 적음)" : "") : "") + " · 정규장 종가 기준 · 실시간 아님", "");
@@ -223,6 +233,7 @@ function cxpRkrLines(rows, o) {
     if (r.ok) L.push("   기간 등락 " + cxpPct(r.total, 1) + (r.cagr != null ? "(1년에 " + cxpPct(r.cagr, 1) + " 꼴)" : "") + " · 변동성 " + r.vol.toFixed(1) + "%(내린 쪽 " + r.dvol.toFixed(1) + "%)",
       "   " + (r.mdd < 0 ? "최대 낙폭 " + cxpPct(r.mdd, 1) + "(" + r.mddFrom + " → " + r.mddTo + ")" : "최대 낙폭 없음"));
     if (r.ok && cxpRkrUwLine(r)) L.push(cxpRkrUwLine(r));
+    if (r.ok && cxpRkrMartinLine(r)) L.push(cxpRkrMartinLine(r));
     if (r.ok) L.push(
       so ? "   내린 쪽 1에 " + rat(r.sortino) + (r.sLo != null ? " · 묶음 범위 " + rg(r.sLo, r.sHi) : "")
         : "   흔들림 1에 " + rat(r.sharpe) + (r.sharpe != null ? " · 어림 범위 " + rg(r.lo, r.hi) : "") + (r.bLo != null ? " · 묶음 범위 " + rg(r.bLo, r.bHi) : ""));
@@ -231,6 +242,7 @@ function cxpRkrLines(rows, o) {
   L.push("", "변동성 = 하루 등락률 표준편차 × √252, 내린 쪽 = 내린 날만 센 흔들림. " + (so ? "내린 쪽 1에 = (하루 평균 등락 × 252) ÷ 내린 쪽 흔들림(소르티노 방식)" : "흔들림 1에 = (하루 평균 등락 × 252) ÷ 변동성(샤프 비율 방식)") + ", 무위험 금리 0% 로 둠.",
     (so ? "" : "어림 범위 = 값 ± 1.96 × 표준오차. ") + "묶음 범위 = 하루 등락을 20거래일씩 묶어 1,000번 다시 뽑은 범위(가운데 95%). 범위에 0 이 들거나 바짝 붙으면 0 과 구분된다고 말하기 어려움.");
   if (ok.some(r => cxpNum(r.ulcer))) L.push("낙폭 깊이·길이(울서 지수) = 날마다 그때까지의 최고 종가 대비 낙폭(%)을 제곱해 평균한 값의 제곱근 — 깊이 빠질수록 · 오래 머물수록 커짐. 고점 아래 머문 날 = 그때까지의 최고 종가보다 낮게 마친 날(고점과 같으면 되찾은 것으로 셈). 고점은 센 기간 첫날부터만 봄. 지난 기록의 모양일 뿐 앞으로의 위험이 아님.");
+  if (ok.some(r => cxpRkrMartinLine(r))) L.push("낙폭 깊이 1 만큼에(마틴 비율 방식) = (하루 평균 등락 × 252) ÷ 울서 지수, 무위험 금리 0%. 고점 아래로 간 날이 없으면 –. 오차 범위는 세지 않아 종목 사이 값 차이가 우연인지 가릴 수 없음. 지난 기록의 비율일 뿐 앞으로의 수익 · 위험이 아님.");
   return L;
 }
 // ── 함께 움직인 정도(상관계수) 표 (2026-12-23 23:11 회차에 더함) ──
