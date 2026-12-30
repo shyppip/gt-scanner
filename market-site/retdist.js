@@ -5,6 +5,7 @@
 // movesize.js("오늘 움직임, 평소와 견주면")는 크기(절댓값)만 센다 — 이 칸은 오름·내림을 나눠 분포 전체를 본다.
 // 지난 기록을 세기만 한다 — 다음 날 방향·확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터는 부르지 않는다. 글자는 textContent 로만 넣는다.
 // 2026-12-30 06:10: 끝 5% 평균(기대 손실 · ES) 한 줄(rtdTail · #chartRtdTail) — 아래 5% · 위 5% 분위수 너머 값들의 평균.
+// 2026-12-30 13:31: 끝 5% 평균에 묶어 다시 뽑은 범위(블록 부트스트랩, rtdTailBoot · rtdTailBootOf · #chartRtdTailBoot) — 지난 한 시기 안에서 그 평균이 얼마나 흔들릴 수 있었는지.
 // 2026-12-30: 치우침(왜도)·꼬리 두께(초과 첨도) 한 줄(rtdShape) — 하루 등락일 때만 표준오차 2배 기준으로 판단 말을 붙임.
 // ytdview.js 다음에 불러온다. rtdRets·rtdWindow·rtdQuant·rtdStep·rtdBins·rtdStats·rtdPlace·rtdTail 는 node 로 테스트할 수 있다.
 const RTD_SPANS = [["1년", 252], ["전체", 0]], RTD_HS = [[1, "하루"], [5, "5거래일"], [20, "20거래일"]], RTD_MIN = 60;   // 표시용 관습값(60개 미만이면 세지 않음)
@@ -71,6 +72,36 @@ function rtdTail(vals, p = RTD_TAIL_P, min = RTD_TAIL_MIN) {
   const lo = s.filter(x => x <= qlo), hi = s.filter(x => x >= qhi), avg = a => a.reduce((t, x) => t + x, 0) / a.length;
   return { n, p, qlo, qhi, nLo: lo.length, nHi: hi.length, esLo: lo.length >= min ? avg(lo) : null, esHi: hi.length >= min ? avg(hi) : null, worst: s[0], best: s[n - 1] };
 }
+// 끝 5% 평균의 묶어 다시 뽑은 범위(2026-12-30 13:31 개발 작업, 규칙 7-6 블록 부트스트랩).
+// 등락 값들을 이어진 RTD_BOOT_BLOCK(20)개씩 묶음으로 다시 뽑아(이동 블록, 복원 추출) 같은 길이의 가짜 기록을 RTD_BOOT(1,000)벌 만들고, 벌마다 rtdTail 과 같은 셈으로 끝 5% 평균을 다시 잰다.
+// 그 값들의 아래 2.5% ~ 위 2.5% 를 범위로 삼는다(rtdQuant 와 같은 선형 보간). 5·20거래일 등락은 서로 겹치므로 묶음을 max(20, 2 × h)로 늘린다(겹친 덩어리를 자르지 않게).
+// 끝에 든 값이 RTD_TAIL_MIN 개 미만인 벌은 셀 수 없음 — 셀 수 있던 벌이 RTD_BOOT_OK(90%) 미만이면 그쪽 범위는 null. 묶음이 RTD_BOOT_BLOCKS(5)개에 못 미치는 짧은 기록이면 null.
+// 씨앗은 첫 날 · 끝 날 · 개수 · h 글자로 정해(rtdSeed = FNV-1a, rtdRand = mulberry32 — riskret.js rkrSeed · rkrRand 와 같은 셈) 같은 기록이면 늘 같은 값이 나온다.
+const RTD_BOOT_BLOCK = 20, RTD_BOOT = 1000, RTD_BOOT_BLOCKS = 5, RTD_BOOT_OK = 0.9;
+function rtdSeed(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function rtdRand(seed) { let a = seed >>> 0; return function () { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+// vals = 등락 값(%, 오래된 것이 앞), block = 묶음 길이, B = 벌 수, seed = 32비트 씨앗 → {block, B, usedLo, usedHi, loA, loB(아래 끝 평균의 범위), hiA, hiB(위 끝 평균의 범위)} | null
+function rtdTailBoot(vals, block, B, seed, p = RTD_TAIL_P, min = RTD_TAIL_MIN) {
+  const v = (Array.isArray(vals) ? vals : []).filter(x => typeof x === "number" && isFinite(x)), n = v.length, L = Math.max(1, Math.floor(block || RTD_BOOT_BLOCK)), times = B || RTD_BOOT;
+  if (n < RTD_BOOT_BLOCKS * L) return null;
+  const rnd = rtdRand(seed >>> 0), starts = n - L + 1, x = new Array(n), lo = [], hi = [];
+  for (let k = 0; k < times; k++) {
+    let m = 0; while (m < n) { const s0 = Math.floor(rnd() * starts); for (let j = 0; j < L && m < n; j++) x[m++] = v[s0 + j]; }
+    const T = rtdTail(x, p, min); if (T && T.esLo != null) lo.push(T.esLo); if (T && T.esHi != null) hi.push(T.esHi);
+  }
+  const num = (a, b) => a - b; lo.sort(num); hi.sort(num); const ok = times * RTD_BOOT_OK;
+  return { block: L, B: times, usedLo: lo.length, usedHi: hi.length, loA: lo.length >= ok ? rtdQuant(lo, 2.5) : null, loB: lo.length >= ok ? rtdQuant(lo, 97.5) : null,
+    hiA: hi.length >= ok ? rtdQuant(hi, 2.5) : null, hiB: hi.length >= ok ? rtdQuant(hi, 97.5) : null };
+}
+// rets = rtdWindow 결과 [{d, from, r}], h = 등락 길이 → rtdTailBoot(같은 물음은 한 번만 센다 — 그릴 때마다 다시 뽑지 않음)
+const rtdTailBootMemo = new Map();
+function rtdTailBootOf(rets, h) {
+  const R = (Array.isArray(rets) ? rets : []).filter(x => x && isFinite(x.r)), n = R.length; if (!n) return null;
+  const H = h > 0 ? Math.floor(h) : 1, range = R[0].d + "|" + R[n - 1].d + "|" + n + "|h" + H, key = range + "|" + R[n - 1].r;
+  if (rtdTailBootMemo.has(key)) return rtdTailBootMemo.get(key);
+  const out = rtdTailBoot(R.map(x => x.r), Math.max(RTD_BOOT_BLOCK, 2 * H), RTD_BOOT, rtdSeed(range));
+  if (rtdTailBootMemo.size > 100) rtdTailBootMemo.clear(); rtdTailBootMemo.set(key, out); return out;
+}
 // 값 v 가 다른 값들(자기 자신 1개는 뺌) 가운데 어디인지: 더 낮았던 개수·더 높았던 개수·같은 개수, 아래에서 몇 %(같은 값은 절반씩)
 function rtdPlace(rets, v) {
   const L = (Array.isArray(rets) ? rets : []).filter(x => x && isFinite(x.r)); let below = 0, above = 0, same = -1;
@@ -78,7 +109,7 @@ function rtdPlace(rets, v) {
   if (same < 0) same = 0; const m = below + above + same;
   return { below, above, same, others: m, pct: m ? (below + same / 2) / m * 100 : null };
 }
-if (typeof module !== "undefined") module.exports = { rtdRets, rtdWindow, rtdQuant, rtdStep, rtdBins, rtdStats, rtdPlace, rtdShape, rtdTail, RTD_TAIL_P, RTD_TAIL_MIN, RTD_MIN, RTD_HALF, RTD_STEPS };
+if (typeof module !== "undefined") module.exports = { rtdRets, rtdWindow, rtdQuant, rtdStep, rtdBins, rtdStats, rtdPlace, rtdShape, rtdTail, rtdTailBoot, rtdTailBootOf, rtdSeed, rtdRand, RTD_BOOT_BLOCK, RTD_BOOT, RTD_BOOT_BLOCKS, RTD_BOOT_OK, RTD_TAIL_P, RTD_TAIL_MIN, RTD_MIN, RTD_HALF, RTD_STEPS };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   let span = 252, hz = 1;
@@ -144,7 +175,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     { const T = rtdTail(W.map(x => x.r)); if (T) { const u = hz > 1 ? "구간" : "날", tp = add(box, "p", null, "cddq"); tp.id = "chartRtdTail";
       const side = (es, q, k, word, bad) => es == null ? word + " 끝 " + T.p + "%(" + k + "개)는 표본 부족이라 평균을 적지 않음"
         : word + " 끝 " + T.p + "% " + u + " " + k + "개 평균 " + pct(es, 2) + "(경계 " + pct(q, 2) + "보다 " + Math.abs(es - q).toFixed(2) + "%p 더 " + bad + ")";
-      tp.textContent = "끝 5% 평균(기대 손실): " + side(T.esLo, T.qlo, T.nLo, "가장 나빴던", "내림") + " · " + side(T.esHi, T.qhi, T.nHi, "가장 좋았던", "오름") + "."; } }
+      tp.textContent = "끝 5% 평균(기대 손실): " + side(T.esLo, T.qlo, T.nLo, "가장 나빴던", "내림") + " · " + side(T.esHi, T.qhi, T.nHi, "가장 좋았던", "오름") + ".";
+      // 2026-12-30 13:31 개발 작업: 그 평균의 묶어 다시 뽑은 범위(rtdTailBootOf) — 끝에 든 값이 십여 개뿐이라 한두 날에 크게 흔들리는지 보인다
+      if (T.esLo != null || T.esHi != null) { const K = rtdTailBootOf(W, hz), bp = add(box, "p", null, "cddq"); bp.id = "chartRtdTailBoot";
+        const rg = (a, b) => (a == null || b == null ? "범위 못 셈" : pct(a, 2) + " ~ " + pct(b, 2));
+        bp.textContent = !K ? "묶어 다시 뽑은 범위: 기록이 짧아 세지 않음(" + Math.max(RTD_BOOT_BLOCK, 2 * hz) + "개 묶음이 " + RTD_BOOT_BLOCKS + "개 넘게 들어야 셈)."
+          : "묶어 다시 뽑은 범위(가운데 95%): 나빴던 끝 평균 " + (T.esLo == null ? "—" : rg(K.loA, K.loB)) + " · 좋았던 끝 평균 " + (T.esHi == null ? "—" : rg(K.hiA, K.hiB)) + (hz > 1 ? " (묶음 " + K.block + "개)." : "."); } } }
     add(box, "p", "평균에서 표준편차(" + S.sd.toFixed(2) + "%p)의 2배 넘게 벗어난 것 " + S.t2 + "개(내림 쪽 " + S.t2dn + " · 오름 쪽 " + (S.t2 - S.t2dn) + ") — 종 모양(정규분포)이었다면 약 " + S.e2.toFixed(1) + "개. 3배 넘게는 " + S.t3 + "개(내림 쪽 " + S.t3dn + " · 오름 쪽 " + (S.t3 - S.t3dn) + ") — 정규분포라면 약 " + S.e3.toFixed(1) + "개."
       + (hz > 1 ? " 겹쳐 센 값이라 큰 움직임 하나가 여러 번 세어집니다." : ""), "cddq");
     // 2026-12-30 03:53 개발 작업: 치우침(왜도)·꼬리 두께(초과 첨도) 한 줄 — 위 "2배·3배" 개수를 한 숫자로 줄인 참고 값
@@ -160,7 +196,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (typeof cmp !== "undefined" && typeof order !== "undefined" && Array.isArray(order) && order.length > 1) { const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartRtdGo"; go.dataset.n = String(span); go.dataset.h = String(hz); }   // 누르면 distcmp.js 가 비교 탭 "분포" 표를 같은 기간·길이로 연다(2026-12-23)
     add(box, "small", (hz > 1 ? hname + " 등락 = " + hz + "거래일 전 종가 대비 그날 종가. " : "하루 등락 = 전일 종가 대비 그날 종가(정규장 종가끼리). ")
       + "\"아래 5%\" = 스무 번에 한 번꼴로 이 값보다 더 내렸다는 뜻(분위수, 값 사이는 곧게 이어 읽음). 막대 = 구간별 개수(한 칸 " + num(st) + "%p, 아래 값은 들고 위 값은 안 듦 — 0.00% 는 \"0% ~\" 칸), 점선 = 0%, 파란 테두리 = 마지막 값이 든 칸. "
-      + "끝 5% 평균(기대 손실) = 아래 5% 값 이하였던 것들만 모은 평균 — \"스무 번에 한 번 나쁜 때가 오면 평균 이만큼\"이라는 지난 기록(위 끝은 거꾸로). "
+      + "끝 5% 평균(기대 손실) = 아래 5% 값 이하였던 것들만 모은 평균 — \"스무 번에 한 번 나쁜 때가 오면 평균 이만큼\"이라는 지난 기록(위 끝은 거꾸로). " + "묶어 다시 뽑은 범위 = 이어진 " + RTD_BOOT_BLOCK + "개(5 · 20거래일은 그 2배와 견줘 큰 쪽)씩 묶음으로 같은 길이의 기록을 " + RTD_BOOT.toLocaleString("en-US") + "번 다시 만들어 끝 5% 평균을 다시 잰 값의 가운데 95%(블록 부트스트랩) — 같은 시기 안에서도 그만큼 달라질 수 있었다는 뜻이고, 끝에 든 값이 십여 개뿐이라 넓게 나오며, 겪지 않은 장세는 담지 못합니다. "
       + "표준편차의 2배·3배 비교는 실제 등락이 종 모양보다 양 끝이 두꺼운지 보는 참고 값입니다. 치우침 = 0 이면 좌우 대칭, 음수면 크게 내린 쪽 꼬리가 더 긺. 꼬리 두께 = 종 모양이면 0, 클수록 아주 큰 움직임이 더 잦음(둘 다 표본 보정값, 큰 값 하나에 크게 흔들림). "
       + "센 것 " + W.length + "개(" + W[0].d + " ~ " + last.d + "), 저장된 확정 일봉 종가(분할 조정, 배당 미반영) 기준이라 받아 둔 지금 가격은 넣지 않았습니다. "
       + "지난 기록을 센 것일 뿐 앞으로의 등락 범위나 확률이 아니며, 매수·매도 추천이 아닙니다.");
