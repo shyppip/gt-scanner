@@ -31,9 +31,16 @@
 // 2026-12-31 02:10: 말이 1개뿐이던 비교 탭 칸 여섯(거래량 많았던 날 · 들고 있었다면 · 밤사이 · 장중 · 신고가 · 신저가 · 연속 · 올해 들어)에 GH_MORE 만 더함(찾는 법 · 화면 코드는 그대로).
 // 2026-12-31 02:31: 말이 1~2개뿐이던 비교 탭 칸 여섯(요일별 · 요즘 흔들림 · 이동평균선과의 거리 · 한 주 단위 · MACD · 월별 수익률)에 GH_MORE 만 더함(찾는 법 · 화면 코드는 그대로).
 // 2026-12-31 03:10: 말이 1~2개뿐이던 칸 넷(차트 탭 낙폭·변동성 · 비교 탭 낙폭·변동성 견주기 · 24시간 등락 · 원화로 보면 견주기)에 GH_MORE 만 더함(찾는 법 · 화면 코드는 그대로).
+// 2026-12-31 04:10: 말이 1~2개뿐이던 차트 탭 칸 셋(한눈에 보기 · 매물대 수익 분포 · 뉴스 분위기)에 GH_MORE 를 더함. 한눈에 보기는 제목이 펼치기 단추(button.glhead)라 그동안 "?" 가 아예 안 보였음 → GH_BTN 으로 관심종목 카드와 같은 자리(제목 단추 뒤 형제, 오른쪽 위)에 단다.
 // 2026-12-30 10:50: 새 말 "마틴 비율 (낙폭 깊이 1 만큼에)"를 "수익과 흔들림 표 내보내기" 칸 GH_MORE 에만 보탬(cmpexport.js cxpRkrMartinLine 줄). 찾는 법 · 화면 코드는 그대로.
 // glossary.js · quickfind.js 다음(맨 끝)에 불러온다. 이 파일을 빼면 "?" 버튼만 사라지고 나머지는 예전 그대로.
 const GH_MORE = {
+  // 2026-12-31 04:10: 말이 1~2개뿐이던 차트 탭 칸 셋(한눈에 보기 glance.js · 매물대 수익 분포 · 뉴스 분위기 odds.js 카드)에
+  //   각 화면 글(주석 아닌 줄)에 실제로 나오는 말만 보탬(한눈에 보기: 318줄 "거래일 전 종가 · 분할 조정, 배당 미반영" · 338줄 "실시간 참고 호가 / 15분 늦은 체결가" · 361~362줄 "최근 4분기 매출 · 순이익 · EPS" · 410줄 "4분기 합" · 378줄 "배당락 · 지급" · 383줄 "다음 FOMC" · 162줄 "위 등락률에"
+  //   / 매물대: 604줄 "종가 · 최근 N거래일 거래량" · 607줄 "평단가 · 저가~고가" / 뉴스 분위기: 731줄 "ETF 는 없음"). 찾는 법 · 화면 코드는 그대로.
+  "chart:한눈에 보기": ["종가", "거래일", "등락률", "분할 조정", "배당 미반영", "실시간 · 15분 지연", "호가 · 참고 호가", "매출 · 영업이익 · 순이익", "EPS (주당순이익)", "TTM (최근 4분기 합)", "배당락일 · 지급일", "FOMC"],
+  "chart:매물대 수익 분포": ["종가", "거래일", "거래량 · 거래대금", "시가 · 고가 · 저가", "평균 단가 (평단)"],
+  "chart:뉴스 분위기": ["ETF"],
   // 2026-12-31 02:31: 말이 1~2개뿐이던 비교 탭 칸 여섯(wkdcmp.js cmpWkdBox · vrlcmp.js cmpVrlBox · mavcmp.js cmpMavBox · weekcmp.js cmpWkyBox · macdcmp.js cmpMcxBox · monthly.js cmpMonBox)에
   //   각 파일 화면 글(주석 아닌 줄)에 실제로 나오는 말만 보탬(grep 으로 하나씩 확인. "넣지 않았습니다"로만 나오는 환율, 레버리지 ETF 와 같은 줄의 ETF 는 넣지 않음. 원래 있던 말은 glossary.js 가는 곳으로 그대로).
   "compare:요일별 하루 등락 견주기": ["종가", "정규장 · 프리장 · 애프터장", "등락률", "거래일", "95% 구간", "겹치지 않는 표본", "표본 부족", "일봉 · 주봉 (캔들)", "분할 조정", "배당 미반영", "지난 기록"],
@@ -323,10 +330,12 @@ function ghCheck(terms, feats, more) {
 const GH_SUM = ["chartMon"];
 // 제목이 칸 안 첫 h2.dsh 인 칸(.cfhead · summary 없음). 이 칸은 그 h2 를 제목으로 보고 "?" 를 제목 줄 오른쪽 끝에 붙인다(2026-12-31 03:31 — 비교 탭 "24시간 등락", compare.js cmp24Box)
 const GH_H2 = ["cmp24Box"];
+// 제목이 펼치기 단추(칸의 첫 자식 button, aria-expanded 있음)인 차트 탭 칸 → 단추 안에 단추를 넣지 않고 관심종목 카드처럼 제목 단추 바로 뒤 형제로 두어 오른쪽 위에 띄운다(2026-12-31 04:10 — 차트 탭 "한눈에 보기", glance.js button.glhead)
+const GH_BTN = ["glance"];
 // 제목 줄이 따로 없는 칸 → 정한 안내 글 끝에 "?" 를 붙이고 이름을 바꿔 보인다(2026-12-31 03:50 — 비교 탭 등락률 그래프(cmpPick) · 표(cmpTable)는 picks · table 뿐이라 탭 맨 위 p.lead 에, 이름은 둘을 함께)
 const GH_LEAD = { cmpPick: { sel: "#view-compare > p.lead", name: "등락률 그래프 · 표" } };
 function ghLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_SUM, GH_H2, GH_LEAD, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
+if (typeof module !== "undefined") module.exports = { GH_ODDS_FL, GH_SUM, GH_H2, GH_BTN, GH_LEAD, GH_MORE, GH_X, GH_TAIL, GH_AFTER, GH_CXP, GH_CXP_FOOT, GH_WXP, GH_S, ghWhere, ghMap, ghCheck, ghLabel };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   if (typeof GLS_TERMS === "undefined" || typeof QF_LIST === "undefined" || typeof window.glsOpen !== "function") return;
@@ -366,6 +375,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     if (m.kind === "id") {
       if (Object.prototype.hasOwnProperty.call(GH_LEAD, m.key)) return document.querySelector(GH_LEAD[m.key].sel);   // 제목 줄 없는 칸: 정한 안내 글 끝
       const box = document.getElementById(m.key); if (!box) return null;
+      if (GH_BTN.includes(m.key)) { const hb = box.tagName === "SECTION" ? box.firstElementChild : null; return hb && hb.tagName === "BUTTON" && hb.hasAttribute("aria-expanded") ? hb : null; }   // 펼치기 단추 제목 칸은 정한 것만
       const c = [...box.children].find(x => x.classList.contains("cfhead")); if (c) return c;   // cardfold.js 가 입힌 제목 줄
       if (GH_H2.includes(m.key)) return [...box.children].find(x => x.tagName === "H2" && x.classList.contains("dsh")) || null;   // h2 제목 칸은 정한 것만
       return box.tagName === "DETAILS" && GH_SUM.includes(m.key) ? [...box.children].find(x => x.tagName === "SUMMARY") || null : null;   // 펼침 제목(summary) 칸은 정한 것만
@@ -388,7 +398,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     h.after(b);
   }
   function dress(m) {
-    if (m.kind === "wcard") { const hw = headOf(m); if (hw) dressW(m, hw); return; }
+    if (m.kind === "wcard" || (m.kind === "id" && GH_BTN.includes(m.key))) { const hw = headOf(m); if (hw) dressW(m, hw); return; }   // 한눈에 보기도 같은 자리(제목 단추 뒤)
     const h = hostOf(headOf(m)); if (!h) return;
     // 자리: 보통은 맨 끝. 시장 탐색 p 제목은 맨 앞(오른쪽으로 띄움), 시장 지도 제목 줄은 "접기" 단추(.wbtn) 바로 앞
     const fl = (m.kind === "sel" && h.tagName === "P" && !GH_TAIL.includes(m.key)) || (m.kind === "odds" && GH_ODDS_FL.includes(m.key)), wb = m.kind === "sel" && !fl ? [...h.children].find(x => x.classList.contains("wbtn")) || null : null;
