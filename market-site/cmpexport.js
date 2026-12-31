@@ -1459,6 +1459,15 @@ function cxpDpcLines(rows, o) {
 // o.gpc = {span 252|0, spanName, big 1, nmin 10, min 60, last, sum(화면 요약 글 그대로)}
 const cxpGpcPct = v => (cxpNum(v) ? (Math.abs(v) < 0.05 ? "" : v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%" : "–");
 const cxpGpcPer = v => (cxpNum(v) ? Math.round(v * 100) + "%" : "–");
+// 2026-12-31 16:51 개발 작업: 비교 탭에서 "큰 갭 메움을 셀 날"(장세)을 골랐을 때 내보내기에도 그 장세 · 뺀 갭 날 수를 적는다(gapcmp.js 가 넘긴 값 그대로, 계산 없음)
+const cxpGpcRegOn = f => !!(f && (f.reg === "hi" || f.reg === "lo") && f.mkSym);
+const cxpGpcReg = f => (cxpGpcRegOn(f) ? f.mkSym + "_" + (f.reg === "hi" ? "above" : "below") + "_200dma" : "all_days");
+function cxpGpcRegLine(f) {
+  if (!cxpGpcRegOn(f)) return "";
+  return "장세 = 갭이 난 날의 앞 거래일 " + (f.mkSym === "SPY" ? "SPY(S&P 500 추종 ETF, 저장 일봉)" : f.mkSym + "(SPY 저장 일봉을 못 읽어 대신 씀)") + " 종가가 그날까지 200거래일 평균보다 "
+    + (f.reg === "hi" ? "위" : "아래(같음 포함)") + "인 갭 날만 두 \"그날 메움\" 값에 셈(밤사이 · 장중 · 전체 몫과 갭 상승 · 하락 날 수는 모든 날). "
+    + (cxpNum(f.regNone) && f.regNone ? "200거래일이 안 돼 장세를 정할 수 없던 갭 날(모든 종목 합쳐 " + f.regNone + "일)은 뺌. " : "") + "장세로 나누면 날 수가 줄어 표본 부족이 늘 수 있음.";
+}
 function cxpGpcNote(r, f) {
   if (r.few) return "표본 부족: 센 거래일 " + r.days + "일(" + f.min + "일 이상이어야 셈)";
   const few = [["갭 상승", r.bu], ["갭 하락", r.bd]].filter(([, g]) => g && g.n && !g.ci).map(([w, g]) => w + " " + g.n + "일");
@@ -1471,10 +1480,11 @@ function cxpGpcCsv(rows, o) {
   const out = [["ticker", "name", "type", "from_date", "last_date", "span", "days_counted", "overnight_pct", "intraday_pct", "total_pct",
     "gap_up_days", "gap_down_days", "no_gap_days", "median_abs_gap_pct",
     "big_gap_up_days", "big_gap_up_filled", "big_gap_up_fill_pct", "big_gap_up_ci95_lo_pct", "big_gap_up_ci95_hi_pct",
-    "big_gap_down_days", "big_gap_down_filled", "big_gap_down_fill_pct", "big_gap_down_ci95_lo_pct", "big_gap_down_ci95_hi_pct", "big_gap_threshold_pct", "note"]];
+    "big_gap_down_days", "big_gap_down_filled", "big_gap_down_fill_pct", "big_gap_down_ci95_lo_pct", "big_gap_down_ci95_hi_pct", "big_gap_threshold_pct",
+    "big_gap_regime", "regime_undecided_gap_days", "note"]];
   rows.forEach(r => out.push([r.sym, r.name || null, r.etf ? "ETF" : "주식", r.from || null, r.date || null, f.spanName, r.days,
     ok(r) ? cxpR2(r.night) : null, ok(r) ? cxpR2(r.inday) : null, ok(r) ? cxpR2(r.total) : null,
-    ok(r) ? r.upN : null, ok(r) ? r.downN : null, ok(r) ? r.flat : null, ok(r) ? cxpR2(r.medAbs) : null].concat(g(r, "bu"), g(r, "bd"), [f.big, cxpGpcNote(r, f) || null])));
+    ok(r) ? r.upN : null, ok(r) ? r.downN : null, ok(r) ? r.flat : null, ok(r) ? cxpR2(r.medAbs) : null].concat(g(r, "bu"), g(r, "bd"), [f.big, cxpGpcReg(f), cxpGpcRegOn(f) && !r.few ? (cxpNum(r.regNone) ? r.regNone : 0) : null, cxpGpcNote(r, f) || null])));
   return out;
 }
 function cxpGpcLines(rows, o) {
@@ -1489,8 +1499,10 @@ function cxpGpcLines(rows, o) {
     L.push("   밤사이 " + cxpGpcPct(r.night) + " · 장중 " + cxpGpcPct(r.inday) + " · 전체 " + cxpGpcPct(r.total) + " (" + r.days + "거래일" + (r.from ? ", " + r.from + "부터" : "") + ")",
       "   " + big(f.big + "%↑ 갭", r.bu) + " · " + big(f.big + "%↓ 갭", r.bd),
       "   갭 상승 " + r.upN + "일 · 갭 하락 " + r.downN + "일" + (r.flat ? " · 갭 없음 " + r.flat + "일" : "") + " · 갭 크기 가운데 값 " + (cxpNum(r.medAbs) ? r.medAbs.toFixed(2) + "%" : "–"));
+    if (cxpGpcRegOn(f) && cxpNum(r.regNone) && r.regNone) L.push("   장세를 정할 수 없어 메움 셈에서 뺀 갭 날 " + r.regNone + "일");
     const n = cxpGpcNote(r, f); if (n) L.push("   " + n);
   });
+  if (cxpGpcRegOn(f)) L.push("", cxpGpcRegLine(f));
   L.push("", "밤사이 몫 = 날마다 전일 정규장 종가 → 그날 시가만 이어 붙인 누적, 장중 몫 = 시가 → 종가만 이어 붙인 누적, (1+밤사이)×(1+장중) = 1+전체. "
     + f.big + "%↑·↓ 갭 = 시가가 전일 종가보다 " + f.big + "% 이상 높게·낮게 시작한 날, 그날 메움 = 그날 일봉 저가(갭 상승)·고가(갭 하락)가 전일 종가에 닿은 비율. 95% 구간(윌슨)은 그런 날이 " + f.nmin + "일 이상일 때만. "
     + "배당락일의 밤사이 몫은 배당만큼 낮게 나옴. 종목끼리 같이 움직여 서로 독립이 아님. 셈은 차트 탭 \"밤사이 갭 · 갭 메움\" 칸과 같음. 지난 기록을 나눠 센 것일 뿐 다음 날 갭·메움의 확률이 아닙니다.");

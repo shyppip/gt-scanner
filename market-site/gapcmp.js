@@ -31,7 +31,8 @@ function gpcCount(rows) {
 function gpcPack(x) {
   const G = g => (g ? { n: g.n, fill: g.fill, ratio: g.ratio, ci: g.ci ? [g.ci.lo, g.ci.hi] : null } : null), S = x.S;
   return { sym: x.sym, date: x.to || null, from: x.from || null, days: x.days, few: !S, night: x.night, inday: x.inday, total: x.total,
-    bu: S ? G(S.bigUp) : null, bd: S ? G(S.bigDown) : null, upN: S ? S.up.n : null, downN: S ? S.down.n : null, flat: S ? S.flat : null, medAbs: S ? S.medAbs : null };
+    bu: S ? G(S.bigUp) : null, bd: S ? G(S.bigDown) : null, upN: S ? S.up.n : null, downN: S ? S.down.n : null, flat: S ? S.flat : null, medAbs: S ? S.medAbs : null,
+    regNone: S && typeof S.regNone === "number" ? S.regNone : null }; // 2026-12-31 16:51 개발 작업: 장세 고르기로 뺀(정할 수 없던) 갭 날 수 — 내보내기용, 계산 없음
 }
 // 장세 고르기: S = gpsStats 결과, R = gpsRegime 결과, reg = "all" | "hi" | "lo" → 큰 갭 두 묶음만 그 장세 것으로 바꾼 새 S(입력은 그대로). all · R 없음이면 S 그대로
 const GPC_REGS = ["all", "hi", "lo"];
@@ -145,7 +146,7 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
       + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영 — 배당락일의 밤사이 몫은 배당만큼 낮게 나옴)이라 받아 둔 지금 가격·시간외 가격은 넣지 않았습니다. 일봉 고가·저가에 정규장 밖 체결이 들어가는지는 확인하지 않았습니다. "
       + "여러 종목을 합친 셈은 종목끼리 같이 움직여 서로 독립이 아닙니다. 머리글을 누르면 그 값 순으로 줄을 세웁니다(좋고 나쁨의 순위가 아님). 지난 기록을 나눠 센 것일 뿐 다음 날 갭·메움의 확률이 아니며 매수·매도 추천이 아닙니다.";
     const sp = GPS_SPANS.find(v => v[1] === S0.n);
-    give({ scope: cmpScopeName(), sort: gpcSortName(), rows: sorted.map(gpcPack), gpc: { span: S0.n, spanName: (sp ? sp[0] : String(S0.n)) + (regName ? " · 큰 갭 메움은 " + regName : ""), reg, big: GPS_BIG, nmin: GPS_NMIN, min: GPS_MIN, last: last || null, sum: sum.textContent } });
+    give({ scope: cmpScopeName(), sort: gpcSortName(), rows: sorted.map(gpcPack), gpc: { span: S0.n, spanName: (sp ? sp[0] : String(S0.n)) + (regName ? " · 큰 갭 메움은 " + regName : ""), reg, mkSym: reg !== "all" ? mk.sym : null, regNone: reg !== "all" ? noneN : null, big: GPS_BIG, nmin: GPS_NMIN, min: GPS_MIN, last: last || null, sum: sum.textContent } });
   }
   const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 다른 표는 그대로 둔다 */ } } };
   const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
