@@ -172,7 +172,7 @@ function sycBmv(R, P) {
 }
 // 다음 날 묶음(2026-12-29 23:11 개발 작업, sycNxd): 차트 탭 "오른 날 · 내린 날 다음 날" 칸과 같은 함수(nextday.js)로 늘 최근 1년(252거래일) 값을 글로 옮긴다.
 // 1거래일 자기상관 · 판정, 오른 날 · 내린 날 · 모든 날(기준선) 다음 날 오른 비율(95% 윌슨, 10번 미만 "표본 부족") · 평균, 분산비 VR(5) · 검정값, 같은 날짜 QQQ 자기상관,
-// 시장 국면(SPY, 없으면 QQQ 200일선 위 · 아래)과 흔들림 국면(최근 20일 변동성 큼 · 작음)별 비율. 화면에서 고른 기간 · 펼침은 따르지 않는다(글에 밝힘).
+// 시장 국면(SPY — books 에 없으면 nextday.js 가 읽은 data/SPY.csv(2026-12-31 13:50), 없으면 QQQ 200일선 위 · 아래)과 흔들림 국면(최근 20일 변동성 큼 · 작음)별 비율. 화면에서 고른 기간 · 펼침은 따르지 않는다(글에 밝힘).
 // R: sycRows 결과, P: cxpPct, spy · q: SPY · QQQ 일봉 rows | null, sym: 이 종목. → 글 줄 배열
 const SYC_NXD_SPAN = 252;
 function sycNxd(R, P, spy, q, sym) {
@@ -457,6 +457,13 @@ if (typeof document !== "undefined") (() => {
   const kst = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ");
   // 브리핑을 가져온 시각(report.json fetched_at_kst)의 나이. reportAge 가 없거나 못 읽으면 null.
   const sycRepAge = () => { try { const f = typeof R !== "undefined" && R && R.state === "ok" && R.data ? R.data.fetched_at_kst : null; const A = typeof reportAge === "function" ? reportAge(f, Date.now()) : null; return A ? Object.assign({ fetched: String(f).trim() }, A) : null; } catch (e) { return null; } };
+  // 2026-12-31 13:50 개발 작업: [오른 날 · 내린 날 다음 날] 묶음의 시장 국면 기준 SPY. SPY 는 관심종목 목록에 없어 books 에 없으므로
+  //   nextday.js 가 data/SPY.csv 를 한 번 읽어 둔 NXDS.spy 를 쓴다(차트 탭 칸 · 비교 탭 표와 같은 SPY). 아직 안 읽었으면 읽기를 부탁하고 다 읽으면 again(=fill) 으로 글을 다시 채움.
+  //   books 에 SPY 가 있으면 그것, 못 읽으면 null(예전처럼 QQQ 로 나눔).
+  const sycSpyRows = again => {
+    if (books.SPY && books.SPY.rows) return books.SPY.rows;
+    try { if (typeof NXDS === "undefined") return null; if (!NXDS.st && typeof nxdSpyLoad === "function") nxdSpyLoad(again); return Array.isArray(NXDS.spy) ? NXDS.spy : null; } catch (e) { return null; }
+  };
   function fill() {
     if (panel.hidden || !now) return;
     const b = books[now.sym]; if (!b) return;
@@ -465,7 +472,7 @@ if (typeof document !== "undefined") (() => {
     let kind = null; try { kind = now.etf && typeof window.glEtfKind === "function" ? window.glEtfKind(now.sym, b, typeof X !== "undefined" && X.data && Array.isArray(X.data.items) ? X.data.items : null, typeof etfCat === "function" ? etfCat : null) : null; } catch (e) { kind = null; }
     let fee = null, feeState = ""; if (now.etf) { feeState = typeof EKF !== "undefined" && EKF ? EKF.state : "failed"; try { fee = typeof xFeeOf === "function" ? xFeeOf(now.sym) : null; } catch (e) { fee = null; } sycFeeEnsure(); }
     let od = null; try { od = window.odds && window.odds.give ? window.odds.give(now.sym) : null; } catch (e) { od = null; }
-    const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, kind, rows: R, q: books.QQQ ? books.QQQ.rows : null, spy: books.SPY ? books.SPY.rows : null, today: now.today, live, kst, fin: now.fin, fee, feeState, next: now.next, brief: now.brief, briefDay: now.briefDay, briefAge: now.brief ? sycRepAge() : null,
+    const t = sycText({ odds: od, sym: now.sym, name: b.name, etf: now.etf, kind, rows: R, q: books.QQQ ? books.QQQ.rows : null, spy: sycSpyRows(fill), today: now.today, live, kst, fin: now.fin, fee, feeState, next: now.next, brief: now.brief, briefDay: now.briefDay, briefAge: now.brief ? sycRepAge() : null,
       te: now.brief ? (() => { try { return { themes: sycRepThemes(), got: typeof window.rteGot === "function" ? window.rteGot() : null, E: window.RTE || null, now: Date.now() }; } catch (e) { return null; } })() : null,
       base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(now.sym) : null, source: cxpSource(metas, [now.sym]), ask });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
