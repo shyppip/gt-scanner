@@ -11,6 +11,15 @@ function calKst(date, timeEt, etMs) {
   const k = new Date(ms + 9 * 3600000);
   return { day: (k.getUTCMonth() + 1) + "/" + k.getUTCDate() + "(" + wd[k.getUTCDay()] + ")", time: p(k.getUTCHours()) + ":" + p(k.getUTCMinutes()), ms, us: false };
 }
+// 일정 카드 티커 단추(2026-12-31 22:31 개발 작업 — 목록 9 · 로드맵 J): 저장된 일봉이 있으면 "○○ 차트"(예전 그대로),
+//  없지만 시장 탐색 목록(data/universe.json)에 있는 종목이면 "○○ 정보" 단추 → 기업 정보(company.js openCompany, "← 일정으로" 돌아옴).
+//  둘 다 아니면 예전처럼 흐린 글자. sym · hasBook · inUni(참/거짓) → {kind:"chart"|"co"|"off"|"", text}
+function calTickAct(sym, hasBook, inUni) {
+  const s = typeof sym === "string" ? sym.trim() : ""; if (!s) return { kind: "", text: "" };
+  if (hasBook) return { kind: "chart", text: s + " 차트" };
+  if (inUni) return { kind: "co", text: s + " 정보" };
+  return { kind: "off", text: s };
+}
 // 거르기: kind("all" 또는 종류), mine(관심종목 실적만), 지난 일정은 뺀다(하루 여유)
 function calPick(items, kind, mine, watch, now) {
   const w = new Set(watch || []), day = new Date(now - 30 * 3600000).toISOString().slice(0, 10);
@@ -153,7 +162,7 @@ function calMonthGrid(ym) {
 }
 // 처음 골라 둘 날: 그 달에서 오늘이나 그 뒤로 일정이 있는 첫날(없으면 "")
 function calMonthPick(days, ym, today) { return days.filter(d => d.slice(0, 7) === ym && d >= today).sort()[0] || ""; }
-if (typeof module !== "undefined") module.exports = { calMonthDay, calMonthAdd, calMonthGrid, calMonthPick, calKst, calPick, calStars, calStarText, CAL_RULES, CAL_CAP, kxP, kxPrev, kxEtDay, kxExclusive, kxLadder, KX_SERIES, calDivEvents, calDivSummary, calDivPrev, calDivUsd, calDivYield };
+if (typeof module !== "undefined") module.exports = { calMonthDay, calMonthAdd, calMonthGrid, calMonthPick, calKst, calPick, calStars, calStarText, CAL_RULES, CAL_CAP, kxP, kxPrev, kxEtDay, kxExclusive, kxLadder, KX_SERIES, calDivEvents, calDivSummary, calDivPrev, calDivUsd, calDivYield, calTickAct };
 
 // ── 기간 바로가기(2026-12-23 개발 작업) — 목록 보기에서 "이번 주 · 다음 주 · 달" 단추로 그 기간의 첫 날짜 머리로 내려간다. 계산만 하는 함수라 node 로 테스트할 수 있다
 // 날짜 글자(yyyy-mm-dd)에 n 일을 더한 날짜 글자
@@ -178,7 +187,7 @@ function calJumpGroups(days, today) {
 function calJumpText(g) { return g && g.label ? g.label + " · " + (Number(g.n) || 0) + "건" : ""; }
 if (typeof document !== "undefined") (function () {
   const box = document.getElementById("calBody"); if (!box || typeof onShow === "undefined") return;
-  const C = { data: null, state: "loading", kind: "all", mine: false, min: 1, caps: {}, rules: false, view: "list", ym: "", day: "" };
+  const C = { data: null, state: "loading", kind: "all", mine: false, min: 1, caps: {}, uni: new Set(), rules: false, view: "list", ym: "", day: "" };
   try { if (localStorage.getItem("cal-view") === "month") C.view = "month"; } catch (e) { /* 저장소를 못 쓰면 목록부터 */ }
   // 시장이 본 확률(Kalshi) — 10분마다 한 번만 새로 받는다. 받은 값은 이 기기에 저장해 다음에 바로 보여 준다
   const K = { at: 0, ev: {}, busy: false, err: "", stop: false };   // stop: 연결 안 됨·거절처럼 사용자가 무언가 해야 풀리는 실패면 자동으로 다시 부르지 않는다("다시 받기" 버튼으로만)
@@ -305,7 +314,7 @@ if (typeof document !== "undefined") (function () {
       const d = await res.json(); if (!d || !Array.isArray(d.items)) { C.state = "failed"; return; } C.data = d; C.state = "ok";
     } catch (e) { C.state = "failed"; }
     try { const r = await fetch("data/dividends.json?t=" + Date.now(), { cache: "no-store" }); C.div = r.ok ? await r.json() : null; C.divErr = r.ok ? "" : "배당 파일 응답 코드 " + r.status; } catch (e) { C.div = null; C.divErr = "배당 파일을 읽지 못함"; }   /* 2026-12-19 21:31 개발 작업: 배당 일정 */
-    try { const r = await fetch("data/universe.json"); if (r.ok) { const u = await r.json(); (u.items || []).forEach(x => { if (x && x.sym && x.cap_b != null) C.caps[x.sym] = +x.cap_b; }); } } catch (e) {}   /* 실적 별점용 시가총액 */
+    try { const r = await fetch("data/universe.json"); if (r.ok) { const u = await r.json(); (u.items || []).forEach(x => { if (x && x.sym) C.uni.add(String(x.sym)); if (x && x.sym && x.cap_b != null) C.caps[x.sym] = +x.cap_b; }); } } catch (e) {}   /* 실적 별점용 시가총액 */
   }
   function render() {
     box.textContent = "";
@@ -350,8 +359,9 @@ if (typeof document !== "undefined") (function () {
       top.appendChild(el("span", "caltime num", k.time ? k.time + " 한국시간" : it.kind === "earn" ? (it.when === "pre" ? "미국 장 시작 전" : it.when === "post" ? "미국 장 마감 후" : "시각 미정") : it.kind === "holiday" ? "하루 종일" : it.kind === "div" ? (it.div === "pay" ? "지급일 · 시각 없음" : "그날 장 시작부터 적용") : "시각 미정"));
       li.appendChild(top);
       const title = el("div", "caltitle", it.title);
-      if (it.sym && typeof books !== "undefined" && books[it.sym]) { const b = el("button", "ntick", it.sym + " 차트"); b.type = "button"; b.dataset.sym = it.sym; title.appendChild(document.createTextNode(" ")); title.appendChild(b); }
-      else if (it.sym) title.appendChild(el("span", "ntick off", it.sym));
+      { const ta = calTickAct(it.sym, typeof books !== "undefined" && !!books[it.sym], C.uni.has(it.sym) && typeof openCompany === "function");   // 2026-12-31 22:31: 차트 없는 종목은 "○○ 정보"
+        if (ta.kind === "chart" || ta.kind === "co") { const b = el("button", "ntick", ta.text); b.type = "button"; if (ta.kind === "chart") b.dataset.sym = it.sym; else { b.dataset.calco = it.sym; b.title = it.sym + " 기업 정보 열기"; } title.appendChild(document.createTextNode(" ")); title.appendChild(b); }
+        else if (ta.kind === "off") title.appendChild(el("span", "ntick off", ta.text)); }
       li.appendChild(title);
       if (it.note) li.appendChild(calGlue(el("p", "calnote", it.note)));
       if (st.n >= 4 || it.kind === "earn") li.appendChild(el("p", "calwhy", "중요도 " + st.n + " · " + st.why));
@@ -379,6 +389,7 @@ if (typeof document !== "undefined") (function () {
     const cv = e.target.closest("button[data-calview]"); if (cv) { C.view = cv.dataset.calview === "month" ? "month" : "list"; C.ym = C.day = ""; try { localStorage.setItem("cal-view", C.view); } catch (e2) { /* 이번에만 적용 */ } render(); back('[data-calview="' + C.view + '"]'); return; }
     const cy = e.target.closest("button[data-calym]"); if (cy) { C.ym = cy.dataset.calym; C.day = ""; render(); back('[data-calstep="' + (cy.dataset.calstep || "1") + '"]'); return; }
     const cd = e.target.closest("button[data-calday]"); if (cd) { C.day = cd.dataset.calday; render(); back('[data-calday="' + C.day + '"]'); return; }
+    const co = e.target.closest("button[data-calco]"); if (co) { if (typeof openCompany === "function") { if (typeof X !== "undefined") X.msg = ""; openCompany(co.dataset.calco); } return; }   // 2026-12-31 22:31: 기업 정보
     const s = e.target.closest("button[data-sym]"); if (s && typeof openChart === "function") openChart(s.dataset.sym);
   });
   onShow.calendar = render;
