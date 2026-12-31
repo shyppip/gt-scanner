@@ -493,6 +493,38 @@ function etfCtySection(s, d) {
   return `<h3 class="etfh">나라 비중 <small>S&amp;P 500(SPY)와 견줌</small></h3>${outLine}<ul class="etflist">${rows}</ul>${only}`
     + `<p class="foot">줄마다 작은 글자 = 같은 나라의 SPY 비중과 차이(이 ETF − SPY, %p). 5%p 이상 많으면 파랑 · 적으면 노랑.${outNote} 두 파일 모두 비중 큰 나라 몇 곳만 적혀 있어, 목록에 없는 나라는 0% 가 아니라 "적혀 있지 않음"일 수 있습니다. 두 값 모두 ${esc(d.source || "–")} 자료이며 이 ETF ${esc(d.fetched_utc || "–")} UTC · SPY ${esc(sp.fetched_utc || "–")} UTC 받은 값입니다. 나라는 출처가 회사마다 붙인 나라(FMP) 그대로입니다. 구성 차이일 뿐 어느 쪽이 낫다는 뜻이 아닙니다.</p>`;
 }
+// 2027-01-01 00:31 개발 작업(목록 6 ETF 정보 · 로드맵 R): "쏠림 정도" — 비중 큰 1 · 5 · 10개 합을 S&P 500(SPY)와 견줌.
+// top: 이 ETF 의 top [{name, w}] → null(주식을 직접 담지 않음 · 값 없음) | {k:[{n, w}]} (n = 1 · 5 · 10, 항목이 n개보다 적으면 그 칸은 빠짐)
+//   앞 n개가 모두 주식 항목(etfKind "stock")일 때만 센다 — 스왑 · 현금이 섞이면 회사 쏠림이 아니므로 null. 새 추정 없이 파일 값 덧셈만(etfTopSum).
+const ETF_CONC_N = [1, 5, 10];
+function etfConcOf(top) {
+  if (!Array.isArray(top) || !top.length) return null;
+  const k = [];
+  ETF_CONC_N.forEach(n => {
+    if (top.length < n) return;
+    const head = top.slice(0, n);
+    if (!head.every(h => h && isFinite(h.w) && etfKind(h.name) === "stock")) return;
+    const w = etfTopSum(top, n); if (w != null) k.push({ n, w });
+  });
+  return k.length ? { k } : null;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfConcOf });
+// "비중 큰 보유 항목" 아래 한 줄: "쏠림 정도 — 1위 15.18% · 5개 44.23% · 10개 67.70%" + SPY 자료가 있고 s ≠ SPY 면 각 칸 아래 "SPY 7.71% · +7.47%p"
+function etfConcSection(s, d) {
+  const mine = etfConcOf(d && d.top); if (!mine) return "";
+  const sp = ETF_STATE.d.SPY, spc = s !== "SPY" && sp && typeof sp === "object" ? etfConcOf(sp.top) : null;
+  const spMap = new Map(spc ? spc.k.map(x => [x.n, x.w]) : []);
+  const lab = n => (n === 1 ? "1위 한 종목" : "상위 " + n + "개");
+  const cells = mine.k.map(x => {
+    const o = spMap.has(x.n) ? spMap.get(x.n) : null;
+    const diff = o == null ? null : Math.round((x.w - o) * 100) / 100;
+    const tone = diff == null ? "" : diff >= 5 ? " etfsvu" : diff <= -5 ? " etfsvd" : "";
+    return `<div><dt>${lab(x.n)}</dt><dd><b class="num">${etfPct(x.w)}</b>${o == null ? "" : `<small class="etfsv${tone}">SPY ${etfPct(o)} · ${etfPp(diff)}</small>`}</dd></div>`;
+  }).join("");
+  const cnt = d.holdings_count != null ? ` 전체 보유 항목 수는 이 ETF ${d.holdings_count}개${spc && sp.holdings_count != null ? " · SPY " + sp.holdings_count + "개" : ""}입니다.` : "";
+  return `<h3 class="etfh">쏠림 정도 <small>비중 큰 종목 몇 개에 몰려 있나${spc ? " · S&amp;P 500(SPY)와 견줌" : ""}</small></h3><dl class="rfacts cofacts etfcc">${cells}</dl>`
+    + `<p class="foot">값 = 비중 큰 순서로 앞 n개 종목 비중을 더한 것입니다. 클수록 몇몇 회사 주가에 ETF 값이 크게 흔들립니다.${spc ? " 작은 글자 = 같은 칸의 SPY 값과 차이(이 ETF − SPY, %p), 5%p 이상 많으면 파랑 · 적으면 노랑." : ""}${cnt} 파일 값을 더했을 뿐 새 추정은 없습니다.</p>`;
+}
 // 기업 정보 화면의 "ETF 구성" 칸(HTML 글자). ETF 가 아니고 자료도 없으면 비운다
 function etfSection(s, isEtf) {
   const d = ETF_STATE.d[s], listed = ETF_STATE.idxState === "ok" && ETF_STATE.idx.list.includes(s);
@@ -521,6 +553,7 @@ function etfSection(s, isEtf) {
     + shape + facts
     + `<h3 class="etfh">비중 큰 보유 항목 <small>전체 ${d.holdings_count ?? "?"}개 중 ${top.length}개</small></h3>${etfWatchLine(d, smap, wsyms)}<ul class="etflist">${rows}</ul>`
     + `<p class="foot">위 ${top.length}개 비중 합 <b class="num">${etfPct(sum)}</b>${sumNote}${mixTxt ? " · 종류별: " + mixTxt : ""}. ${mix.swap ? "스왑은 운용사가 은행과 맺은 파생 계약으로, 기초 지수 수익을 받기로 한 몫입니다(주식을 직접 들고 있는 것이 아님). " : ""}${top.some(h => h.w < 0) ? "음수 비중은 레버리지를 위해 빌린 돈(현금 마이너스)입니다. " : ""}막대는 가장 큰 항목을 100% 로 둔 길이입니다.</p>`
+    + etfConcSection(s, d)
     + etfOverlapSection(s, smap)
     + etfSecSection(s, d) + etfCtySection(s, d) + divs + checks
     + `<p class="foot">출처: ${esc(d.source || "–")} · ${esc(d.collected_at_kst || "–")} 한국시간에 받음. ${esc(d.asof_note || "")}. 운용사·출처가 바꾸면 값이 달라질 수 있으며, 구성 정보일 뿐 매수·매도 추천이 아닙니다.</p>`;
@@ -855,6 +888,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".etflist .etfn small.etfsv{display:block;width:100%;font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etflist .etfn small.etfsvu{color:var(--ma20)}.etflist .etfn small.etfsvd{color:var(--ma5)}.cosoon.etfsvo{font-size:12.5px;color:var(--soft);padding:10px 14px}"
     // 2027-01-01 00:10 나라 비중 미국 밖 한 줄(etfCtySection)
     + ".cosoon.etfcyo{font-size:13.5px;padding:10px 14px}.cosoon.etfcyo small{color:var(--soft);font-size:12px;margin-left:4px}"
+    + ".etfcc dd{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.etfcc dd small.etfsv{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etfcc dd small.etfsvu{color:var(--ma20)}.etfcc dd small.etfsvd{color:var(--ma5)}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
