@@ -1000,6 +1000,65 @@ function coSameSection(s, isEtf) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSameRows, coSdivFrom, coSdivCheck });
 
+// 2027-01-01 03:31 같은 산업 회사들의 최근 등락 견줌(시세 요약 X.snap 의 chg · r5 · r21).
+// 회사 한 곳은 한 번만 센다(uniqueCompanies 와 같은 규칙: 이름이 같으면 시가총액 큰 쪽, 단 지금 보는 종목의 회사는 그 종목 값).
+// check(전일 대비 40% 이상이라 따로 확인 필요) · 값 없음은 뺀다. 센 회사가 CO_PMV_MIN 곳 미만인 기간은 null.
+const CO_PMV_K = [["chg", "전일"], ["r5", "5거래일"], ["r21", "21거래일"]];
+const CO_PMV_MIN = 3;
+function coPmvR2(v) { return Math.round(v * 100) / 100; }
+function coPeerMoveOf(list, sym, snap) {
+  if (!Array.isArray(list) || !list.length || !snap) return null;
+  const meX = list.find(v => v.sym === sym) || null, meKey = meX ? (meX.name || meX.sym) : null, best = {};
+  list.forEach(x => {
+    const k = x.name || x.sym, cur = best[k];
+    if (meX && k === meKey) { best[k] = meX; return; }
+    if (!cur || (x.cap_b || 0) > (cur.cap_b || 0)) best[k] = x;
+  });
+  const firms = Object.keys(best).map(k => best[k]), out = { n: firms.length, k: {} };
+  let any = false;
+  CO_PMV_K.forEach(([k]) => {
+    const vals = firms.map(f => ({ sym: f.sym, cap: f.cap_b, v: snap[f.sym] && !snap[f.sym].check ? snap[f.sym][k] : null }))
+      .filter(o => o.v != null && isFinite(o.v));
+    if (vals.length < CO_PMV_MIN) { out.k[k] = null; return; }
+    const a = vals.map(o => o.v).sort((p, q) => p - q), m = a.length >> 1;
+    const med = coPmvR2(a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2);
+    const wv = vals.filter(o => o.cap != null && o.cap > 0), wsum = wv.reduce((s, o) => s + o.cap, 0);
+    const wavg = wsum > 0 ? coPmvR2(wv.reduce((s, o) => s + o.cap * o.v, 0) / wsum) : null;
+    const byV = vals.slice().sort((p, q) => q.v - p.v || (p.sym < q.sym ? -1 : 1));
+    const meO = meX ? vals.find(o => o.sym === sym) : null, me = meO ? meO.v : null;
+    const others = vals.filter(o => o.sym !== sym);
+    out.k[k] = { n: vals.length, med, wavg, hi: { sym: byV[0].sym, v: byV[0].v }, lo: { sym: byV[byV.length - 1].sym, v: byV[byV.length - 1].v },
+      me, diff: me == null ? null : coPmvR2(me - med),
+      above: me == null ? null : others.filter(o => o.v > me).length, below: me == null ? null : others.filter(o => o.v < me).length };
+    any = true;
+  });
+  return any ? out : null;
+}
+function coPmvPc(v) { return v == null || !isFinite(v) ? "–" : (v < 0 ? "\u2212" : v > 0 ? "+" : "\u00b1") + Math.abs(v).toFixed(2) + "%"; }
+function coPmvPp(v) { return v == null || !isFinite(v) ? "" : (v < 0 ? "\u2212" : v > 0 ? "+" : "\u00b1") + Math.abs(v).toFixed(2) + "%p"; }
+function coPeerMoveSection(s, list) {
+  if (typeof X === "undefined") return "";
+  const snapOk = X.snapState === "ok" && X.snap && X.snap.items;
+  if (X.snapState === "idle" && typeof loadSnapshot === "function") { try { loadSnapshot(); } catch (e) {} }   // 다 읽히면 다시 그려진다
+  if (!snapOk) return X.snapState === "failed" ? `<p class="cosoon">시세 요약 파일을 읽지 못해 같은 산업 회사들의 등락 견줌은 비어 있습니다.</p>` : "";
+  const o = coPeerMoveOf(list, s, X.snap.items); if (!o) return "";
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const rows = CO_PMV_K.map(([k, nm]) => {
+    const r = o.k[k];
+    if (!r) return `<tr><td>${nm}</td><td colspan="3"><span class="conone">센 회사 ${CO_PMV_MIN}곳 미만</span></td></tr>`;
+    const meCell = r.me == null ? "–" : `${coPmvPc(r.me)}<small class="${tone(r.diff)}">가운데보다 ${coPmvPp(r.diff)}</small><small>더 높은 곳 ${r.above} · 낮은 곳 ${r.below}</small>`;
+    return `<tr><td>${nm}<small>${r.n}곳</small></td><td class="${tone(r.me)}">${meCell}</td><td class="${tone(r.med)}">${coPmvPc(r.med)}</td><td class="${tone(r.wavg)}">${coPmvPc(r.wavg)}</td></tr>`;
+  }).join("");
+  const ends = CO_PMV_K.filter(([k]) => o.k[k]).map(([k, nm]) => `${nm} <b>${esc(o.k[k].hi.sym)}</b> ${coPmvPc(o.k[k].hi.v)} / <b>${esc(o.k[k].lo.sym)}</b> ${coPmvPc(o.k[k].lo.v)}`).join(" · ");
+  const day = X.snap.as_of.slice(5).replace("-", "/"), from = Object.values(X.snap.items).map(q => q && q.r21_from).find(Boolean);
+  const meIn = list.some(v => v.sym === s);
+  return `<h3 class="etfh copmvh">같은 산업 회사들의 최근 등락 <small>${o.n}곳 · ${esc(day)} 종가</small></h3>`
+    + `<div class="tbl fintbl copmv"><table aria-label="같은 산업 회사들의 최근 등락 견줌"><thead><tr><th>기간</th><th>${esc(s)}</th><th>가운데 값</th><th>시가총액 가중</th></tr></thead><tbody class="num">${rows}</tbody></table></div>`
+    + (ends ? `<p class="cosoon copmve">가장 높음 / 낮음: ${ends}</p>` : "")
+    + `<p class="foot">같은 산업(위 목록) 회사들의 ${esc(X.snap.as_of)} 종가를 전날 · 5거래일 · 21거래일${from ? "(" + esc(from) + ")" : ""} 전 종가와 견준 등락률입니다(분할 조정, 배당 미반영). 출처 ${esc(X.snap.source || "Alpaca")}. 회사 한 곳은 한 번만 셌고(같은 회사의 다른 주식은 시가총액 큰 쪽), 전일 대비 40% 이상 움직여 따로 확인이 필요한 종목과 값이 없는 종목은 뺐습니다. "가운데 값"은 센 회사들을 줄 세운 가운데, "시가총액 가중"은 시가총액이 큰 회사에 더 무게를 준 평균입니다.${meIn ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없어 이 셈에 들지 않았습니다."} 지난 등락을 견준 것일 뿐 앞으로의 움직임이나 매수 · 매도 추천이 아니며 순위도 아닙니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coPmvR2, coPeerMoveOf, coPmvPc, coPmvPp });
+
 function paintCompany() {
   const box = $("xCoView"); if (!box || !CO.sym) return;
   const s = CO.sym, u = X.data, ow = typeof clsOwnOf === "function" ? clsOwnOf(u, s) : null, x = u ? u.items.find(v => v.sym === s) : null, b = books[s];
@@ -1092,6 +1151,7 @@ function paintCompany() {
           <span class="sbar"><i style="width:${Math.max(1, (v.cap_b || 0) / max * 100).toFixed(1)}%"></i></span></button></li>`).join("")}</ul>
         <div class="xacts coacts">${list.length > CO.shown ? `<button type="button" class="wbtn" data-co="more">${Math.min(10, list.length - CO.shown)}개 더 보기</button>` : ""}<button type="button" class="wbtn" data-co="ind">시장 탐색에서 이 산업만 보기</button></div>
         <p class="foot">시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
+      try { peers += coPeerMoveSection(s, list); } catch (e) {}
     } else if (px.industry) {
       peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(px.industry)})의 다른 종목이 없습니다.</p>`;
     }
@@ -1153,6 +1213,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     // 2027-01-01 00:10 나라 비중 미국 밖 한 줄(etfCtySection)
     + ".cosoon.etfcyo{font-size:13.5px;padding:10px 14px}.cosoon.etfcyo small{color:var(--soft);font-size:12px;margin-left:4px}"
     + ".etfcc dd{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.etfcc dd small.etfsv{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etfcc dd small.etfsvu{color:var(--ma20)}.etfcc dd small.etfsvd{color:var(--ma5)}.tbl.fintbl.etfmv th:first-child,.tbl.fintbl.etfmv td:first-child{width:31%}.etfmv td .etftk{margin:0}.cofacts small.etfaum{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.cofacts small.etfaum.far{color:var(--ma5)}"
+    // 2027-01-01 03:31 같은 산업 회사들의 최근 등락(coPeerMoveSection)
+    + ".tbl.fintbl.copmv th:first-child,.tbl.fintbl.copmv td:first-child{width:22%}.tbl.fintbl.copmv td small{white-space:nowrap}.cosoon.copmve{font-size:12.5px;line-height:1.6}.cosoon.copmve b{font-weight:600}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
