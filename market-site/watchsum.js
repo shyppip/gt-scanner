@@ -3,6 +3,7 @@
 // 묶음 = 저장 일봉 뒤 지금까지 닿은 내 가격선(watchPlNow) · 적은 뒤 닿은 내 가격선(최근 10거래일, pricelines.js 의 watchPlSince) · 평소의 2배 이상 움직임 · 1년 최고가 5% 안 · 1년 최저가 5% 안 · 내 가격선 3% 안 · 14일 안의 내 종목 실적·배당락 · 7일 안의 시장 일정.
 // 값은 새로 계산하지 않는다: watchMoveGet(watchmove.js)·watchRangeGet(wrange.js)·watchPlDist(pricelines.js)·lagOf(status.js)·calStars(calendar.js)를 읽는다. 일정은 data/events.json·data/dividends.json. 커넥터를 새로 부르지 않는다.
 // 조건은 "눈에 띄는 사실"을 고르는 표시용 숫자일 뿐이다 — 신호·점수·순위·예측·매수·매도 판단이 아니다(고정 규칙 1-6, 8절). 종목은 늘 내 순서로 놓는다. 글자는 모두 textContent.
+// 2026-12-31 12:50 개발 작업: "200일선 위 · 아래" 한 줄과 "200일선 아래" 묶음 — 값은 watch.js 의 watchMa200Obj(확정 종가 마지막 200개 단순 평균)를 읽기만 한다(x.ma). 200일선은 흔한 기준일 뿐 신호·예측이 아니다.
 // watchfold.js 다음, status.js 앞에서 불러온다. 계산만 하는 wsmDays·wsmBuild·wsmEvents·wsmBasis 는 node 로 테스트할 수 있다.
 const WSM = { times: 2, near: 5, line: 3, mine: 14, market: 7, stars: 3 };
 const wsmDays = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
@@ -12,7 +13,7 @@ const wsmDays = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(
 // 받아 둔 마지막 거래일 가운데 가장 최근 날짜(없으면 "")
 const wsmBarDay = L => L.reduce((d, x) => (x.M && x.M.bar && x.M.d > d ? x.M.d : d), "");
 function wsmBuild(list) {
-  const L = Array.isArray(list) ? list : [], o = { n: L.length, up: 0, down: 0, flat: 0, miss: [], old: [], big: [], hi: [], lo: [], line: [], lines: 0, ext: [], short: [], top: null }, live = L.some(x => x.M && x.M.now), day = live ? "" : wsmBarDay(L); o.day = day;
+  const L = Array.isArray(list) ? list : [], o = { n: L.length, up: 0, down: 0, flat: 0, miss: [], old: [], big: [], hi: [], lo: [], line: [], lines: 0, ext: [], short: [], top: null, maUp: [], maDn: [], maNa: [], maTo: "", maMixed: false }, live = L.some(x => x.M && x.M.now), day = live ? "" : wsmBarDay(L); o.day = day;
   L.forEach(x => {
     const M = x.M, R = x.R;
     if (!M || !isFinite(M.r)) o.miss.push(x.sym);
@@ -26,6 +27,10 @@ function wsmBuild(list) {
     }
     if (R && R.fromHi >= -WSM.near) o.hi.push({ sym: x.sym, v: R.fromHi, span: R.full ? 0 : R.span });
     if (R && R.fromLo <= WSM.near) o.lo.push({ sym: x.sym, v: R.fromLo, span: R.full ? 0 : R.span });
+    if (x.ma && isFinite(x.ma.dist) && typeof x.ma.to === "string") {                // 200일선 거리(확정 종가). 0 은 위 · 아래 어디에도 넣지 않는다
+      if (o.maTo && x.ma.to !== o.maTo) o.maMixed = true; if (x.ma.to > o.maTo) o.maTo = x.ma.to;
+      if (x.ma.dist > 0) o.maUp.push({ sym: x.sym, v: x.ma.dist }); else if (x.ma.dist < 0) o.maDn.push({ sym: x.sym, v: x.ma.dist });
+    } else if ("ma" in x) o.maNa.push(x.sym);                                          // 확정 일봉 200개 미만 등
     if (x.pl != null && isFinite(x.pl)) { o.lines++; if (Math.abs(x.pl) <= WSM.line) o.line.push({ sym: x.sym, v: x.pl }); }
   });
   return o;
@@ -49,7 +54,13 @@ function wsmBasis(list, hm) {
   if (old.length) out.push("저장 종가 " + old.length + "개(" + (days.length > 1 ? md(days[0]) + "~" : "") + md(days[days.length - 1]) + ")");
   return out.length > 1 ? out[0] + "만 셈" : out.join("");
 }
-if (typeof module !== "undefined") module.exports = { WSM, wsmDays, wsmBarDay, wsmBuild, wsmEvents, wsmBasis };
+// 200일선 한 줄 글. S = wsmBuild 결과 → "" (센 종목 없음) 또는 "12/17 확정 종가 기준 200일선 위 7 · 아래 4 · 200거래일 안 됨 1"
+function wsmMaLine(S) {
+  if (!S || !(S.maUp.length + S.maDn.length)) return "";
+  const md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
+  return (S.maTo ? md(S.maTo) + (S.maMixed ? "까지(종목마다 마지막 날 다름)" : "") + " 확정 종가 기준 " : "") + "200일선 위 " + S.maUp.length + " · 아래 " + S.maDn.length + (S.maNa.length ? " · 200거래일 안 됨 " + S.maNa.length : "");
+}
+if (typeof module !== "undefined") module.exports = { WSM, wsmDays, wsmBarDay, wsmBuild, wsmEvents, wsmBasis, wsmMaLine };
 
 if (typeof document !== "undefined") (function () {
   const form = document.getElementById("watchForm"); if (!form || typeof books === "undefined" || typeof watchItems !== "function") return;
@@ -78,7 +89,7 @@ if (typeof document !== "undefined") (function () {
   function paint() {
     if (typeof watchReady !== "undefined" && !watchReady) return;
     const all = watchItems(order, W.docs).map(x => x.sym), syms = all.filter(s => books[s]); if (!syms.length) { box.hidden = true; return; }
-    const list = syms.map(sym => ({ sym, M: ask("watchMoveGet", sym), R: ask("watchRangeGet", sym), pl: ask("watchPlDist", sym) })), S = wsmBuild(list), HIT = syms.flatMap(sym => (ask("watchPlSince", sym) || []).map(x => ({ sym, x, what: String(x.p) }))), HITN = syms.flatMap(sym => (ask("watchPlNow", sym) || []).map(x => ({ sym, x, what: "n" + x.p }))), DK = syms.reduce((n, sym) => n + (ask("watchPlUnknown", sym) || 0), 0);
+    const list = syms.map(sym => ({ sym, M: ask("watchMoveGet", sym), R: ask("watchRangeGet", sym), pl: ask("watchPlDist", sym), ma: (() => { try { return typeof watchMa200Obj === "function" ? watchMa200Obj(books[sym].rows) : null; } catch (e) { return null; } })() })), S = wsmBuild(list), HIT = syms.flatMap(sym => (ask("watchPlSince", sym) || []).map(x => ({ sym, x, what: String(x.p) }))), HITN = syms.flatMap(sym => (ask("watchPlNow", sym) || []).map(x => ({ sym, x, what: "n" + x.p }))), DK = syms.reduce((n, sym) => n + (ask("watchPlUnknown", sym) || 0), 0);
     let today = "", late = []; try { today = marketNow().et.ymd; late = !S.day && S.up + S.down + S.flat > 0 && !list.some(x => x.M && x.M.now) ? syms.filter(s => lagOf(s) > 0) : []; } catch (e) { /* 날짜를 모르면 일정 묶음만 비운다 */ }
     const V = today && E.ev ? wsmEvents(E.ev, E.div, all, today, x => { try { return calStars(x, 0).n; } catch (e) { return 0; } }) : { mine: [], market: [] };
     let stale = ""; try { const Z = wnSpan(syms.map(s => ask("watchNowGet", s)), Date.now()); if (Z.n && Z.old === Z.n) stale = wnDay(Z.last); } catch (e) { /* 받은 값이 없는 것으로 본다 */ }   // 받았지만 주말 · 휴장이라 모두 6시간 넘은 값
@@ -88,6 +99,7 @@ if (typeof document !== "undefined") (function () {
     const p = el("p", "wsl"); [["오름 ", S.up, "up"], [" · 내림 ", S.down, "down"]].forEach(([t, n, c]) => { p.appendChild(document.createTextNode(t)); p.appendChild(el("b", "num " + (n ? c : ""), String(n))); });
     p.appendChild(document.createTextNode((S.flat ? " · 그대로 " + S.flat : "") + (S.miss.length ? " · 값 없음 " + S.miss.length : "") + (S.old.length ? (S.day ? " · 그날 값 없음 " : " · 지금 가격 없음 ") + S.old.length : ""))); if (S.top) { p.appendChild(document.createTextNode(" · 가장 크게 " + S.top.sym + " ")); p.appendChild(el("b", "num " + tone(S.top.r), pct(S.top.r, 2))); }
     box.appendChild(p); box.appendChild(el("p", "wsf", "등락률 기준: " + wsmBasis(list, hm)));
+    const maLine = wsmMaLine(S); if (maLine) box.appendChild(el("p", "wsf wsma", maLine + " (200거래일 단순 평균과 견줌 · 흔한 기준일 뿐 신호 아님)"));
     if (S.day) box.appendChild(el("p", "wsf", stale ? "장이 쉬어 새 거래가 없습니다(마지막 체결 " + stale + " 한국시간). 장이 다시 열리면 지금 가격으로 셉니다." : "지금 가격이 없어 마지막 거래일로 셉니다."));
     if (late.length) box.appendChild(el("p", "wsf wsw", (stale ? "장이 쉬어 새 거래가 없습니다(마지막 체결 " + stale + " 한국시간). 오름 · 내림은 " : "지금 가격을 아직 받지 못해 ") + "저장된 마지막 거래일의 등락률입니다(최신 거래일보다 늦음)"));
     if (!open) { const C = [["저장 일봉 뒤 닿은 내 가격선", HITN], ["적은 뒤 닿은 내 가격선", HIT], ["평소의 " + WSM.times + "배 이상", S.big], ["1년 최고가 근처", S.hi], ["1년 최저가 근처", S.lo], ["내 가격선 근처", S.line], ["실적·배당락", V.mine], ["시장 일정", V.market]].filter(x => x[1].length);
@@ -101,13 +113,14 @@ if (typeof document !== "undefined") (function () {
       group("평소의 " + WSM.times + "배 이상 움직임", S.big, (b, x) => { b.appendChild(el("span", "num " + tone(x.r), pct(x.r))); b.appendChild(el("small", "", x.times.toFixed(1) + "배")); });
       group("1년 최고가에서 " + WSM.near + "% 안", S.hi, side); group("1년 최저가에서 " + WSM.near + "% 안", S.lo, side);
       if (S.lines) group("내 가격선까지 " + WSM.line + "% 안", S.line, side);
+      if (S.maUp.length + S.maDn.length) group("200일선 아래(확정 종가)", S.maDn, (b, x) => { b.appendChild(el("span", "num down", pct(x.v))); });
       if (E.state === "ok") {
         group(WSM.mine + "일 안에 내 종목 실적·배당락", V.mine, (b, x) => { b.appendChild(el("span", "", x.what)); b.appendChild(el("small", "num", when(x))); });
         if (V.market.length) { const g = el("div", "wsg"), u = el("ul"); g.appendChild(el("b", "", WSM.market + "일 안에 시장 일정 (미국 날짜)")); V.market.forEach(x => { const li = el("li"); li.appendChild(el("span", "num", when(x))); li.appendChild(el("span", "", x.t)); u.appendChild(li); }); g.appendChild(u); box.appendChild(g); } else none.push(WSM.market + "일 안에 시장 일정");
       } else box.appendChild(el("p", E.state === "failed" ? "wsw" : "", E.state === "failed" ? "일정 파일(data/events.json)을 읽지 못해 실적·시장 일정은 빠졌습니다." : "일정을 불러오는 중…"));
       if (none.length) box.appendChild(el("p", "", "지금 해당 없음: " + none.join(" / ")));
       box.appendChild(el("p", "wsf", (S.old.length ? (S.day ? "그날 값이 없어" : "지금 가격이 없어") + " 등락률 셈에서 뺀 종목: " + S.old.join(", ") + ". " : "") + (S.ext.length ? "시간외 몫만 받아 평소와 견주지 않은 종목: " + S.ext.join(", ") + ". " : "") + (S.short.length ? "표본이 적어 평소를 모르는 종목: " + S.short.join(", ") + ". " : "")
-        + (E.divBad ? "배당 파일을 읽지 못해 배당락은 빠졌습니다. " : "") + "최고·최저가는 저장 일봉의 장중 값(분할 조정)과 견줍니다. " + (E.ev && E.ev.updated_at_kst ? "일정은 " + E.ev.updated_at_kst + " 확인분이며 바뀔 수 있고, 날짜가 안 잡힌 실적은 나오지 않습니다. " : "") + "조건에 든 종목을 내 순서대로 모은 것일 뿐 매수·매도 신호가 아닙니다."));
+        + (E.divBad ? "배당 파일을 읽지 못해 배당락은 빠졌습니다. " : "") + "최고·최저가는 저장 일봉의 장중 값(분할 조정)과 견줍니다. " + (S.maUp.length + S.maDn.length ? "200일선 거리는 실시간 값을 뺀 확정 종가 ÷ 그날까지 200거래일 단순 평균 − 1 이며, 관심종목 정렬 \"200일선 아래로 먼 순\"과 같은 셈입니다. " : "") + (E.ev && E.ev.updated_at_kst ? "일정은 " + E.ev.updated_at_kst + " 확인분이며 바뀔 수 있고, 날짜가 안 잡힌 실적은 나오지 않습니다. " : "") + "조건에 든 종목을 내 순서대로 모은 것일 뿐 매수·매도 신호가 아닙니다."));
     }
     if (had) { const f = [...box.querySelectorAll("button")].find(b => b.dataset.wsk === had); if (f) f.focus({ preventScroll: true }); }
   }
