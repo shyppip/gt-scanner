@@ -589,6 +589,30 @@ function etfDivYearSection(s, d) {
   return head + facts
     + `<p class="foot">NAV 대비 = 분배금 합 ÷ NAV $${d.nav != null ? Number(d.nav).toFixed(2) : "–"}(이 ETF 파일 값, 기준일 출처에 없음) × 100. 지난 분배 기준이며 앞으로 받을 분배를 추정하지 않습니다.${r.full ? "" : " 분배 목록이 짧아 1년을 다 덮었는지 확인하지 못해 \"적어도\"로 적었습니다."}${later}${spTxt ? " 작은 글자 = SPY 의 같은 값과 차이(SPY 도 자기 받은 날 기준 1년)." : ""} 출처: ${esc(src.src)}.</p>`;
 }
+// ── 총보수로 빠지는 돈 어림(2027-01-01 01:10 개발 작업, 목록 6 ETF 정보 · 로드맵 R) ──
+// 총보수(1년, %)만 보면 실제로 얼마인지 감이 오지 않아, 정해 둔 금액을 넣고 펀드 값이 그대로라고 할 때 1년 · 10년 동안 보수로 빠지는 돈을 셈한다.
+// 셈: n년 뒤 남는 돈 = 금액 × (1 − 보수)^n, 빠진 돈 합 = 금액 − 남는 돈. 값 변화 · 분배금 · 매매 비용 · 세금은 넣지 않는다(추정 아님, 단순 셈).
+const ETF_FEE_AMT = 10000, ETF_FEE_YEARS = [1, 10];
+function etfFeeCost(er, amt, years) {   // er = 총보수 %(0.35), amt = 달러, years = 정수 → null | {cost, left}(센트 반올림)
+  if (er == null || !isFinite(er) || er < 0 || er >= 100 || !(amt > 0) || !(years >= 1)) return null;
+  const left = amt * Math.pow(1 - er / 100, years);
+  return { cost: Math.round((amt - left) * 100) / 100, left: Math.round(left * 100) / 100 };
+}
+function etfFeeUsd(v) { return "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: v < 1000 ? 2 : 0, maximumFractionDigits: v < 1000 ? 2 : 0 }); }
+function etfFeeSection(s, d) {
+  const er = d && d.expense_ratio; if (etfFeeCost(er, ETF_FEE_AMT, 1) == null) return "";
+  const sp = s !== "SPY" && ETF_STATE.d.SPY && typeof ETF_STATE.d.SPY === "object" ? ETF_STATE.d.SPY.expense_ratio : null;
+  const cells = ETF_FEE_YEARS.map(n => {
+    const a = etfFeeCost(er, ETF_FEE_AMT, n), b = sp != null ? etfFeeCost(sp, ETF_FEE_AMT, n) : null;
+    const df = b ? Math.round((a.cost - b.cost) * 100) / 100 : null;
+    const sv = b ? `<small class="etfsv">SPY ${etfFeeUsd(b.cost)} · ${df > 0 ? "+" : df < 0 ? "\u2212" : ""}${etfFeeUsd(Math.abs(df))}</small>` : "";
+    return `<div><dt>${n === 1 ? "1년" : n + "년 합"}</dt><dd><b class="num">${etfFeeUsd(a.cost)}</b>${sv}</dd></div>`;
+  }).join("");
+  const lev = d.leverage && d.leverage !== 1;
+  return `<h3 class="etfh">총보수로 빠지는 돈 <small>${etfFeeUsd(ETF_FEE_AMT)} 넣고 값이 그대로라면 · 어림</small></h3><dl class="rfacts cofacts etfcc">${cells}</dl>`
+    + `<p class="foot">셈: 남는 돈 = ${etfFeeUsd(ETF_FEE_AMT)} × (1 − 총보수 ${etfPct(er)})^년수, 빠진 돈 = 넣은 돈 − 남는 돈. 펀드 값 변화 · 분배금 · 매매 비용 · 세금은 넣지 않은 단순 셈이며, 보수는 펀드 값에서 날마다 조금씩 빠져 등락률에 이미 들어 있습니다(따로 내는 돈이 아님).${lev ? " 레버리지 ETF 는 총보수 말고도 스왑 · 차입 비용이 펀드 값에 따로 들 수 있어 이 셈보다 비용이 클 수 있습니다." : ""}${sp != null ? ` 작은 글자 = SPY(총보수 ${etfPct(sp)})의 같은 셈과 차이.` : ""} 총보수 출처: ${esc(d.source || "–")}.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfFeeCost, etfFeeUsd });
 // 기업 정보 화면의 "ETF 구성" 칸(HTML 글자). ETF 가 아니고 자료도 없으면 비운다
 function etfSection(s, isEtf) {
   const d = ETF_STATE.d[s], listed = ETF_STATE.idxState === "ok" && ETF_STATE.idx.list.includes(s);
@@ -614,7 +638,7 @@ function etfSection(s, isEtf) {
   const divs = (d.dividends || []).length ? `<h3 class="etfh">최근 분배금(배당) <small>주당, 달러</small></h3><div class="tbl fintbl"><table aria-label="최근 분배금"><thead><tr><th>배당락일</th><th>주당</th><th>지급일</th></tr></thead><tbody class="num">${d.dividends.map(v => `<tr><td>${esc(v.ex)}</td><td>$${Number(v.amt).toFixed(4)}</td><td>${esc(v.pay || "–")}</td></tr>`).join("")}</tbody></table></div>` : "";
   const checks = (d.checks || []).length ? `<h3 class="etfh">다른 출처와 대조 <small>${esc(d.checks_at_kst || "")}</small></h3><ul class="etfchk">${d.checks.map(c => `<li><b>${esc(c.what)}</b> — ${esc(c.other)} → <span>${esc(c.result)}</span></li>`).join("")}</ul>` : "";
   return head(esc(d.source || "") + " · " + esc(d.fetched_utc || "–") + " UTC 받음")
-    + shape + facts
+    + shape + facts + etfFeeSection(s, d)
     + `<h3 class="etfh">비중 큰 보유 항목 <small>전체 ${d.holdings_count ?? "?"}개 중 ${top.length}개</small></h3>${etfWatchLine(d, smap, wsyms)}<ul class="etflist">${rows}</ul>`
     + `<p class="foot">위 ${top.length}개 비중 합 <b class="num">${etfPct(sum)}</b>${sumNote}${mixTxt ? " · 종류별: " + mixTxt : ""}. ${mix.swap ? "스왑은 운용사가 은행과 맺은 파생 계약으로, 기초 지수 수익을 받기로 한 몫입니다(주식을 직접 들고 있는 것이 아님). " : ""}${top.some(h => h.w < 0) ? "음수 비중은 레버리지를 위해 빌린 돈(현금 마이너스)입니다. " : ""}막대는 가장 큰 항목을 100% 로 둔 길이입니다.</p>`
     + etfConcSection(s, d)
