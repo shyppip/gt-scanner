@@ -1059,6 +1059,30 @@ function coPeerMoveSection(s, list) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coPmvR2, coPeerMoveOf, coPmvPc, coPmvPp });
 
+// 2027-01-01 06:31 "같은 산업 종목" 목록 정렬(시가총액 큰 순 · 전일 · 5 · 21거래일 등락 높은 순 · 낮은 순).
+// coPeerSortOf(list, key, snap) → {rows:[{x, v}], sorted, miss} — list 는 peersOf 결과(시가총액 큰 순), key 는 CO_PSORT 의 값.
+// 등락 정렬: 값 = snap[sym][k](check · 값 없음 → null). 값 있는 종목은 값 순(같으면 시가총액 큰 순 · 티커 순), 값 없는 종목은 맨 뒤에 원래(시가총액) 순.
+// key 가 "cap" 이거나 snap 이 없으면 원래 순서 그대로(sorted false). 회사 이름이 같은 종목(GOOGL · GOOG)도 줄마다 따로 셈(목록과 같음).
+const CO_PSORT = [["cap", "시가총액 큰 순"], ["chg-d", "전일 등락 높은 순"], ["chg-a", "전일 등락 낮은 순"], ["r5-d", "5거래일 등락 높은 순"], ["r5-a", "5거래일 등락 낮은 순"], ["r21-d", "21거래일 등락 높은 순"], ["r21-a", "21거래일 등락 낮은 순"]];
+function coPeerSortOf(list, key, snap) {
+  const base = Array.isArray(list) ? list : [];
+  const m = /^(chg|r5|r21)-(d|a)$/.exec(key || "");
+  if (!m || !snap) return { rows: base.map(x => ({ x, v: null })), sorted: false, miss: 0, k: null };
+  const k = m[1], dir = m[2] === "d" ? -1 : 1;
+  const rows = base.map((x, i) => {
+    const q = snap[x.sym], v = q && !q.check && q[k] != null && isFinite(q[k]) ? q[k] : null;
+    return { x, v, i };
+  });
+  const has = rows.filter(r => r.v != null).sort((a, b) => dir * (a.v - b.v) || a.i - b.i);
+  const miss = rows.filter(r => r.v == null);
+  return { rows: has.concat(miss).map(r => ({ x: r.x, v: r.v })), sorted: true, miss: miss.length, k };
+}
+function coPeerSortBar(v, max) {   // 등락 정렬일 때 막대: 가장 크게 움직인 종목(절댓값)을 100%
+  if (v == null || !(max > 0)) return `<span class="sbar copsbar"><i style="width:0%"></i></span>`;
+  return `<span class="sbar copsbar ${v < 0 ? "down" : "up"}"><i style="width:${Math.max(1, Math.abs(v) / max * 100).toFixed(1)}%"></i></span>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { CO_PSORT, coPeerSortOf });
+
 // 2027-01-01 03:50 같은 섹터 전체(주식) 회사들의 최근 등락 견줌 — 03:31 회차가 남긴 "같은 섹터 전체와도 견줌".
 // secList = 같은 섹터 주식 전체(ETF 제외), indList = 같은 산업 목록(peersOf 결과). 셈은 coPeerMoveOf 를 그대로 두 번 쓴다(회사 한 번 · check 뺌 · 3곳 미만 null).
 // 돌려주는 값 null | {n, k:{chg|r5|r21: null | {…coPeerMoveOf 칸, ind(산업 가운데 | null), indDiff(산업 가운데 − 섹터 가운데, 반올림한 값끼리)}}}
@@ -1511,14 +1535,28 @@ function paintCompany() {
   if (x || ow) {
     const px = x || ow, list = peersOf(u.items, px);
     if (list.length > (x ? 1 : 0)) {
-      const max = Math.max(...list.map(v => v.cap_b || 0)) || 1, me = list.findIndex(v => v.sym === s);
-      let show = list.slice(0, CO.shown); if (me >= CO.shown) show = show.concat(list[me]);   // 지금 보는 종목은 항상 보이게
+      const max = Math.max(...list.map(v => v.cap_b || 0)) || 1;
+      // 2027-01-01 06:31 정렬(coPeerSortOf) — 등락 정렬은 시세 요약(market_snapshot.json)이 읽혔을 때만
+      const psKey = CO.peerSort || "cap", psSnap = typeof X !== "undefined" && X.snapState === "ok" && X.snap && X.snap.items ? X.snap.items : null;
+      if (psKey !== "cap" && !psSnap && typeof X !== "undefined" && X.snapState === "idle" && typeof loadSnapshot === "function") { try { loadSnapshot(); } catch (e) {} }
+      const ps = coPeerSortOf(list, psKey, psSnap), slist = ps.rows.map(r => r.x), pv = {};
+      ps.rows.forEach(r => { pv[r.x.sym] = r.v; });
+      const pmax = ps.sorted ? Math.max(0, ...ps.rows.filter(r => r.v != null).map(r => Math.abs(r.v))) : 0;
+      const psNm = (CO_PSORT.find(o => o[0] === psKey) || CO_PSORT[0])[1];
+      const psNote = psKey === "cap" ? "" : !ps.sorted
+        ? (typeof X !== "undefined" && X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 시가총액 큰 순으로 보입니다." : "시세 요약을 읽는 중이라 잠시 시가총액 큰 순으로 보입니다.")
+        : `${esc(psNm)}${typeof X !== "undefined" && X.snap && X.snap.as_of ? " · " + esc(X.snap.as_of) + " 종가" : ""}${ps.miss ? ` · 값 없는 ${ps.miss}개는 맨 뒤` : ""}`;
+      const psSel = `<div class="xsort copsort"><label>정렬 <select data-co-sort="1" aria-label="같은 산업 종목 정렬">${CO_PSORT.map(([v, t]) => `<option value="${v}"${v === psKey ? " selected" : ""}>${t}</option>`).join("")}</select></label>${psNote ? `<small>${psNote}</small>` : ""}</div>`;
+      const me = slist.findIndex(v => v.sym === s);
+      let show = slist.slice(0, CO.shown); if (me >= CO.shown) show = show.concat(slist[me]);   // 지금 보는 종목은 항상 보이게
       peers = `<h2 class="dsh">같은 산업 종목 <small>${esc(px.industry)} · ${list.length}개</small></h2>
+        ${psSel}
         <ul class="copeers">${show.map(v => `<li><button type="button" data-co-open="${esc(v.sym)}"${v.sym === s ? ' class="me" aria-current="true"' : ""}>
-          <span class="cpn"><b>${esc(v.sym)}</b><small>${esc(v.name || "")}</small></span><span class="num">${capText(v.cap_b)}</span>
-          <span class="sbar"><i style="width:${Math.max(1, (v.cap_b || 0) / max * 100).toFixed(1)}%"></i></span></button></li>`).join("")}</ul>
+          <span class="cpn"><b>${esc(v.sym)}</b><small>${esc(v.name || "")}</small></span>${ps.sorted
+            ? `<span class="num copsv"><b class="${pv[v.sym] == null ? "" : pv[v.sym] < 0 ? "down" : pv[v.sym] > 0 ? "up" : ""}">${coPmvPc(pv[v.sym])}</b><small>${capText(v.cap_b)}</small></span>${coPeerSortBar(pv[v.sym], pmax)}`
+            : `<span class="num">${capText(v.cap_b)}</span><span class="sbar"><i style="width:${Math.max(1, (v.cap_b || 0) / max * 100).toFixed(1)}%"></i></span>`}</button></li>`).join("")}</ul>
         <div class="xacts coacts">${list.length > CO.shown ? `<button type="button" class="wbtn" data-co="more">${Math.min(10, list.length - CO.shown)}개 더 보기</button>` : ""}<button type="button" class="wbtn" data-co="ind">시장 탐색에서 이 산업만 보기</button></div>
-        <p class="foot">시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
+        <p class="foot">${ps.sorted ? `고른 기간의 등락률(시세 요약 저장본, 분할 조정 · 배당 미반영, 따로 확인이 필요한 종목 · 값 없는 종목은 맨 뒤) 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 크게 움직인 종목(오름 · 내림 상관없이)을 100% 로 둔 크기이고, 작은 글은 시가총액입니다.` : `시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.`}${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
       try { peers += coPeerMoveSection(s, list); } catch (e) {}
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 같은 섹터 전체
       try { peers += coSecDistSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:31 섹터 안 흩어짐 그림
@@ -1570,6 +1608,11 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
       Promise.resolve(watchAdd(CO.sym)).then(() => { $("watchAdd").value = keep; X.msg = W.msg; paintCompany(); });
     }
   });
+  $("xCoView").addEventListener("change", e => {   // 2027-01-01 06:31 같은 산업 종목 정렬
+    const sel = e.target.closest("select[data-co-sort]"); if (!sel) return;
+    CO.peerSort = CO_PSORT.some(o => o[0] === sel.value) ? sel.value : "cap"; paintCompany();
+    try { const n = $("xCoView").querySelector("select[data-co-sort]"); if (n) n.focus({ preventScroll: true }); } catch (e2) {}
+  });
   $("coBtn").addEventListener("click", () => { if (state.sym) { X.msg = ""; openCompany(state.sym); } });
   const finCss = document.createElement("style");   // 재무 칸 모양(index.html 은 그대로 둔다)
   /* 2026-12-19 20:31 개발 작업: 아티팩트 서비스가 페이지를 바깥 틀로 감싸 index.html 의 <style> 이 body 안(이 head 규칙보다 뒤)에 놓인다.
@@ -1604,6 +1647,10 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".codist i.kme{width:10px;height:10px;border-radius:50%;background:var(--ma5)}.codist i.kind{width:3px;height:12px;background:var(--ma20)}.codist i.koth{width:2px;height:10px;background:var(--soft);opacity:.6}.codist i.kmed{width:3px;height:14px;background:var(--ink)}.codist i.kiq{width:14px;height:10px;border-radius:3px;background:var(--line);border:1px solid var(--muted)}"
     // 2027-01-01 05:31 회사 크기로 본 자리(coCapSection)
     + ".cocapbar{display:block;height:6px;margin:4px 0 2px;border-radius:3px;background:var(--line);overflow:hidden}.cocapbar i{display:block;height:100%;background:var(--ma5)}.cosoon.cocapind{font-size:12.5px;line-height:1.6}"
+    // 2027-01-01 06:31 같은 산업 종목 정렬(coPeerSortOf)
+    + ".xsort.copsort{margin:2px 0 8px}.xsort.copsort small{font-size:11.5px;color:var(--soft);white-space:normal}.copeers .num.copsv{display:flex;flex-direction:column;align-items:flex-end;gap:1px}"
+    + ".copeers .num.copsv b{font-weight:600}.copeers .num.copsv b.up{color:var(--up)}.copeers .num.copsv b.down{color:var(--down)}.copeers .num.copsv small{font-size:11px;color:var(--muted)}"
+    + ".copeers .sbar.copsbar.up i{background:var(--up)}.copeers .sbar.copsbar.down i{background:var(--down)}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
