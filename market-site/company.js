@@ -1093,6 +1093,78 @@ function coSecMoveSection(s, px, items, indList) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSecMoveOf });
 
+// 2027-01-01 04:31 같은 섹터 회사들의 등락 흩어짐 그림 — 섹터 회사 하나하나가 어디에 있고 이 종목 · 같은 산업 회사가 그 안 어디쯤인지.
+// 회사 고르기는 coPeerMoveOf 와 같은 규칙(이름 같으면 시가총액 큰 쪽, 지금 보는 종목의 회사는 그 종목 · check · 값 없음 뺌 · CO_PMV_MIN 미만 null).
+// 사분위는 sectors.js secQuantile 과 같은 선형 보간(엑셀 QUARTILE.INC), 회사 CO_DIST_IQ_MIN(8) 곳 미만이면 q1 · q3 = null.
+// coSecDistOf(secList, indList, sym, snap) → null | {n, k:{chg|r5|r21: null | {n, pts:[{sym, v, ind, me}](작은 값 앞), lo, hi, q1, med, q3, me}}}
+const CO_DIST_IQ_MIN = 8;
+function coDistQ(a, p) {   // a 는 이미 작은 값 앞으로 정렬된 숫자 배열
+  if (!a.length) return null;
+  const h = (a.length - 1) * p, lo = Math.floor(h), hi = Math.ceil(h);
+  return a[lo] + (a[hi] - a[lo]) * (h - lo);
+}
+function coDistFirms(list, sym) {
+  const meX = list.find(v => v.sym === sym) || null, meKey = meX ? (meX.name || meX.sym) : null, best = {};
+  list.forEach(x => {
+    const k = x.name || x.sym, cur = best[k];
+    if (meX && k === meKey) { best[k] = meX; return; }
+    if (!cur || (x.cap_b || 0) > (cur.cap_b || 0)) best[k] = x;
+  });
+  return Object.keys(best).map(k => best[k]);
+}
+function coSecDistOf(secList, indList, sym, snap) {
+  if (!Array.isArray(secList) || !secList.length || !snap) return null;
+  const firms = coDistFirms(secList, sym), indSet = {}, out = { n: firms.length, k: {} };
+  (Array.isArray(indList) ? indList : []).forEach(v => { indSet[v.sym] = 1; });
+  let any = false;
+  CO_PMV_K.forEach(([k]) => {
+    const pts = firms.map(f => ({ sym: f.sym, v: snap[f.sym] && !snap[f.sym].check ? snap[f.sym][k] : null, ind: !!indSet[f.sym] && f.sym !== sym, me: f.sym === sym }))
+      .filter(o => o.v != null && isFinite(o.v)).sort((p, q) => p.v - q.v || (p.sym < q.sym ? -1 : 1));
+    if (pts.length < CO_PMV_MIN) { out.k[k] = null; return; }
+    const a = pts.map(o => o.v), iq = a.length >= CO_DIST_IQ_MIN, meO = pts.find(o => o.me);
+    out.k[k] = { n: pts.length, pts, lo: a[0], hi: a[a.length - 1], med: coPmvR2(coDistQ(a, 0.5)),
+      q1: iq ? coPmvR2(coDistQ(a, 0.25)) : null, q3: iq ? coPmvR2(coDistQ(a, 0.75)) : null, me: meO ? meO.v : null };
+    any = true;
+  });
+  return any ? out : null;
+}
+// 한 기간의 흩어짐 그림(SVG 글). 가로 = 등락률(왼쪽 낮음), 0% 점선 · 가운데 절반 띠 · 가운데 값 선 · 회사마다 짧은 세로 금(같은 산업은 파랑) · 이 종목은 노란 동그라미.
+function coDistSvg(r) {
+  const W = 340, H = 40, L = 6, R = 6, y0 = 10, y1 = 30;
+  let a = Math.min(r.lo, 0), b = Math.max(r.hi, 0);
+  if (b - a < 1) { a -= 0.5; b += 0.5; }
+  const xp = v => (L + (v - a) / (b - a) * (W - L - R)).toFixed(1);
+  let g = `<line x1="${xp(0)}" x2="${xp(0)}" y1="3" y2="${H - 3}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 2"/>`;
+  if (r.q1 != null && r.q3 != null) g += `<rect x="${xp(r.q1)}" y="${y0 - 3}" width="${Math.max(1, xp(r.q3) - xp(r.q1)).toFixed(1)}" height="${y1 - y0 + 6}" fill="var(--line)" rx="3"/>`;
+  g += `<line x1="${xp(r.med)}" x2="${xp(r.med)}" y1="${y0 - 5}" y2="${y1 + 5}" stroke="var(--ink)" stroke-width="2"/>`;
+  r.pts.filter(p => !p.me && !p.ind).forEach(p => { g += `<line x1="${xp(p.v)}" x2="${xp(p.v)}" y1="${y0 + 3}" y2="${y1 - 3}" stroke="var(--soft)" stroke-opacity=".55" stroke-width="1.2"/>`; });
+  r.pts.filter(p => p.ind).forEach(p => { g += `<line x1="${xp(p.v)}" x2="${xp(p.v)}" y1="${y0}" y2="${y1}" stroke="var(--ma20)" stroke-width="2"/>`; });
+  if (r.me != null) g += `<circle cx="${xp(r.me)}" cy="${(y0 + y1) / 2}" r="5.5" fill="var(--ma5)" stroke="var(--bg)" stroke-width="2"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${g}</svg>`;
+}
+function coSecDistSection(s, px, items, indList) {
+  if (typeof X === "undefined" || !px || !px.sector || !Array.isArray(items)) return "";
+  if (!(X.snapState === "ok" && X.snap && X.snap.items)) return "";   // 안내는 위 산업 칸이 이미 보임
+  const secList = items.filter(v => v.sector === px.sector && v.type !== "etf");
+  const o = coSecDistOf(secList, indList, s, X.snap.items); if (!o) return "";
+  const nm0 = (X.data && X.data.sectors && X.data.sectors[px.sector]) || px.sector;
+  const f1 = v => (v < 0 ? "\u2212" : v > 0 ? "+" : "\u00b1") + Math.abs(v).toFixed(1) + "%";
+  const hasInd = CO_PMV_K.some(([k]) => o.k[k] && o.k[k].pts.some(p => p.ind));
+  const rows = CO_PMV_K.map(([k, nm]) => {
+    const r = o.k[k];
+    if (!r) return `<div class="codrow"><p class="codcap"><b>${nm}</b> <span class="conone">센 회사 ${CO_PMV_MIN}곳 미만</span></p></div>`;
+    const cap = `<b>${nm}</b> ${r.n}곳 · 가운데 ${f1(r.med)}` + (r.q1 != null ? ` · 가운데 절반 ${f1(r.q1)} ~ ${f1(r.q3)}` : "")
+      + (r.me != null ? ` · <span class="codme">${esc(s)} ${f1(r.me)}</span>` : "");
+    const lab = `${nm} 등락률 흩어짐: 낮음 ${f1(r.lo)}, 가운데 ${f1(r.med)}, 높음 ${f1(r.hi)}` + (r.me != null ? `, ${s} ${f1(r.me)}` : "");
+    return `<div class="codrow" role="img" aria-label="${esc(lab)}"><p class="codcap">${cap}</p>${coDistSvg(r)}<p class="codax"><span>${f1(Math.min(r.lo, 0))}</span><span>${f1(Math.max(r.hi, 0))}</span></p></div>`;
+  }).join("");
+  const key = `<p class="codkey"><span><i class="kme"></i>${esc(s)}</span>${hasInd ? '<span><i class="kind"></i>같은 산업</span>' : ""}<span><i class="koth"></i>섹터의 다른 회사</span><span><i class="kmed"></i>가운데 값</span><span><i class="kiq"></i>가운데 절반</span></p>`;
+  return `<h3 class="etfh codh">섹터 안에서 어디쯤인가 <small>${esc(nm0)} · ${o.n}곳 · ${esc(X.snap.as_of.slice(5).replace("-", "/"))} 종가</small></h3>`
+    + `<div class="codist">${key}${rows}</div>`
+    + `<p class="foot">위 "같은 섹터 회사들의 최근 등락" 표와 같은 회사들(회사 한 곳 한 번, 따로 확인이 필요한 종목 · 값 없는 종목 뺌, 분할 조정, 배당 미반영)의 등락률을 한 줄에 늘어놓은 그림입니다. 세로 금 하나가 회사 하나이고, 왼쪽일수록 낮습니다. 점선은 0%, 굵은 흰 선은 가운데 값, 회색 띠는 가운데 절반(아래 25% ~ 위 25% 자리, 회사 ${CO_DIST_IQ_MIN}곳 미만이면 없음)입니다. 그림 양 끝 글은 가장 낮은 · 높은 값(0% 가 밖이면 0%)입니다. 지난 등락의 흩어짐일 뿐 앞으로의 움직임이나 매수 · 매도 추천이 아니며 순위도 아닙니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coDistQ, coSecDistOf, coDistSvg });
+
 // 2027-01-01 04:10 주식 거래 활발도 견줌(목록 3 종목 비교 · 로드맵 O) — 기업 정보에는 등락만 있고 그날 얼마나 사고팔렸는지(평소보다 많았나, 회사 크기에 비해 많나)는 시장 탐색 목록을 따로 봐야 했다.
 // 값 = 시세 요약 X.snap 의 dv_m(그날 거래대금, 종가 × 거래량 근사, 백만 달러) · vr(그날 거래량 ÷ 직전 20거래일 평균) 과
 // 시가총액 대비 거래대금 % = dv_m ÷ (cap_b × 1000) × 100(cap_b 는 시장 탐색 목록의 시가총액, 십억 달러 — 기준일이 시세 요약과 다름, 어림).
@@ -1250,10 +1322,12 @@ function paintCompany() {
         <p class="foot">시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
       try { peers += coPeerMoveSection(s, list); } catch (e) {}
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 같은 섹터 전체
+      try { peers += coSecDistSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:31 섹터 안 흩어짐 그림
       try { peers += coLiqSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:10 거래 활발도 견줌
     } else if (px.industry) {
       peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(px.industry)})의 다른 종목이 없습니다.</p>`;
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 산업에 혼자여도 섹터 견줌은 보임
+      try { peers += coSecDistSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:31 섹터 안 흩어짐 그림
       try { peers += coLiqSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:10 거래 활발도 견줌
     }
   }
@@ -1318,6 +1392,12 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".tbl.fintbl.copmv th:first-child,.tbl.fintbl.copmv td:first-child{width:22%}.tbl.fintbl.copmv td small{white-space:nowrap}.cosoon.copmve{font-size:12.5px;line-height:1.6}.cosoon.copmve b{font-weight:600}"
     // 2027-01-01 03:50 같은 섹터 회사들의 최근 등락(coSecMoveSection)
     + ".tbl.fintbl.copmv.cosmv td small{display:block;white-space:normal;word-break:keep-all}"
+    // 2027-01-01 04:31 섹터 안에서 어디쯤인가(coSecDistSection)
+    + ".codist{margin:6px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.codist .codrow{margin:8px 0 10px}.codist svg{display:block;width:100%;height:40px}"
+    + ".codist .codcap{margin:0 0 3px;font-size:12.5px;line-height:1.5;color:var(--soft);font-variant-numeric:tabular-nums}.codist .codcap b{color:var(--ink);font-weight:600}.codist .codme{color:var(--ma5);white-space:nowrap}"
+    + ".codist .codax{display:flex;justify-content:space-between;margin:1px 0 0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}"
+    + ".codist .codkey{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 2px;font-size:11.5px;color:var(--soft)}.codist .codkey span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.codist .codkey i{display:inline-block}"
+    + ".codist i.kme{width:10px;height:10px;border-radius:50%;background:var(--ma5)}.codist i.kind{width:3px;height:12px;background:var(--ma20)}.codist i.koth{width:2px;height:10px;background:var(--soft);opacity:.6}.codist i.kmed{width:3px;height:14px;background:var(--ink)}.codist i.kiq{width:14px;height:10px;border-radius:3px;background:var(--line);border:1px solid var(--muted)}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
