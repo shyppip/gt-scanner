@@ -10,6 +10,7 @@
 // 크게 오른 날 · 내린 날 뒤 묶음(2026-12-29 15:50 개발 작업, sycBmv): 캔들 묶음 다음 칸. bigmove.js bmvTable(최근 1년 · 발표 날 포함) · bmvWkTable(끝난 주) 결과를 글로만 옮김(새 기준 없음).
 // 수익과 흔들림 묶음(2026-12-30 09:31 개발 작업, sycRkr): 등락 분포 칸 다음. riskret.js rkrStats · rkrUw(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // MFI 묶음(2026-12-30 22:31 개발 작업, sycMfz): 수익과 흔들림 칸 다음. mfizone.js mfzTable(최근 1년) 결과를 글로만 옮김(새 기준 없음).
+// 밤사이 갭 묶음(2026-12-31 16:10 개발 작업, sycGap): 다음 날 칸 다음. gap.js gpsDays · gpsStats · gpsRegime(최근 1년, 시장 장세는 SPY → 없으면 QQQ 200일선, volside.js vsdMktPick) 결과를 글로만 옮김(새 기준 없음).
 // 등락 분포 묶음(2026-12-30 05:11 개발 작업, sycRtd): 다음 날 칸 다음. retdist.js rtdRets · rtdStats · rtdPlace · rtdShape(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // 다음 날 묶음(2026-12-29 23:11 개발 작업, sycNxd): 크게 오른 날 칸 다음. nextday.js nxdCond · nxdAcf · nxdVr · nxdMkt · nxdVolMkt · nxdCondReg(최근 1년) 결과를 글로만 옮김(새 기준 없음).
 // 같은 테마 ETF 줄(2026-12-28 14:50 개발 작업, sycThemeEtf): "내 브리핑" 칸 끝에 보고서 탭에서 이미 받은 테마 ETF 일봉(rptetf.js window.rteGot)으로 기준일 뒤 등락 · 같은 구간 QQQ · 이 종목과 차이. 받기 전이면 받는 곳 안내 한 줄.
@@ -208,6 +209,38 @@ function sycNxd(R, P, spy, q, sym) {
   out.push("기준은 차트 탭 “오른 날 · 내린 날 다음 날” 칸과 같음(이 글은 늘 최근 1년 · 확정 종가 · 분할 조정 · 배당 미반영, 국면은 전날 기준 · 그날까지의 값만) · 국면을 나누면 표본이 줄어 차이가 우연일 수 있고 두 국면은 서로 독립된 근거가 아님 · 지난 기록을 센 것일 뿐 다음 날 방향 · 확률 · 예측 아님");
   return out;
 }
+// 밤사이 갭 묶음(2026-12-31 16:10 개발 작업, sycGap): 차트 탭 "밤사이 갭 · 갭 메움" 칸과 같은 함수(gap.js gpsDays · gpsStats · gpsRegime)로 늘 최근 1년(252거래일) 값을 글로 옮긴다.
+// 마지막 거래일 시가 갭과 그날 메움, 누적 등락의 밤사이 · 장중 몫, 갭 종류별 그날 메움 비율(95% 윌슨, 10일 미만 "표본 부족") · 장중 평균,
+// 그리고 갭 난 날의 앞 거래일 SPY(없으면 QQQ) 종가가 200거래일 평균 위 · 아래인지로 나눈 메움 비율. 화면에서 고른 기간(1년 · 전체)은 따르지 않는다(글에 밝힘).
+// R: sycRows 결과, P: cxpPct, spy · q: SPY · QQQ 일봉 rows | null. → 글 줄 배열. 새 셈 없음(gap.js 를 바꾸면 이 글도 같이 맞는다)
+const SYC_GAP_SPAN = 252;
+function sycGapCell(g) {
+  if (!g || !g.n) return "없음";
+  return g.n + "일 중 " + g.fill + "일 메움 " + (g.ratio * 100).toFixed(0) + "%" + (g.ci ? "(95% 윌슨 " + (g.ci.lo * 100).toFixed(0) + "~" + (g.ci.hi * 100).toFixed(0) + "%)" : "(표본 부족)");
+}
+function sycGap(R, P, spy, q) {
+  if (typeof gpsDays !== "function" || typeof gpsStats !== "function") return ["밤사이 갭 계산을 불러오지 못함"];
+  const MIN = typeof GPS_MIN === "number" ? GPS_MIN : 60, BIG = typeof GPS_BIG === "number" ? GPS_BIG : 1, all = gpsDays(R), D = all.slice(-SYC_GAP_SPAN);
+  if (D.length < MIN) return ["표본 부족: 센 거래일이 " + D.length + "일뿐(" + MIN + "일 이상일 때 셈)"];
+  const S = gpsStats(D, BIG), L = D[D.length - 1], out = [], IN = g => (g && g.intra != null ? " · 장중 평균 " + P(g.intra, 2) : "");
+  out.push((D.length === SYC_GAP_SPAN ? "최근 1년" : "저장된 기록 전체(1년보다 짧음)") + "(" + D[0].d + " ~ " + L.d + ", " + D.length + "거래일): 마지막 거래일 시가 갭 " + P(L.gap, 2)
+    + "(전일 종가 " + sycUsd(L.pc) + " → 시가 " + sycUsd(L.o) + ") · " + (L.fill == null ? "갭 없음" : L.fill ? "그날 전일 종가까지 돌아와 메움" : "그날 메우지 않음") + " · 시가→종가 " + P(L.intra, 2));
+  out.push("누적 등락 " + P(S.total) + " = 밤사이(전일 종가→시가)만 " + P(S.night) + " × 장중(시가→종가)만 " + P(S.inday) + (S.medAbs != null ? " · 갭 크기 가운데 값 ±" + S.medAbs.toFixed(2) + "%" : ""));
+  [[BIG + "% 이상 갭 상승", S.bigUp], [BIG + "% 이상 갭 하락", S.bigDown], ["모든 갭 상승", S.up], ["모든 갭 하락", S.down]].forEach(([t, g]) => out.push("   " + t + ": " + sycGapCell(g) + IN(g)));
+  let mk = null; try { mk = typeof vsdMktPick === "function" ? vsdMktPick({ QQQ: { rows: Array.isArray(q) ? q : null } }, Array.isArray(spy) ? spy : null) : null; } catch (e) { mk = null; }
+  if (!mk || typeof gpsRegime !== "function") out.push("시장 장세별: 장세 기준(SPY · QQQ) 저장 일봉이 200거래일 넘게 없어 나누지 않음");
+  else {
+    const G = gpsRegime(D, mk.rows, 200, BIG);
+    out.push("시장 장세별(갭 난 날의 앞 거래일 " + mk.sym + " 종가가 200거래일 평균 위 · 아래" + (mk.sym === "QQQ" ? " — SPY 일봉을 못 읽어 QQQ 로 대신함" : "") + "):");
+    [["hi", "위"], ["lo", "아래"]].forEach(([k, t]) => {
+      out.push("   " + t + " · 갭 상승 " + sycGapCell(G[k].up) + IN(G[k].up) + " / " + t + " · 갭 하락 " + sycGapCell(G[k].down) + IN(G[k].down));
+      out.push("      " + BIG + "% 이상만: 상승 " + sycGapCell(G[k].bigUp) + " · 하락 " + sycGapCell(G[k].bigDown));
+    });
+    if (G.none) out.push("   앞 거래일까지 " + mk.sym + " 일봉이 200개가 안 돼 장세를 정할 수 없던 갭 날 " + G.none + "일은 뺌");
+  }
+  out.push("기준은 차트 탭 “밤사이 갭 · 갭 메움” 칸과 같음(이 글은 늘 최근 1년 · 확정 일봉 · 분할 조정 · 배당 미반영, 갭 메움 = 그날 일봉 고가 · 저가로만 판정, 장세는 갭 전에 알 수 있는 앞 거래일 값만) · 장세로 나누면 칸이 작아져 차이가 우연일 수 있음 · 지난 기록을 센 것일 뿐 다음 날 갭 · 메움의 확률 · 예측 아님");
+  return out;
+}
 // 등락 분포 묶음(2026-12-30 05:11 개발 작업, sycRtd): 차트 탭 "등락 분포 — 어디까지가 흔했나" 칸과 같은 함수(retdist.js rtdRets · rtdWindow · rtdStats · rtdPlace · rtdShape)로
 // 늘 최근 1년(252개) 하루 등락의 분위수 · 마지막 날 자리 · 가장 큰 날 · 표준편차 2배 · 3배 밖 개수 · 치우침(왜도) · 꼬리 두께(초과 첨도)와 가장 먼 1개를 뺀 값,
 // 그리고 5 · 20거래일 등락의 절반 · 열에 아홉 범위를 글로 옮긴다. 판단 말(치우침 · 두꺼움)은 화면과 같은 기준(표준오차 2배, 하루 등락만). 화면에서 고른 기간 · 길이는 따르지 않는다(글에 밝힘).
@@ -399,6 +432,7 @@ function sycText(o) {
   head("캔들 모양(시가 · 고가 · 저가 · 종가)"); L.push(...sycCdl(R, P));
   head("크게 오른 날 · 내린 날 뒤"); L.push(...sycBmv(R, P));   // 2026-12-29 15:50: bigmove.js bmvTable · bmvWkTable 그대로
   head("오른 날 · 내린 날 다음 날"); L.push(...sycNxd(R, P, o.spy ? sycRows(o.spy) : null, o.q ? sycRows(o.q) : null, o.sym));   // 2026-12-29 23:11: nextday.js 그대로
+  head("밤사이 갭 · 갭 메움(지난 기록)"); L.push(...sycGap(R, P, o.spy ? sycRows(o.spy) : null, o.q ? sycRows(o.q) : null));   // 2026-12-31 16:10: gap.js gpsStats · gpsRegime 그대로
   head("등락 분포(지난 기록)"); L.push(...sycRtd(R, P));   // 2026-12-30 05:11: retdist.js 그대로
   head("수익과 흔들림(지난 기록)"); L.push(...sycRkr(R, o.q ? sycRows(o.q) : null, P, o.sym));   // 2026-12-30 09:31: riskret.js rkrStats · rkrUw 그대로
   head("MFI(거래량 넣은 RSI)가 높았던 날 · 낮았던 날 뒤"); L.push(...sycMfz(R, P));   // 2026-12-30 22:31: mfizone.js mfzTable 그대로
@@ -439,7 +473,7 @@ function sycBriefAge(A) {
   if (A.stale) L.push("주의: 이 브리핑은 " + A.text + "에 가져온 뒤로 바뀌지 않음 — 역할 · 촉매 · 다음 일정이 지금과 다를 수 있음(원문 최신 요약 확인 필요)");
   return L;
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_RTD_SPAN, sycRtd, sycRtdTail, sycRtdBoot, SYC_RKR_SPAN, sycRkr, sycRkrMartin, SYC_MFZ_SPAN, sycMfz, sycSg2, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_GAP_SPAN, sycGap, sycGapCell, SYC_RTD_SPAN, sycRtd, sycRtdTail, sycRtdBoot, SYC_RKR_SPAN, sycRkr, sycRkrMartin, SYC_MFZ_SPAN, sycMfz, sycSg2, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
