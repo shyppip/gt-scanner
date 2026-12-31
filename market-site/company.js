@@ -1063,25 +1063,42 @@ if (typeof module !== "undefined" && module.exports) Object.assign(module.export
 // coPeerSortOf(list, key, snap) → {rows:[{x, v}], sorted, miss} — list 는 peersOf 결과(시가총액 큰 순), key 는 CO_PSORT 의 값.
 // 등락 정렬: 값 = snap[sym][k](check · 값 없음 → null). 값 있는 종목은 값 순(같으면 시가총액 큰 순 · 티커 순), 값 없는 종목은 맨 뒤에 원래(시가총액) 순.
 // key 가 "cap" 이거나 snap 이 없으면 원래 순서 그대로(sorted false). 회사 이름이 같은 종목(GOOGL · GOOG)도 줄마다 따로 셈(목록과 같음).
-const CO_PSORT = [["cap", "시가총액 큰 순"], ["chg-d", "전일 등락 높은 순"], ["chg-a", "전일 등락 낮은 순"], ["r5-d", "5거래일 등락 높은 순"], ["r5-a", "5거래일 등락 낮은 순"], ["r21-d", "21거래일 등락 높은 순"], ["r21-a", "21거래일 등락 낮은 순"]];
+const CO_PSORT = [["cap", "시가총액 큰 순"], ["chg-d", "전일 등락 높은 순"], ["chg-a", "전일 등락 낮은 순"], ["r5-d", "5거래일 등락 높은 순"], ["r5-a", "5거래일 등락 낮은 순"], ["r21-d", "21거래일 등락 높은 순"], ["r21-a", "21거래일 등락 낮은 순"],
+  ["dv-d", "그날 거래대금 큰 순"], ["dv-a", "그날 거래대금 작은 순"], ["vr-d", "평소 대비 거래량 많은 순"], ["vr-a", "평소 대비 거래량 적은 순"]];   // 2027-01-01 07:10 거래 활발도 정렬 4개 더함
 function coPeerSortOf(list, key, snap) {
   const base = Array.isArray(list) ? list : [];
-  const m = /^(chg|r5|r21)-(d|a)$/.exec(key || "");
+  const m = /^(chg|r5|r21|dv|vr)-(d|a)$/.exec(key || "");
   if (!m || !snap) return { rows: base.map(x => ({ x, v: null })), sorted: false, miss: 0, k: null };
   const k = m[1], dir = m[2] === "d" ? -1 : 1;
   const rows = base.map((x, i) => {
-    const q = snap[x.sym], v = q && !q.check && q[k] != null && isFinite(q[k]) ? q[k] : null;
+    const q = snap[x.sym], v = k === "dv" || k === "vr" ? coLiqVal(q, x, k)   // 거래대금(달러) · 거래량 배수 — 거래 활발도 칸과 같은 값(check · 음수 · 값 없음 → null)
+      : q && !q.check && q[k] != null && isFinite(q[k]) ? q[k] : null;
     return { x, v, i };
   });
   const has = rows.filter(r => r.v != null).sort((a, b) => dir * (a.v - b.v) || a.i - b.i);
   const miss = rows.filter(r => r.v == null);
   return { rows: has.concat(miss).map(r => ({ x: r.x, v: r.v })), sorted: true, miss: miss.length, k };
 }
-function coPeerSortBar(v, max) {   // 등락 정렬일 때 막대: 가장 크게 움직인 종목(절댓값)을 100%
+function coPeerSortBar(v, max, k) {   // 등락 정렬일 때 막대: 가장 크게 움직인 종목(절댓값)을 100%. 거래대금 · 거래량 배수(k dv · vr)는 가장 큰 값을 100%, 색 없음
   if (v == null || !(max > 0)) return `<span class="sbar copsbar"><i style="width:0%"></i></span>`;
-  return `<span class="sbar copsbar ${v < 0 ? "down" : "up"}"><i style="width:${Math.max(1, Math.abs(v) / max * 100).toFixed(1)}%"></i></span>`;
+  const liq = k === "dv" || k === "vr";
+  return `<span class="sbar copsbar${liq ? "" : v < 0 ? " down" : " up"}"><i style="width:${Math.max(1, Math.abs(v) / max * 100).toFixed(1)}%"></i></span>`;
 }
-if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { CO_PSORT, coPeerSortOf });
+// 2027-01-01 07:10 정렬된 줄의 오른쪽 숫자 칸 + 막대. k = coPeerSortOf 의 k(chg · r5 · r21 → 등락률 초록 · 빨강, dv → 거래대금, vr → 거래량 배수 "1.46배", 색 없음).
+function coPeerSortCell(k, v, subHtml, max) {
+  const liq = k === "dv" || k === "vr";
+  const txt = liq ? (typeof coLiqTxt === "function" ? coLiqTxt(k, v) : String(v)) : coPmvPc(v);
+  const cls = liq || v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "";
+  return `<span class="num copsv"><b class="${cls}">${txt}</b><small>${subHtml}</small></span>${coPeerSortBar(v, max, k)}`;
+}
+// 꼬리 글 앞부분: 무엇 순인지. what = "종목" | "ETF", sub = 작은 글 이름("시가총액" | "운용자산"), eun · eul = 조사("은" · "을" | "는" · "를")
+function coPeerSortFoot(k, what, sub, eun, eul) {
+  eun = eun || "은"; eul = eul || "을";
+  if (k === "dv") return `그날 거래대금(종가 × 거래량 근사값, 시세 요약 저장본, 따로 확인이 필요한 ${what} · 값 없는 ${what}${eun} 맨 뒤) 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 묶음에서 거래대금이 가장 큰 ${what}${eul} 100% 로 둔 크기이고, 작은 글은 ${sub}입니다.`;
+  if (k === "vr") return `평소 대비 거래량(그날 거래량 ÷ 직전 20거래일 평균, 1배 = 평소만큼, 시세 요약 저장본, 따로 확인이 필요한 ${what} · 값 없는 ${what}${eun} 맨 뒤) 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 묶음에서 배수가 가장 큰 ${what}${eul} 100% 로 둔 크기이고, 작은 글은 ${sub}입니다. 거래량이 많았다는 것은 오르내림 방향을 뜻하지 않습니다.`;
+  return null;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { CO_PSORT, coPeerSortOf, coPeerSortCell, coPeerSortFoot });
 
 // 2027-01-01 03:50 같은 섹터 전체(주식) 회사들의 최근 등락 견줌 — 03:31 회차가 남긴 "같은 섹터 전체와도 견줌".
 // secList = 같은 섹터 주식 전체(ETF 제외), indList = 같은 산업 목록(peersOf 결과). 셈은 coPeerMoveOf 를 그대로 두 번 쓴다(회사 한 번 · check 뺌 · 3곳 미만 null).
@@ -1484,7 +1501,7 @@ function coKindListSection(s, isEtf) {
   const sub = v => { const c = etfCat(v), d = c && c.detail ? c.detail : ""; return (d && d !== o.detail ? esc(d) + " · " : "") + esc(v.name || ""); };
   const rows = show.map(v => `<li><button type="button" data-co-open="${esc(v.sym)}"${v.sym === s ? ' class="me" aria-current="true"' : ""}>
       <span class="cpn"><b>${esc(v.sym)}</b><small>${sub(v)}</small></span>${ps.sorted
-        ? `<span class="num copsv"><b class="${pv[v.sym] == null ? "" : pv[v.sym] < 0 ? "down" : pv[v.sym] > 0 ? "up" : ""}">${coPmvPc(pv[v.sym])}</b><small>${capT(v)}</small></span>${coPeerSortBar(pv[v.sym], pmax)}`
+        ? coPeerSortCell(ps.k, pv[v.sym], capT(v), pmax)
         : `<span class="num">${capT(v)}</span><span class="sbar"><i style="width:${Math.max(1, (v.cap_b || 0) / max * 100).toFixed(1)}%"></i></span>`}</button></li>`).join("");
   const more = o.list.length > shown ? `<div class="xacts coacts"><button type="button" class="wbtn" data-co="kmore">${Math.min(10, o.list.length - shown)}개 더 보기</button></div>` : "";
   const detTxt = o.detail ? ` · 세부 구분 ${esc(o.detail)} ${o.det}개` : "";
@@ -1492,7 +1509,7 @@ function coKindListSection(s, isEtf) {
     ${sel}
     <ul class="copeers cokls">${rows}</ul>
     ${more}
-    <p class="foot">묶음은 위 "같은 종류 ETF 들 사이에서 어디쯤인가"와 같습니다(펀드 정식 이름의 낱말 기준, 운용사 · 거래소 공식 분류 아님). 작은 글은 펀드 이름이고, 지금 보는 ETF 와 세부 구분이 다르면 그 세부 구분을 이름 앞에 적었습니다. ${ps.sorted ? `고른 기간의 등락률(시세 요약 저장본, 분할 조정 · 분배금 미반영, 따로 확인이 필요한 ETF · 값 없는 ETF 는 맨 뒤) 순이며 추천 순위가 아닙니다. 막대는 이 묶음에서 가장 크게 움직인 ETF(오름 · 내림 상관없이)를 100% 로 둔 크기이고, 작은 글 아래 숫자는 운용자산입니다.` : `운용자산 큰 순이며 추천 순위가 아닙니다. 막대는 이 묶음에서 가장 큰 ETF 를 100% 로 둔 크기입니다.`} 운용자산 출처 ${esc(X.data.etf_source || "–")}${X.data.etf_seen_utc ? " (" + esc(X.data.etf_seen_utc) + " UTC 저장본)" : ""}. ${o.id === "lev" ? "레버리지 · 인버스 ETF 는 배수와 방향이 서로 달라 등락률을 그대로 견주기 어렵습니다. " : ""}ETF 를 누르면 그 ETF 의 종목 정보로 바뀝니다.</p>`;
+    <p class="foot">묶음은 위 "같은 종류 ETF 들 사이에서 어디쯤인가"와 같습니다(펀드 정식 이름의 낱말 기준, 운용사 · 거래소 공식 분류 아님). 작은 글은 펀드 이름이고, 지금 보는 ETF 와 세부 구분이 다르면 그 세부 구분을 이름 앞에 적었습니다. ${ps.sorted ? (coPeerSortFoot(ps.k, "ETF", "운용자산", "는", "를") || `고른 기간의 등락률(시세 요약 저장본, 분할 조정 · 분배금 미반영, 따로 확인이 필요한 ETF · 값 없는 ETF 는 맨 뒤) 순이며 추천 순위가 아닙니다. 막대는 이 묶음에서 가장 크게 움직인 ETF(오름 · 내림 상관없이)를 100% 로 둔 크기이고, 작은 글 아래 숫자는 운용자산입니다.`) : `운용자산 큰 순이며 추천 순위가 아닙니다. 막대는 이 묶음에서 가장 큰 ETF 를 100% 로 둔 크기입니다.`} 운용자산 출처 ${esc(X.data.etf_source || "–")}${X.data.etf_seen_utc ? " (" + esc(X.data.etf_seen_utc) + " UTC 저장본)" : ""}. ${o.id === "lev" ? "레버리지 · 인버스 ETF 는 배수와 방향이 서로 달라 등락률을 그대로 견주기 어렵습니다. " : ""}ETF 를 누르면 그 ETF 의 종목 정보로 바뀝니다.</p>`;
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coKindListOf });
 
@@ -1598,10 +1615,10 @@ function paintCompany() {
         ${psSel}
         <ul class="copeers">${show.map(v => `<li><button type="button" data-co-open="${esc(v.sym)}"${v.sym === s ? ' class="me" aria-current="true"' : ""}>
           <span class="cpn"><b>${esc(v.sym)}</b><small>${esc(v.name || "")}</small></span>${ps.sorted
-            ? `<span class="num copsv"><b class="${pv[v.sym] == null ? "" : pv[v.sym] < 0 ? "down" : pv[v.sym] > 0 ? "up" : ""}">${coPmvPc(pv[v.sym])}</b><small>${capText(v.cap_b)}</small></span>${coPeerSortBar(pv[v.sym], pmax)}`
+            ? coPeerSortCell(ps.k, pv[v.sym], capText(v.cap_b), pmax)
             : `<span class="num">${capText(v.cap_b)}</span><span class="sbar"><i style="width:${Math.max(1, (v.cap_b || 0) / max * 100).toFixed(1)}%"></i></span>`}</button></li>`).join("")}</ul>
         <div class="xacts coacts">${list.length > CO.shown ? `<button type="button" class="wbtn" data-co="more">${Math.min(10, list.length - CO.shown)}개 더 보기</button>` : ""}<button type="button" class="wbtn" data-co="ind">시장 탐색에서 이 산업만 보기</button></div>
-        <p class="foot">${ps.sorted ? `고른 기간의 등락률(시세 요약 저장본, 분할 조정 · 배당 미반영, 따로 확인이 필요한 종목 · 값 없는 종목은 맨 뒤) 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 크게 움직인 종목(오름 · 내림 상관없이)을 100% 로 둔 크기이고, 작은 글은 시가총액입니다.` : `시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.`}${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
+        <p class="foot">${ps.sorted ? (coPeerSortFoot(ps.k, "종목", "시가총액") || `고른 기간의 등락률(시세 요약 저장본, 분할 조정 · 배당 미반영, 따로 확인이 필요한 종목 · 값 없는 종목은 맨 뒤) 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 크게 움직인 종목(오름 · 내림 상관없이)을 100% 로 둔 크기이고, 작은 글은 시가총액입니다.`) : `시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.`}${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
       try { peers += coPeerMoveSection(s, list); } catch (e) {}
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 같은 섹터 전체
       try { peers += coSecDistSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:31 섹터 안 흩어짐 그림
