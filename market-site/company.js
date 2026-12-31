@@ -1093,6 +1093,69 @@ function coSecMoveSection(s, px, items, indList) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSecMoveOf });
 
+// 2027-01-01 04:10 주식 거래 활발도 견줌(목록 3 종목 비교 · 로드맵 O) — 기업 정보에는 등락만 있고 그날 얼마나 사고팔렸는지(평소보다 많았나, 회사 크기에 비해 많나)는 시장 탐색 목록을 따로 봐야 했다.
+// 값 = 시세 요약 X.snap 의 dv_m(그날 거래대금, 종가 × 거래량 근사, 백만 달러) · vr(그날 거래량 ÷ 직전 20거래일 평균) 과
+// 시가총액 대비 거래대금 % = dv_m ÷ (cap_b × 1000) × 100(cap_b 는 시장 탐색 목록의 시가총액, 십억 달러 — 기준일이 시세 요약과 다름, 어림).
+// 회사 한 곳 한 번(coPeerMoveOf 와 같은 규칙: 이름이 같으면 시가총액 큰 쪽, 지금 보는 종목의 회사는 그 종목) · check · 값 없음 뺌 · CO_PMV_MIN 곳 미만이면 null.
+// coLiqOf(list, sym, snap) → null | {n, k:{dv|vr|turn: null | {n, med, me, above, below}}}  (dv 는 달러, vr 소수 둘째, turn 소수 셋째 — 가운데 값도 같은 자리로 반올림)
+const CO_LIQ_K = [["dv", "그날 거래대금"], ["vr", "평소 대비 거래량"], ["turn", "시가총액 대비 거래대금"]];
+function coLiqVal(q, x, k) {
+  if (!q || q.check) return null;
+  if (k === "dv") return q.dv_m != null && isFinite(q.dv_m) && q.dv_m >= 0 ? q.dv_m * 1e6 : null;
+  if (k === "vr") return q.vr != null && isFinite(q.vr) && q.vr >= 0 ? q.vr : null;
+  if (k === "turn") return q.dv_m != null && isFinite(q.dv_m) && q.dv_m >= 0 && x && x.cap_b > 0 ? Math.round(q.dv_m / (x.cap_b * 1000) * 100 * 1000) / 1000 : null;
+  return null;
+}
+function coLiqRound(k, v) { return k === "dv" ? Math.round(v) : k === "vr" ? Math.round(v * 100) / 100 : Math.round(v * 1000) / 1000; }
+function coLiqOf(list, sym, snap) {
+  if (!Array.isArray(list) || !list.length || !snap) return null;
+  const meX = list.find(v => v.sym === sym) || null, meKey = meX ? (meX.name || meX.sym) : null, best = {};
+  list.forEach(x => {
+    const k = x.name || x.sym, cur = best[k];
+    if (meX && k === meKey) { best[k] = meX; return; }
+    if (!cur || (x.cap_b || 0) > (cur.cap_b || 0)) best[k] = x;
+  });
+  const firms = Object.keys(best).map(k => best[k]), out = { n: firms.length, k: {} };
+  let any = false;
+  CO_LIQ_K.forEach(([k]) => {
+    const vals = firms.map(f => ({ sym: f.sym, v: coLiqVal(snap[f.sym], f, k) })).filter(o => o.v != null);
+    if (vals.length < CO_PMV_MIN) { out.k[k] = null; return; }
+    const a = vals.map(o => o.v).sort((p, q) => p - q), m = a.length >> 1;
+    const med = coLiqRound(k, a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2);
+    const meO = meX ? vals.find(o => o.sym === sym) : null, me = meO ? meO.v : null, others = vals.filter(o => o.sym !== sym);
+    out.k[k] = { n: vals.length, med, me, above: me == null ? null : others.filter(o => o.v > me).length, below: me == null ? null : others.filter(o => o.v < me).length };
+    any = true;
+  });
+  return any ? out : null;
+}
+function coLiqTxt(k, v) {
+  if (v == null || !isFinite(v)) return "–";
+  if (k === "dv") return etfUsd(v);
+  if (k === "vr") return v.toFixed(2) + "배";
+  return v.toFixed(v < 0.1 ? 3 : 2) + "%";
+}
+function coLiqSection(s, px, items, indList) {
+  if (typeof X === "undefined" || !px || !Array.isArray(items)) return "";
+  if (!(X.snapState === "ok" && X.snap && X.snap.items)) return "";   // 안내는 위 산업 칸이 이미 보임
+  const q = X.snap.items[s];
+  if (!q) return "";
+  const io = Array.isArray(indList) && indList.length ? coLiqOf(indList, s, X.snap.items) : null;
+  const secList = px.sector ? items.filter(v => v.sector === px.sector && v.type !== "etf") : [];
+  const so = secList.length ? coLiqOf(secList, s, X.snap.items) : null;
+  const meX = items.find(v => v.sym === s) || px;
+  const mine = {}; CO_LIQ_K.forEach(([k]) => { mine[k] = coLiqVal(q, meX, k); });
+  if (CO_LIQ_K.every(([k]) => mine[k] == null)) return "";
+  const nm0 = (X.data && X.data.sectors && X.data.sectors[px.sector]) || px.sector || "";
+  const cmp = (o, k) => { const r = o && o.k[k]; if (!r) return `<span class="conone">센 회사 ${CO_PMV_MIN}곳 미만</span>`;
+    return `${coLiqTxt(k, r.med)}<small>${r.n}곳</small>${r.me == null ? "" : "<small>큰 곳 " + r.above + " · 작은 곳 " + r.below + "</small>"}`; };
+  const rows = CO_LIQ_K.map(([k, nm]) => `<tr><td>${nm}</td><td>${coLiqTxt(k, mine[k])}</td><td>${io ? cmp(io, k) : "–"}</td><td>${so ? cmp(so, k) : "–"}</td></tr>`).join("");
+  const day = X.snap.as_of.slice(5).replace("-", "/");
+  return `<h3 class="etfh coliqh">거래가 얼마나 활발했나 <small>${esc(day)} 종가 기준 · 같은 산업 · 섹터와 견줌</small></h3>`
+    + `<div class="tbl fintbl copmv cosmv coliq"><table aria-label="거래 활발도 견줌"><thead><tr><th>항목</th><th>${esc(s)}</th><th>같은 산업 가운데</th><th>${nm0 ? esc(nm0) + " " : "섹터 "}가운데</th></tr></thead><tbody class="num">${rows}</tbody></table></div>`
+    + `<p class="foot">그날 거래대금 = 시세 요약의 ${esc(X.snap.as_of)} 종가 × 거래량(근사). 평소 대비 거래량 = 그날 거래량 ÷ 직전 20거래일 평균 거래량(1배보다 크면 평소보다 많이 거래됨). 시가총액 대비 거래대금 = 그날 거래대금 ÷ 시장 탐색 목록의 시가총액 × 100 — 시가총액은 목록을 만든 날 값이라 날짜가 달라 어림입니다. 가운데 값은 위 등락 칸과 같은 방법으로 셌습니다(회사 한 곳 한 번, 따로 확인이 필요한 종목 · 값 없는 종목 뺌). "큰 곳 · 작은 곳"은 그 묶음에서 이 종목보다 값이 큰 · 작은 회사 수입니다. 출처 ${esc(X.snap.source || "Alpaca")}, 거래량은 통합(SIP) 집계라 다른 출처와 몇 % 다를 수 있습니다. 지난 거래 기록을 견준 것일 뿐 매수 · 매도 신호나 순위가 아닙니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coLiqVal, coLiqOf, coLiqTxt });
+
 function paintCompany() {
   const box = $("xCoView"); if (!box || !CO.sym) return;
   const s = CO.sym, u = X.data, ow = typeof clsOwnOf === "function" ? clsOwnOf(u, s) : null, x = u ? u.items.find(v => v.sym === s) : null, b = books[s];
@@ -1187,9 +1250,11 @@ function paintCompany() {
         <p class="foot">시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
       try { peers += coPeerMoveSection(s, list); } catch (e) {}
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 같은 섹터 전체
+      try { peers += coLiqSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:10 거래 활발도 견줌
     } else if (px.industry) {
       peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(px.industry)})의 다른 종목이 없습니다.</p>`;
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 산업에 혼자여도 섹터 견줌은 보임
+      try { peers += coLiqSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:10 거래 활발도 견줌
     }
   }
   const back = coBackLabel(CO.from);
