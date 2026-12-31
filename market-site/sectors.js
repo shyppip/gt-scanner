@@ -80,6 +80,14 @@ function sectorReturnsAll(items, snapItems) {
   const by = {}; Object.keys(groups).forEach(id => { by[id] = { r5: sectorReturn(groups[id], snapItems, "r5"), r21: sectorReturn(groups[id], snapItems, "r21") }; });
   return { by, all: { r5: sectorReturn(items, snapItems, "r5"), r21: sectorReturn(items, snapItems, "r21") } };
 }
+// ── 섹터 전체 대비 (2026-12-31 17:50 개발 작업 추가, 후보 3 · 7 섹터 대비 상대강도) ──
+// secRelOf(ret 섹터 {r5, r21}, all 수집 주식 전체 {r5, r21}) → { r5, r21 } = 섹터 가중 수익률 − 전체 가중 수익률(%p). 어느 한쪽 값이 없으면 그 칸 null.
+// 테마 카드의 "수집 주식 전체 대비"(themeStats 의 rel)와 같은 셈. 지난 등락의 차이일 뿐 앞으로의 강약을 뜻하지 않는다.
+const SEC_REL_NOTE = " '전체 대비'는 섹터의 가중 수익률에서 수집 주식 전체의 가중 수익률을 뺀 값(%p)으로, +면 그 기간 전체보다 더 올랐거나 덜 내렸다는 뜻입니다.";
+function secRelOf(ret, all) {
+  const one = k => (ret && ret[k] && ret[k].wavg != null && isFinite(ret[k].wavg) && all && all[k] && all[k].wavg != null && isFinite(all[k].wavg) ? ret[k].wavg - all[k].wavg : null);
+  return { r5: one("r5"), r21: one("r21") };
+}
 // ── 섹터별 거래대금 · 거래량 몰림 (2026-12-29 16:40 개발 작업 추가, 후보 7 섹터 · 테마 비교) ──
 // snapItems = market_snapshot.json 의 items. 같은 거래일(as_of) 하루치 dv_m(거래대금 근사, 백만 달러 = 종가 × 거래량)과 vr(거래량 ÷ 직전 20거래일 평균)만 쓴다.
 // 거래대금은 실제로 거래된 돈이라 주식 종류가 둘인 회사(GOOGL · GOOG)도 티커마다 더한다(회사 한 번씩이 아님). 40% 넘는 큰 변동이라 확인 중(check)인 종목과 값이 없는 종목은 뺀다(miss).
@@ -234,7 +242,7 @@ function sortThemes(rows, by) {
   if (by === "cap") return rows.slice().sort((a, b) => b.cap - a.cap || a.order - b.order);
   return rows.slice().sort((a, b) => a.order - b.order);
 }
-if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, themeVolumeAll, SEC_VOL_HOT, sectorDvTop, SEC_DV_TOP, SEC_IQR_MIN, SEC_IQR_NOTE, secQuantile, secIqrText };
+if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, themeVolumeAll, SEC_VOL_HOT, sectorDvTop, SEC_DV_TOP, SEC_IQR_MIN, SEC_IQR_NOTE, secQuantile, secIqrText, SEC_REL_NOTE, secRelOf };
 const SEC_RET_SORTS = [["r5w", "5거래일 수익률(시가총액 가중) 높은 순"], ["r5w-asc", "5거래일 수익률(시가총액 가중) 낮은 순"], ["r21w", "21거래일 수익률(시가총액 가중) 높은 순"], ["r21w-asc", "21거래일 수익률(시가총액 가중) 낮은 순"],
   ["up3p", "모두 오른 종목 비율 큰 순"], ["dn3p", "모두 내린 종목 비율 큰 순"], ["dvsh", "거래대금 비중 큰 순(하루)"], ["vrmed", "거래량 배수(가운데 값) 큰 순"]];
 
@@ -263,7 +271,10 @@ function sectorCard(r, maxCap) {
   const pc = v => (v == null ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%"), tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
   const retLine = (lab, q) => !q ? `<span>${lab} <b>값 없음</b></span>`
     : `<span>${lab} <b class="num ${tone(q.wavg)}">${pc(q.wavg)}</b> <small>가중</small> · <b class="num ${tone(q.median)}">${pc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}${q.miss ? " · 값 없음 " + q.miss : ""}${secIqrText(q) ? " · " + secIqrText(q) : ""}</small></span>`;
-  const ret = r.ret ? `<div class="sret">${retLine("5거래일", r.ret.r5)}${retLine("21거래일", r.ret.r21)}</div>` : "";
+  const pp = v => (v == null ? "–" : (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v).toFixed(1) + "%p");   // 2026-12-31 17:50 전체 대비
+  const rel = r.rel && (r.rel.r5 != null || r.rel.r21 != null) ? `
+      <span>수집 주식 전체 대비 <small>5거래일</small> <b class="num ${tone(r.rel.r5)}">${pp(r.rel.r5)}</b> · <small>21거래일</small> <b class="num ${tone(r.rel.r21)}">${pp(r.rel.r21)}</b></span>` : "";
+  const ret = r.ret ? `<div class="sret">${retLine("5거래일", r.ret.r5)}${retLine("21거래일", r.ret.r21)}${rel}</div>` : "";
   const maxInd = r.inds.length ? r.inds[0].cap : 0;
   const inds = !opened ? "" : `<ul class="sinds">` + r.inds.map(v =>
     `<li><button type="button" data-sind="${esc(v.id)}" data-ssec="${id}"><span class="sin">${esc(v.id)}<small>${v.n}개</small></span><span class="num">${capText(v.cap)}</span>
@@ -287,7 +298,7 @@ function paintSectors() {
   const st = sectorStats(stocks), snapOk = typeof X.snapState === "string" && X.snapState === "ok" && X.snap && X.snap.items;
   fillSecSort(!!snapOk);
   const rets = snapOk ? sectorReturnsAll(stocks, X.snap.items) : null;
-  if (rets) st.rows.forEach(r => { r.ret = rets.by[r.id] || null; });
+  if (rets) st.rows.forEach(r => { r.ret = rets.by[r.id] || null; r.rel = r.ret ? secRelOf(r.ret, rets.all) : null; });
   if (snapOk && typeof exploreFlowCounts === "function") st.rows.forEach(r => { r.flow = exploreFlowCounts(stocks.filter(x => (x.sector || "none") === r.id), X.snap.items); });
   const vAll = snapOk ? sectorVolumeAll(stocks, st.rows, X.snap.items) : null;   // 거래대금 · 거래량 몰림(2026-12-29 16:40)
   if (vAll) st.rows.forEach(r => { r.volDay = X.snap.as_of.slice(5).replace("-", "/"); });
@@ -301,7 +312,7 @@ function paintSectors() {
   $("sFoot").textContent = "막대는 섹터별 시가총액 합의 크기를 견준 것이고, %는 수집된 종목 전체 합에서 차지하는 비율입니다. 주식 종류가 둘인 회사(GOOGL·GOOG 등)는 합계에서 한 번만 셉니다. "
     + "저장된 값으로 크기를 견준 것일 뿐 유망도나 추천 순위가 아니며, 수집된 주식 " + stocks.length + "개 밖의 종목은 들어 있지 않습니다." + (nEtf ? " ETF " + nEtf + "개는 섹터 분류가 없어 이 비교에서 뺐습니다." : "")
     + (rets ? " 기간 수익률: " + X.snap.as_of + " 종가를 5거래일·21거래일 전 종가와 견준 값(분할 조정, 배당 미반영)이며 출처는 시세 요약(" + (X.snap.source || "Alpaca") + ")입니다. "
-      + "'가중'은 회사마다 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값입니다. 주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_IQR_NOTE + SEC_FLOW_NOTE + (vAll ? SEC_VOL_NOTE : "")
+      + "'가중'은 회사마다 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값입니다. 주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_REL_NOTE + SEC_IQR_NOTE + SEC_FLOW_NOTE + (vAll ? SEC_VOL_NOTE : "")
       : (X.snapState === "failed" ? " 시세 요약 파일을 읽지 못해 섹터별 기간 수익률은 보이지 않습니다." : " 섹터별 기간 수익률은 시세 요약을 읽으면 함께 보입니다."));
   if (THEME.view !== "theme" && typeof secExpPaint === "function") secExpPaint("sector", rows, { all: rets ? rets.all : null, stocks: stocks.length, left: 0 });   // 비교 표 내보내기(secexport.js)
   paintThemes();   // 섹터별 / 테마별 전환(아래 "테마별 묶음 화면")
