@@ -3,6 +3,7 @@
 // 분봉이 아니라 일봉으로 셈한 어림이다. 거래된 가격의 평균일 뿐, 지금 들고 있는 사람들의 평균 단가가 아니다(이미 판 사람도 들어 있다).
 // 시작 날: 올해 첫 거래일 · 지난 실적 발표가 종가에 처음 반영된 날 · 지난 252거래일의 최고가 날 · 최저가 날 · 거래량이 가장 많던 날 · 직접 고른 날.
 // 최고가 · 최저가 날은 지나고 나서야 알 수 있는 날이다. "이 가격 근처에서 멈춘다"는 말은 avfAfter 로 지난 기록을 세어 본다(아래). 예측 · 점수 · 순위 · 매수·매도 판단을 만들지 않는다.
+// 2026-12-31 14:31: "장세를 나눠 보면" 표의 시장 장세를 SPY 200일선으로(volside.js vsdMktPick · nextday.js NXDS.spy, 못 읽으면 QQQ) + 표 아래 설명 한 줄.
 // 커넥터를 부르지 않고 글자는 textContent 로만 넣는다. divview.js 바로 뒤에 불러온다. 검증 셈은 volside.js 의 vsdTest · vsdGrp · vsdReg, ATR 은 indicators.js 의 atrOf 를 그대로 부른다. avfRows · avfLine · avfStarts · avfSum 은 node 로 테스트할 수 있다.
 // "실적 발표가 낀 날을 빼면"(2026-12-25): 결과 기간(그날 다음 날 ~ h 거래일 뒤) 안에 그 종목의 발표가 종가에 처음 반영되는 날이 있으면 뺀다. 새 셈법 없이 volside.js vsdEarn · sqzview.js sqzEarnMarks · sqzEarnSplit 을 부른다. 시작 날 · 평균 가격 · 자리는 빼기 전 그대로다.
 const AVF_YEAR = 252, AVF_KINDS = [["ytd", "올해 첫날"], ["earn", "지난 실적"], ["hi", "1년 최고가"], ["lo", "1년 최저가"], ["vol", "거래량 최대"], ["day", "날짜 고르기"]];
@@ -87,6 +88,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   // 지난 기록으로 확인. 셈한 것은 종목 · 시작 날 · 기간 · 마지막 일봉마다 기억해, 종목을 바꿔도 다시 셈하지 않는다
   function after(box, sym, list) {
     if (typeof vsdTest !== "function" || typeof vsdReg !== "function" || typeof atrOf !== "function") return;
+    // 장세 기준(2026-12-31 14:31): volside.js 와 같게 SPY 200일선. SPY 는 books 에 없어 nextday.js 가 읽은 data/SPY.csv(NXDS.spy), 못 읽으면 예전처럼 QQQ. 다 읽으면 이 칸을 다시 그림
+    let spy = null; try { if (typeof NXDS !== "undefined" && NXDS) { if (typeof nxdSpyLoad === "function") nxdSpyLoad(paint); spy = Array.isArray(NXDS.spy) ? NXDS.spy : null; } } catch (e) { spy = null; }
+    const mk = typeof vsdMktPick === "function" ? vsdMktPick(books, spy) : null, mkRows = mk ? mk.rows : (books.QQQ && books.QQQ.rows || []), mkSym = mk ? mk.sym : undefined, mkTag = mk ? mk.sym + ":" + mk.rows.length + ":" + mk.rows[mk.rows.length - 1].d : "-";
     add(box, "p", "이 가격 가까이에 있던 날 뒤, 실제로 달랐나", "avh").id = "avfTest";
     if (kind === "day") { add(box, "p", "직접 고른 날은 이미 지난 차트를 보고 고른 날이라 검증하지 않습니다. 위에서 다른 시작 날을 고르면 볼 수 있습니다."); return; }
     if (kind === "earn" && E.st !== "ok") { add(box, "p", E.st === "bad" ? "실적 발표일 파일을 읽지 못해 확인하지 못했습니다. 페이지를 다시 열어 주세요." : "실적 발표일을 받는 중입니다.", "cddw"); return; }
@@ -94,7 +98,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const keyOf = s => { const L = books[s].rows[0], M = books[s].rows[books[s].rows.length - 1]; return [s, kind, h, books[s].rows.length, L && L.d, L && L.c, M && M.d, M && M.c, !!E.j].join(":"); }, once = (k, f) => { if (!TM.has(k)) { if (TM.size > 200) TM.clear(); TM.set(k, f()); } return TM.get(k); };
     const daysOf = s => once("d" + keyOf(s), () => avfAfter(books[s].rows, kind, h, earnOf(s), s)), full = g => Object.assign(vsdTest(g, h), { fa: vsdGrp(g.filter(x => x.z === "fa"), h), fb: vsdGrp(g.filter(x => x.z === "fb"), h) });
     const mine = daysOf(sym), used = syms.filter(s => daysOf(s).length), me = mine.length ? once("m" + keyOf(sym), () => full(mine)) : null;
-    const all = used.length > 1 ? once("a" + used.map(keyOf).join("|"), () => { const g = [].concat(...used.map(daysOf)); return { T: full(g), reg: vsdReg(g, s => books[s].rows, books.QQQ && books.QQQ.rows || [], h) }; }) : null;
+    const all = used.length > 1 ? once("a" + mkTag + "|" + used.map(keyOf).join("|"), () => { const g = [].concat(...used.map(daysOf)); return { T: full(g), reg: vsdReg(g, s => books[s].rows, mkRows, h, mkSym) }; }) : null;
     const g = add(box, "div", null, "seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", "뒤로 볼 기간"); AVF_HS.forEach(v => { const x = add(g, "button", v + "거래일 뒤"); x.type = "button"; x.dataset.avh = String(v); x.setAttribute("aria-pressed", String(v === h)); });
     if (!me && !all) { add(box, "p", "셀 수 있는 날이 없어 확인할 수 없습니다(표본 부족).", "cddw"); return; }
     add(box, "p", "흔히 이 가격이 바로 아래에 있으면 받쳐 주고, 바로 위에 있으면 막는다고들 합니다. 그 말이 맞다면 바로 아래에 있던 날 뒤가 더 자주 올랐어야 합니다.");
@@ -108,7 +112,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       cols.forEach(([, X]) => { const G = X && X[z], td = add(tr, "td", G && G.n ? r0(G.up) : "\u2013", "num"); if (!G || !G.n) return; add(td, "small", G.n.toLocaleString("en-US") + "일"); add(td, "small", "가운데 값 " + pct(G.med)); add(td, "small", "안 겹치게 " + G.an + "번"); add(td, "small", G.ds < NM ? "표본 부족" : r0(G.aup) + (G.ci ? " (" + r0(G.ci[0]) + "~" + r0(G.ci[1]) + ")" : "")); }); });
     try { earnPart(box, sym, me, all, mine, used, daysOf, keyOf, once, verdict); } catch (e) { add(box, "p", "실적 발표를 빼고 다시 세다 오류가 나서 이 부분은 보이지 않습니다.", "cddw"); }
     if (all) { add(box, "p", "장세를 나눠 보면 (관심종목 합쳐서)", "avh"); const b2 = table(box, "장세별로 오른 비율", ["그날 장세", "바로 아래에 있던 날", "바로 위에 있던 날"]);
-      all.reg.forEach(x => { const tr = add(b2, "tr"); add(tr, "th", x.k).scope = "row"; [x.hi, x.lo].forEach(G => { const few = !G.n || G.ds < NM, td = add(tr, "td", few ? "표본 부족" : r0(G.up), few ? "" : "num"); add(td, "small", G.n.toLocaleString("en-US") + "일 · 시기 " + G.ds + "번"); }); }); }
+      all.reg.forEach(x => { const tr = add(b2, "tr"); add(tr, "th", x.k).scope = "row"; [x.hi, x.lo].forEach(G => { const few = !G.n || G.ds < NM, td = add(tr, "td", few ? "표본 부족" : r0(G.up), few ? "" : "num"); add(td, "small", G.n.toLocaleString("en-US") + "일 · 시기 " + G.ds + "번"); }); });
+      add(box, "small", "시장 장세 = 그날 " + (mkSym === "SPY" ? "SPY(S&P 500 추종 ETF, 저장 일봉)" : "QQQ(나스닥 100 추종 ETF — SPY 저장 일봉(data/SPY.csv)을 아직 못 읽어 대신 씀)") + " 종가가 그날까지 200거래일 평균보다 위인지 · 아래인지(그날까지의 자료만). 200거래일이 안 되는 앞쪽 날은 위 · 아래 어디에도 넣지 않았습니다. 흔들림 = 그 종목 최근 20거래일 변동성이 그 앞 날들의 가운데 값보다 큰지 · 작은지.", "cddq"); }
     const X = all ? all.T : me; add(box, "small", ymd(X.d0) + " ~ " + ymd(X.d1) + "의 날마다, 그날까지의 일봉과 발표만으로 시작 날과 평균 가격을 다시 셈하고 그 " + h + "거래일 뒤 종가를 봤습니다. 바로 = 종가와의 거리가 그날 ATR 14(하루 폭) 1배 안. 시작 날에서 " + AVF_AGE + "거래일이 안 지난 날은 뺐습니다. 이 기준은 결과를 보기 전에 정했습니다. 관심종목은 같은 날 함께 움직이는 일이 많아 합쳐도 서로 독립이 아닙니다. 안 겹치게 = 종목마다 결과 기간이 겹치지 않게 고른 날, 시기 = 종목이 달라도 같은 때는 한 번으로 센 수(" + NM + "번이 안 되면 표본 부족). 95% 구간은 날짜를 " + h + "일씩 묶어 1,000번 다시 뽑은 값입니다. 시작 날과 기간을 바꿔 가며 여러 번 보면 우연히 차이가 나 보이는 때가 생깁니다. 지금 고른 관심종목의 기록이라 다른 종목에도 맞는다고 볼 수 없습니다.");
   }
   // 발표 자리(avfAfter 의 t 와 같은 avfRows 순서). ETF 는 자기 발표가 없어 빈 목록, 발표일을 모으지 않은 주식은 null(셈에서 뺌)

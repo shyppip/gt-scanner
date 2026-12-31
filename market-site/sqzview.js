@@ -3,6 +3,7 @@
 // 밴드 폭 % = (상단 − 하단) ÷ 20일 평균 — bandzone.js bdzBands 의 w 그대로다(따로 셈하지 않는다).
 // 고정 규칙 7절: 날짜 t 의 좁음 · 넓음과 "평소 폭"은 t 일까지 끝난 자료만으로 정한다. 기준 4분의 1은 결과를 보기 전에 정한 값 — 결과를 보고 바꾸지 말 것.
 // "평소 폭" = 그날까지 결과가 이미 나온 앞선 60 ~ 251일의 h 거래일 등락 크기(부호 뺀 값)의 가운데 값. 종목마다 흔들리는 크기가 달라 이것으로 나눠야 합쳐 볼 수 있다.
+// 2026-12-31 14:31: "장세를 나눠 보면" 표의 시장 장세를 SPY 200일선으로(volside.js vsdMktPick · nextday.js NXDS.spy, 못 읽으면 QQQ) + 표 아래 설명 한 줄.
 // 검증 셈(겹치지 않는 표본 · 시기 수 · 윌슨 · 블록 부트스트랩 · 앞뒤 절반 · 장세)은 volside.js 의 vsdTest · vsdReg 를 그대로 부른다 → 그 함수들을 바꾸면 이 칸도 함께 바뀐다.
 // 크기만 본다 — 방향 신호 · 확률 예측 · 점수 · 순위 · 매수·매도 판단을 만들지 않는다. 커넥터를 부르지 않고 글자는 textContent 로만 넣는다.
 // "실적 발표가 낀 때를 빼면": 결과 기간(그날 다음 날 ~ h 거래일 뒤) 안에 그 종목의 실적 발표가 종가에 처음 반영되는 날이 있으면 뺀다. 발표일은 earnmove.js 의 window.emvDays(data/earn_days.json)를 같이 쓴다. 폭의 위치 · 평소 크기는 그대로 둔다.
@@ -93,10 +94,13 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   }
   // 이 종목과 관심종목 전체를 나란히. 셈은 종목 · 기간 · 마지막 날이 같으면 다시 하지 않는다
   function after(box, sym, list) {
-    const syms = list.includes(sym) ? list : [sym].concat(list), last = s => bdzRows(books[s].rows).slice(-1)[0] || {}, key = [h, E.st, books.QQQ ? books.QQQ.rows.length : 0].concat(syms.map(s => s + ":" + books[s].rows.length + ":" + last(s).d + ":" + last(s).c)).join("|");
+    // 장세 기준(2026-12-31 14:31): volside.js 와 같게 SPY 200일선. SPY 는 books 에 없어 nextday.js 가 읽은 data/SPY.csv(NXDS.spy), 못 읽으면 예전처럼 QQQ. 다 읽으면 이 칸을 다시 그림
+    let spy = null; try { if (typeof NXDS !== "undefined" && NXDS) { if (typeof nxdSpyLoad === "function") nxdSpyLoad(paint); spy = Array.isArray(NXDS.spy) ? NXDS.spy : null; } } catch (e) { spy = null; }
+    const mk = typeof vsdMktPick === "function" ? vsdMktPick(books, spy) : null, mkRows = mk ? mk.rows : (books.QQQ && books.QQQ.rows || []), mkSym = mk ? mk.sym : undefined, mkTag = mk ? mk.sym + ":" + mk.rows.length + ":" + mk.rows[mk.rows.length - 1].d : "-";
+    const syms = list.includes(sym) ? list : [sym].concat(list), last = s => bdzRows(books[s].rows).slice(-1)[0] || {}, key = [h, E.st, books.QQQ ? books.QQQ.rows.length : 0, mkTag].concat(syms.map(s => s + ":" + books[s].rows.length + ":" + last(s).d + ":" + last(s).c)).join("|");
     const q = books.QQQ && books.QQQ.rows, ok = E.st === "ok", res = keep("r|" + key, () => syms.map(s => sqzAfter(books[s].rows, h, s))), me = res[syms.indexOf(sym)], used = syms.filter((_, i) => res[i].length), many = used.length > 1;
     const both = c => !!c && c.inn.length > 0 && c.out.length > 0, earnOf = g => { const c = ok ? sqzEarnSplit(g, marksOf, h) : null; return both(c) ? { raw: vsdTest(c.known, h), out: vsdTest(c.out, h), inn: ["lo", "hi", "all"].reduce((o, z) => { o[z] = vsdGrp(z === "all" ? c.inn : c.inn.filter(x => x.z === z), h); return o; }, {}), no: c.no } : null; };
-    const A = !many ? {} : keep("a|" + key, () => { const all = [].concat(...res); return { earn: earnOf(all), all: vsdTest(all, h), dir: sqzDir(all), reg: vsdReg(all, s => books[s].rows, q || [], h) }; });
+    const A = !many ? {} : keep("a|" + key, () => { const all = [].concat(...res); return { earn: earnOf(all), all: vsdTest(all, h), dir: sqzDir(all), reg: vsdReg(all, s => books[s].rows, mkRows, h, mkSym) }; });
     const O = keep("m|" + sym + "|" + key, () => ({ earn: me.length ? earnOf(me) : null, me: me.length ? vsdTest(me, h) : null, dir: sqzDir(me) }));
     const e0 = many ? A.earn : O.earn, M = { earn: e0 ? Object.assign({}, e0, { me: many && O.earn ? O.earn.out : null }) : null, me: O.me, all: A.all || null, dir: many ? A.dir : O.dir, used, reg: A.reg || null };
     add(box, "p", "좁았던 날 뒤, 평소보다 크게 움직였나", "sqh");
@@ -115,7 +119,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     const D = M.dir; if (D.n) add(box, "p", "방향: " + (M.all ? "관심종목을 합쳐 " : "") + "좁았던 날 뒤 오른 비율은 " + r0(D.up) + ", 모든 날 뒤는 " + r0(D.all) + "입니다" + (D.ds < NMIN ? "(시기 " + D.ds + "번 — 표본 부족)" : "") + ". 밴드 폭은 크기만 재는 값이라 어느 쪽으로 움직일지는 담고 있지 않습니다.");
     earnPart(box, sym, M, verdict);
     if (M.reg) { add(box, "p", "장세를 나눠 보면 (관심종목 합쳐서)", "sqh"); const b2 = table(box, "장세별로 평소보다 크게 움직인 비율", [["그날 장세", ""], ["좁았던 날 뒤", ""], ["넓었던 날 뒤", ""]]);
-      M.reg.forEach(x => { const tr = add(b2, "tr"); add(tr, "th", x.k).scope = "row"; [x.lo, x.hi].forEach(G => { const few = G.ds < NMIN, td = add(tr, "td", few ? "표본 부족" : r0(G.up), few ? "" : "num"); add(td, "small", G.n.toLocaleString("en-US") + "일 · 시기 " + G.ds + "번"); }); }); }
+      M.reg.forEach(x => { const tr = add(b2, "tr"); add(tr, "th", x.k).scope = "row"; [x.lo, x.hi].forEach(G => { const few = G.ds < NMIN, td = add(tr, "td", few ? "표본 부족" : r0(G.up), few ? "" : "num"); add(td, "small", G.n.toLocaleString("en-US") + "일 · 시기 " + G.ds + "번"); }); });
+      add(box, "small", "시장 장세 = 그날 " + (mkSym === "SPY" ? "SPY(S&P 500 추종 ETF, 저장 일봉)" : "QQQ(나스닥 100 추종 ETF — SPY 저장 일봉(data/SPY.csv)을 아직 못 읽어 대신 씀)") + " 종가가 그날까지 200거래일 평균보다 위인지 · 아래인지(그날까지의 자료만). 200거래일이 안 되는 앞쪽 날은 위 · 아래 어디에도 넣지 않았습니다. 흔들림 = 그 종목 최근 20거래일 변동성이 그 앞 날들의 가운데 값보다 큰지 · 작은지.", "cddq"); }
     const X = M.all || M.me; add(box, "small", ymd(X.d0) + " ~ " + ymd(X.d1) + "의 날마다, 그날까지의 자료만으로 폭의 위치(앞선 60 ~ 251거래일과 견줌)와 평소 크기를 정하고 그 " + h + "거래일 뒤 종가를 봤습니다. 크기 N배 = 평소 크기와 견준 값의 가운데 값, 평소 크기 = 그날까지 결과가 나온 앞선 " + h + "거래일 등락 크기의 가운데 값. 뒤로 갈수록 등락이 커진 때에는 모든 날도 50%를 넘으므로 \"모든 날\" 줄과 견줘 보세요. 4분의 1이라는 기준은 결과를 보기 전에 정했습니다. "
       + "관심종목은 같은 날 함께 움직이는 일이 많아 합쳐도 서로 독립이 아닙니다. 안 겹치게 = 종목마다 결과 기간이 겹치지 않게 고른 날, 시기 = 종목이 달라도 같은 때는 한 번으로 센 수(" + NMIN + "번이 안 되면 표본 부족). 95% 구간은 날짜를 " + h + "일씩 묶어 1,000번 다시 뽑은 값입니다. 기간을 바꿔 가며 여러 번 보면 우연히 차이가 나 보이는 때가 생깁니다. 지금 고른 관심종목의 기록이라 다른 종목에도 맞는다고 볼 수 없습니다.");
   }

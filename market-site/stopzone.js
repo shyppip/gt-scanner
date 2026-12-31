@@ -3,6 +3,7 @@
 // 돌아선 날 = 그날 고가(저가)가 앞뒤 5거래일을 합친 11일 가운데 가장 높은(낮은) 날. 뒤 5거래일이 지나야 알 수 있으므로 날짜 t 에는 t − 5 일까지의 것만 쓴다(고정 규칙 7-1).
 // 가격대 = 돌아선 가격을 낮은 것부터 묶되 한 묶음의 폭이 그날 ATR 14 의 절반을 넘지 않게, 2번 이상 모인 것만. 가까이 = 종가에서 가격대 가장자리까지 ATR 1배 안.
 // 5일 · 252일 · 2번 · 절반 · 1배는 결과를 보기 전에 정한 값 — 결과를 보고 바꾸지 말 것(고정 규칙 7-9).
+// 2026-12-31 14:31: "장세를 나눠 보면" 표의 시장 장세를 SPY 200일선으로(volside.js vsdMktPick · nextday.js NXDS.spy, 못 읽으면 QQQ) + 표 아래 설명 한 줄.
 // 검증 셈(시기 수 · 윌슨 · 블록 부트스트랩 · 앞뒤 절반 · 장세)은 volside.js 의 vsdTest · vsdGrp · vsdReg, ATR 은 indicators.js 의 atrOf 를 그대로 부른다 → 그 함수들을 바꾸면 이 칸도 함께 바뀐다.
 // 지난 가격을 모은 것일 뿐 — 목표주가 · 손절선 · 예측 · 점수 · 매수·매도 판단을 만들지 않는다. 커넥터를 부르지 않고 글자는 textContent 로만 넣는다.
 // "실적 발표가 낀 때를 빼면": 결과 기간(그날 다음 날 ~ h 거래일 뒤) 안에 그 종목의 실적 발표가 종가에 처음 반영되는 날이 있으면 뺀다. 나누는 셈은 volside.js 의 vsdEarn 과 sqzview.js 의 sqzEarnMarks · sqzEarnSplit, 발표일은 earnmove.js 의 window.emvDays 를 같이 쓴다. 가격대와 그날 자리는 빼기 전 그대로다.
@@ -72,10 +73,13 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     to.appendChild(s); const g = add(to, "div", null, "szlg"); add(g, "small", ymd(A[0].d)); add(g, "small", "띠 = 멈췄던 가격대"); add(g, "small", ymd(A[A.length - 1].d));
   }
   function after(box, sym, list) {
-    const syms = list.includes(sym) ? list : [sym].concat(list), last = s => stzRows(books[s].rows).slice(-1)[0] || {}, key = [h, E.st, books.QQQ ? books.QQQ.rows.length : 0].concat(syms.map(s => s + ":" + books[s].rows.length + ":" + last(s).d + ":" + last(s).c)).join("|");
+    // 장세 기준(2026-12-31 14:31): volside.js 와 같게 SPY 200일선. SPY 는 books 에 없어 nextday.js 가 읽은 data/SPY.csv(NXDS.spy), 못 읽으면 예전처럼 QQQ. 다 읽으면 이 칸을 다시 그림
+    let spy = null; try { if (typeof NXDS !== "undefined" && NXDS) { if (typeof nxdSpyLoad === "function") nxdSpyLoad(paint); spy = Array.isArray(NXDS.spy) ? NXDS.spy : null; } } catch (e) { spy = null; }
+    const mk = typeof vsdMktPick === "function" ? vsdMktPick(books, spy) : null, mkRows = mk ? mk.rows : (books.QQQ && books.QQQ.rows || []), mkSym = mk ? mk.sym : undefined, mkTag = mk ? mk.sym + ":" + mk.rows.length + ":" + mk.rows[mk.rows.length - 1].d : "-";
+    const syms = list.includes(sym) ? list : [sym].concat(list), last = s => stzRows(books[s].rows).slice(-1)[0] || {}, key = [h, E.st, books.QQQ ? books.QQQ.rows.length : 0, mkTag].concat(syms.map(s => s + ":" + books[s].rows.length + ":" + last(s).d + ":" + last(s).c)).join("|");
     const q = books.QQQ && books.QQQ.rows, ok = E.st === "ok", res = keep("r|" + key, () => syms.map(s => stzAfter(books[s].rows, h, s))), me = res[syms.indexOf(sym)], used = syms.filter((_, i) => res[i].length), many = used.length > 1;
     const full = g => Object.assign(vsdTest(g, h), { none: vsdGrp(g.filter(x => x.z === "none"), h), mix: vsdGrp(g.filter(x => x.z === "in" || x.z === "both"), h) });
-    const A = !many ? {} : keep("a|" + key, () => { const all = [].concat(...res); return { earn: ok ? vsdEarn(all, sqzEarnSplit, marksOf, h) : null, all: full(all), reg: vsdReg(all, s => books[s].rows, q || [], h) }; });
+    const A = !many ? {} : keep("a|" + key, () => { const all = [].concat(...res); return { earn: ok ? vsdEarn(all, sqzEarnSplit, marksOf, h) : null, all: full(all), reg: vsdReg(all, s => books[s].rows, mkRows, h, mkSym) }; });
     const O = !me.length ? {} : keep("m|" + sym + "|" + key, () => ({ earn: ok ? vsdEarn(me, sqzEarnSplit, marksOf, h) : null, me: full(me) }));
     const M = { earn: (many ? A.earn : O.earn) || null, earnMe: (many && O.earn) || null, me: O.me || null, all: A.all || null, used, reg: A.reg || null };
     add(box, "p", "그 가까이에 있던 날 뒤, 실제로 달랐나", "szh");
@@ -91,7 +95,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       cols.forEach(([, X]) => { const G = X && X[z], td = add(tr, "td", G && G.n ? r0(G.up) : "–", "num"); if (!G || !G.n) return; add(td, "small", "가운데 값 " + pct(G.med) + " · " + G.n.toLocaleString("en-US") + "일"); add(td, "small", "안 겹치게 " + G.an + "번" + (G.ds < NMIN ? " 표본 부족" : " " + r0(G.aup) + (G.ci ? " (" + r0(G.ci[0]) + "~" + r0(G.ci[1]) + ")" : ""))); }); });
     earnPart(box, sym, M, verdict);
     if (M.reg) { add(box, "p", "장세를 나눠 보면 (관심종목 합쳐서)", "szh"); const b2 = table(box, "장세별로 오른 비율", [["그날 장세", ""], ["바로 아래에 있던 날", ""], ["바로 위에 있던 날", ""]]);
-      M.reg.forEach(x => { const tr = add(b2, "tr"); add(tr, "th", x.k).scope = "row"; [x.hi, x.lo].forEach(G => { const few = !G.n || G.ds < NMIN, td = add(tr, "td", few ? "표본 부족" : r0(G.up), few ? "" : "num"); add(td, "small", G.n.toLocaleString("en-US") + "일 · 시기 " + G.ds + "번"); }); }); }
+      M.reg.forEach(x => { const tr = add(b2, "tr"); add(tr, "th", x.k).scope = "row"; [x.hi, x.lo].forEach(G => { const few = !G.n || G.ds < NMIN, td = add(tr, "td", few ? "표본 부족" : r0(G.up), few ? "" : "num"); add(td, "small", G.n.toLocaleString("en-US") + "일 · 시기 " + G.ds + "번"); }); });
+      add(box, "small", "시장 장세 = 그날 " + (mkSym === "SPY" ? "SPY(S&P 500 추종 ETF, 저장 일봉)" : "QQQ(나스닥 100 추종 ETF — SPY 저장 일봉(data/SPY.csv)을 아직 못 읽어 대신 씀)") + " 종가가 그날까지 200거래일 평균보다 위인지 · 아래인지(그날까지의 자료만). 200거래일이 안 되는 앞쪽 날은 위 · 아래 어디에도 넣지 않았습니다. 흔들림 = 그 종목 최근 20거래일 변동성이 그 앞 날들의 가운데 값보다 큰지 · 작은지.", "cddq"); }
     const X = M.all || M.me; add(box, "small", ymd(X.d0) + " ~ " + ymd(X.d1) + "의 날마다, 그날까지 알 수 있던 가격대만으로 자리를 정하고 그 " + h + "거래일 뒤 종가를 봤습니다. 기준값(앞뒤 5거래일 · 2번 · ATR 절반 · ATR 1배)은 결과를 보기 전에 정했습니다. 관심종목은 같은 날 함께 움직이는 일이 많아 합쳐도 서로 독립이 아닙니다. 안 겹치게 = 종목마다 결과 기간이 겹치지 않게 고른 날, 시기 = 종목이 달라도 같은 때는 한 번으로 센 수(" + NMIN + "번이 안 되면 표본 부족). 95% 구간은 날짜를 " + h + "일씩 묶어 1,000번 다시 뽑은 값입니다. 기간을 바꿔 가며 여러 번 보면 우연히 차이가 나 보이는 때가 생깁니다. 지금 고른 관심종목의 기록이라 다른 종목에도 맞는다고 볼 수 없습니다.");
   }
   // 실적 발표가 낀 때를 빼고 같은 검증을 한 번 더
