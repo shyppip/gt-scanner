@@ -31,7 +31,7 @@ function watchItems(baseOrder, docs) {
 }
 // ── 정렬·찾기 (2026-12-19 개발 작업. 계산만 하는 함수 — 테스트에서 따로 돌린다) ──
 // 보이는 순서만 바꾼다. 저장된 "내 순서"(pos)는 건드리지 않는다.
-const WATCH_SORTS = [["manual", "내 순서"], ["now-desc", "지금 등락률 높은 순"], ["now-asc", "지금 등락률 낮은 순"], ["pct-desc", "종가 등락률 높은 순"], ["pct-asc", "종가 등락률 낮은 순"], ["r5-desc", "5거래일 등락률 높은 순"], ["r5-asc", "5거래일 등락률 낮은 순"], ["r21-desc", "1개월(21거래일) 등락률 높은 순"], ["r21-asc", "1개월(21거래일) 등락률 낮은 순"], ["r63-desc", "3개월(63거래일) 등락률 높은 순"], ["r63-asc", "3개월(63거래일) 등락률 낮은 순"], ["r252-desc", "1년(252거래일) 등락률 높은 순"], ["r252-asc", "1년(252거래일) 등락률 낮은 순"], ["ytd-desc", "올해 들어 등락률 높은 순"], ["ytd-asc", "올해 들어 등락률 낮은 순"], ["dd-asc", "종가 고점에서 많이 떨어진 순"], ["dd-desc", "종가 고점에 가까운 순"], ["pl-near", "내 가격선 가까운 순"], ["rng-asc", "1년 범위 위치 낮은 순"], ["rng-desc", "1년 범위 위치 높은 순"], ["mv-desc", "평소보다 크게 움직인 순"], ["mv-asc", "평소보다 조용한 순"], ["sym", "티커 ABC 순"], ["name", "회사 이름 ABC 순"]];
+const WATCH_SORTS = [["manual", "내 순서"], ["now-desc", "지금 등락률 높은 순"], ["now-asc", "지금 등락률 낮은 순"], ["pct-desc", "종가 등락률 높은 순"], ["pct-asc", "종가 등락률 낮은 순"], ["r5-desc", "5거래일 등락률 높은 순"], ["r5-asc", "5거래일 등락률 낮은 순"], ["r21-desc", "1개월(21거래일) 등락률 높은 순"], ["r21-asc", "1개월(21거래일) 등락률 낮은 순"], ["r63-desc", "3개월(63거래일) 등락률 높은 순"], ["r63-asc", "3개월(63거래일) 등락률 낮은 순"], ["r252-desc", "1년(252거래일) 등락률 높은 순"], ["r252-asc", "1년(252거래일) 등락률 낮은 순"], ["ytd-desc", "올해 들어 등락률 높은 순"], ["ytd-asc", "올해 들어 등락률 낮은 순"], ["dd-asc", "종가 고점에서 많이 떨어진 순"], ["dd-desc", "종가 고점에 가까운 순"], ["vol-desc", "거래량 평소보다 많은 순"], ["vol-asc", "거래량 평소보다 적은 순"], ["pl-near", "내 가격선 가까운 순"], ["rng-asc", "1년 범위 위치 낮은 순"], ["rng-desc", "1년 범위 위치 높은 순"], ["mv-desc", "평소보다 크게 움직인 순"], ["mv-asc", "평소보다 조용한 순"], ["sym", "티커 ABC 순"], ["name", "회사 이름 ABC 순"]];
 // "내 가격선 가까운 순"(2026-12-20 03:12 개발 작업, 02:51 회차 남은 일 ②): 기준가(지금 가격 → 없으면 마지막 종가)에서 가장 가까운 내 가격선까지 거리(절댓값 %)가 작은 순.
 // 거리 값은 pricelines.js 의 window.watchPlDist(sym) 가 준다(선이 없으면 null → 맨 뒤). 보이는 순서만 바꾸고 저장된 내 순서는 그대로.
 const watchSortIsPl = mode => mode === "pl-near";
@@ -138,6 +138,35 @@ function watchDdTag(rows, on) {
   if (!o || !isFinite(o.pct)) return `<span class="wper" title="저장된 일봉이 모자라 셀 수 없음">종가 고점 대비 <b>–</b></span>`;
   const at = o.days === 0 || Math.abs(o.pct) < 0.005;
   return `<span class="wper" title="기록(${ymd(o.from)}부터) 안 가장 높은 종가 ${ymd(o.peak)} → ${md(o.to)} 종가 (정렬에 쓴 값 · 배당 미반영 · 오른쪽 위 숫자는 전일 대비)">종가 고점 대비 <b class="${at ? "" : "down"}">${at ? "고점" : signed(o.pct)}</b>${at ? "" : " · " + o.days + "거래일 전 고점"}</span>`;
+}
+// "거래량 평소 대비" 정렬(2026-12-31 09:31 개발 작업, 후보 11): 셈은 indicators.js volAvgOf(차트 탭 "직전 20일 평균 거래량" 선)와 같은 뜻 —
+//   평소의 N배 = 저장된 마지막 확정 일봉 거래량 ÷ 그 바로 앞 20거래일 거래량 평균(그날은 뺌). 1 = 평소만큼. 2배 이상이면 차트 탭 노란 점과 같은 날.
+//   실시간 줄(live)은 뺀다(장중 누적 거래량은 하루치가 아니라서). 확정 일봉이 21개보다 적거나 평균이 0 이면 null(맨 뒤). 순위·점수·예측이 아니다.
+//   "vol-desc" = 평소보다 많은 순(값이 큰 쪽 먼저), "vol-asc" = 평소보다 적은 순.
+const WATCH_VOL_N = 20;
+const watchSortIsVol = mode => mode === "vol-desc" || mode === "vol-asc";
+function watchVolObj(rows) {   // → {times, v(마지막 날 거래량), avg(앞 20일 평균), to(마지막 날)} | null
+  const R = (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && isFinite(x.v) && x.v >= 0);
+  if (R.length < WATCH_VOL_N + 1) return null;
+  const L = R.length - 1; let sum = 0;
+  for (let k = L - WATCH_VOL_N; k < L; k++) sum += R[k].v;
+  const avg = sum / WATCH_VOL_N;
+  if (!(avg > 0)) return null;
+  return { times: R[L].v / avg, v: R[L].v, avg, to: R[L].d };
+}
+const watchVolTimes = rows => { const o = watchVolObj(rows); return o ? o.times : null; };
+// 안내 요약. getOf(sym) → watchVolObj 결과 또는 null. n · miss · to(가장 늦은 마지막 날) · mixed(마지막 날이 서로 다른지) · spike(2배 이상인 수)
+function watchVolInfo(syms, getOf) {
+  let n = 0, to = "", first = null, mixed = false, spike = 0;
+  (syms || []).forEach(s => { const g = getOf(s); if (!g || g.times == null || !isFinite(g.times)) return; n++; if (g.to > to) to = g.to; if (first == null) first = g.to; else if (g.to !== first) mixed = true; if (g.times >= 2) spike++; });
+  return { n, miss: (syms || []).length - n, to, mixed, spike };
+}
+// 종목 줄 칸: 거래량 정렬일 때 아래 칸 맨 앞에 정렬에 쓴 값. 정렬이 아니면 ""
+function watchVolTag(rows, on) {
+  if (!on) return "";
+  const o = watchVolObj(rows), md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
+  if (!o || !isFinite(o.times)) return `<span class="wper" title="저장된 일봉이 21거래일보다 짧거나 거래량이 없어 셀 수 없음">거래량 평소의 <b>–</b></span>`;
+  return `<span class="wper" title="${md(o.to)} 거래량 ÷ 그 앞 20거래일 평균 거래량 (정렬에 쓴 값 · 지금 장중 거래량 아님)">${md(o.to)} 거래량 평소의 <b class="${o.times >= 2 ? "up" : ""}">${o.times.toFixed(1)}배</b></span>`;
 }
 // 안내 요약. getOf(sym) → watchPeriodObj 결과 또는 null. n(센 종목 수) · miss(못 센 수) · to(가장 늦은 마지막 날) · mixed(마지막 날이 서로 다른지)
 function watchPerInfo(syms, getOf) {
@@ -524,7 +553,7 @@ function watchRow(x, lastDay, first, last) {
       <span class="wname"><b>${s}</b>${b.type === "etf" ? "<em>ETF</em>" : ""}<small>${esc(b.name)}</small></span>
       <span class="wspark">${sparkline(rows.slice(-30).map(v => v.c))}</span>
       <span class="wprice num"><b>${money(a.c)}</b><span class="${pct < 0 ? "down" : "up"}">${signed(pct)}</span></span>
-      <span class="wmeta num">${watchPerTag(rows, watchSortPer(W.sort))}${watchYtdTag(rows, watchSortIsYtd(W.sort))}${watchDdTag(rows, watchSortIsDd(W.sort))}<span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}${kind ? `<span class="wsec wkind" title="펀드 이름에 든 낱말로 나눈 것 — 운용사 공식 분류가 아닙니다">종류 <b>${esc(kind)}</b> (이름 기준)</span>` : ""}${watchFeeTag(s, b)}</span>
+      <span class="wmeta num">${watchPerTag(rows, watchSortPer(W.sort))}${watchYtdTag(rows, watchSortIsYtd(W.sort))}${watchDdTag(rows, watchSortIsDd(W.sort))}${watchVolTag(rows, watchSortIsVol(W.sort))}<span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}${kind ? `<span class="wsec wkind" title="펀드 이름에 든 낱말로 나눈 것 — 운용사 공식 분류가 아닙니다">종류 <b>${esc(kind)}</b> (이름 기준)</span>` : ""}${watchFeeTag(s, b)}</span>
     </button>`;
   } else {
     const miss = x.doc && x.doc.quote === "notfound";
@@ -644,6 +673,13 @@ function paintWatchTools(total, shown, plain, now, pl, rng, mv) {
     else { parts.push("고점 대비 = 저장된 마지막 종가 ÷ 저장된 기록 안 가장 높은 종가 − 1(지금 가격 아님 · 배당 미반영 · 차트 탭 ‘고점에서 떨어진 뒤’의 지금 고점 대비와 같은 셈) · 마지막 종가 " + md(info.to));
       parts.push("고점은 저장된 기록 안에서만 앎(가장 짧은 기록은 " + ymd(info.from) + "부터) — 그 전에 더 높았을 수 있음");
       if (info.atPeak) parts.push("마지막 날이 고점인 " + info.atPeak + "개");
+      if (info.miss) parts.push("계산 못 한 " + info.miss + "개는 맨 뒤");
+      parts.push("순위·점수·예측 아님"); } }
+  if (watchSortIsVol(W.sort)) {   // 거래량 평소 대비 정렬(2026-12-31 09:31)
+    const info = watchVolInfo(W.viewSyms, s => (books[s] ? watchVolObj(books[s].rows) : null)), md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
+    if (!info.n) parts.push("저장 일봉을 아직 읽지 못했거나 21거래일보다 짧아 내 순서 그대로입니다");
+    else { parts.push("평소의 N배 = 저장된 마지막 거래일 거래량 ÷ 그 앞 20거래일 평균 거래량(그날은 뺌 · 지금 장중 거래량 아님 · 차트 탭 ‘20일 평균 거래량’ 선과 같은 셈) · 마지막 거래일 " + md(info.to) + (info.mixed ? "(종목마다 다를 수 있음)" : ""));
+      if (info.spike) parts.push("2배 이상(차트 탭 노란 점과 같은 날)인 " + info.spike + "개");
       if (info.miss) parts.push("계산 못 한 " + info.miss + "개는 맨 뒤");
       parts.push("순위·점수·예측 아님"); } }
   if (W.sort === "name") parts.push("회사 이름(영문) ABC 순 · 이름을 모르는 종목은 맨 뒤");
@@ -867,7 +903,7 @@ function renderWatch() {
   // 고른 묶음이 없어졌으면 "전체"로. 저장된 목록을 다 읽기 전(db)에는 고른 것을 지우지 않고 잠시 전체를 보인다
   W.grpView = watchGroupValid(list, W.grp); if (W.loaded) W.grp = W.grpView;
   paintWatchGroupBar(list);
-  const found = watchGroupFilter(watchSearch(list, W.q, watchFindText), W.grpView), view = watchSortView(found, W.sort, watchSortIsNow(W.sort) ? s => { const g = nowGet(s); return g && g.pct != null ? g.pct : null; } : watchSortIsPl(W.sort) ? watchPlGet : watchSortIsRng(W.sort) ? watchRngGet : watchSortIsMv(W.sort) ? watchMvGet : watchSortPer(W.sort) ? s => books[s] ? watchPeriodPct(books[s].rows, watchSortPer(W.sort)) : null : watchSortIsYtd(W.sort) ? s => books[s] ? watchYtdPct(books[s].rows) : null : watchSortIsDd(W.sort) ? s => books[s] ? watchDdPct(books[s].rows) : null : s => books[s] ? watchDayPct(books[s].rows) : null, s => books[s] && books[s].name ? books[s].name : "");
+  const found = watchGroupFilter(watchSearch(list, W.q, watchFindText), W.grpView), view = watchSortView(found, W.sort, watchSortIsNow(W.sort) ? s => { const g = nowGet(s); return g && g.pct != null ? g.pct : null; } : watchSortIsPl(W.sort) ? watchPlGet : watchSortIsRng(W.sort) ? watchRngGet : watchSortIsMv(W.sort) ? watchMvGet : watchSortPer(W.sort) ? s => books[s] ? watchPeriodPct(books[s].rows, watchSortPer(W.sort)) : null : watchSortIsYtd(W.sort) ? s => books[s] ? watchYtdPct(books[s].rows) : null : watchSortIsDd(W.sort) ? s => books[s] ? watchDdPct(books[s].rows) : null : watchSortIsVol(W.sort) ? s => books[s] ? watchVolTimes(books[s].rows) : null : s => books[s] ? watchDayPct(books[s].rows) : null, s => books[s] && books[s].name ? books[s].name : "");
   W.viewSyms = view.map(x => x.sym);
   const plain = W.sort === "manual" && !W.grpView && found.length === list.length;
   paintWatchTools(list.length, view.length, plain, watchSortIsNow(W.sort) ? watchNowInfo(W.viewSyms, nowGet) : null, watchSortIsPl(W.sort) ? watchPlInfo(W.viewSyms, watchPlGet) : null, watchSortIsRng(W.sort) ? watchRngInfo(W.viewSyms, watchRngObj) : null, watchSortIsMv(W.sort) ? watchMvInfo(W.viewSyms, watchMvObj) : null);
