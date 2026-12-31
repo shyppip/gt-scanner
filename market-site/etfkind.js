@@ -231,9 +231,9 @@ function ekDvTop(members, snapItems) {
 // 카드 한 줄(r.vol.dvTop 이 있을 때만). 단추는 ETF 가 2개 이상일 때만 — 누르면 그 종류를 펼치고 "거래대금 큰 순(하루)" 정렬(EK.msort = "dv")
 function ekDvTopLine(r) {
   const top = r && r.vol && r.vol.dvTop; if (!top || !top.length) return "";
-  const rows = top.map(v => `<span><b>${esc(v.sym)}</b> ${esc(ekDv(v.dv))}${v.pct != null ? ` <small>${v.pct.toFixed(0)}%</small>` : ""}</span>`).join("");
+  const rows = top.map(v => `<span class="smvp"><button type="button" class="smvb" data-smvco="${esc(v.sym)}" title="${esc(v.sym)} 종목 정보">${esc(v.sym)}</button> ${esc(ekDv(v.dv))}${v.pct != null ? ` <small>${v.pct.toFixed(0)}%</small>` : ""}</span>`).join("");   // 21:51 티커 단추(누르면 종목 정보 — sectors.js #xSecView data-smvco 처리)
   const go = r.members && r.members.length > 1 ? `<button type="button" class="wbtn ekdvgo" data-ekdvgo="${esc(r.id)}" aria-label="${esc(r.label)} ETF 를 거래대금 큰 순으로 펼치기">거래대금 큰 순으로 ETF 펼치기</button>` : "";
-  return `<div class="stop ekdvt"><small>그날 거래대금이 큰 ETF (% = 이 종류 거래대금 중 비중)</small>${rows}${go}</div>`;
+  return `<div class="stop ekdvt smv"><small>그날 거래대금이 큰 ETF (% = 이 종류 거래대금 중 비중)</small>${rows}${go}</div>`;
 }
 // 글 한 줄 · CSV 9칸([티커, 백만 달러, %]×3, 모자라면 빈칸)
 const ekDvTopText = top => !top || !top.length ? "" : top.map(v => v.sym + " " + ekDv(v.dv) + (v.pct != null ? "(" + v.pct.toFixed(0) + "%)" : "")).join(" · ");

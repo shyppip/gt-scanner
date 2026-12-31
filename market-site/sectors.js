@@ -138,10 +138,11 @@ function sectorDvTop(items, snapItems, k) {
 }
 function secDvTopLine(top, kind, id, name) {
   if (!top || !top.length) return "";
-  const rows = top.map(v => `<span><b>${esc(v.sym)}</b> ${secDvText(v.dv)}${v.pct != null ? ` <small>${v.pct.toFixed(0)}%</small>` : ""}</span>`).join("");
-  return `<div class="stop sdvtop"><small>그날 거래대금이 큰 종목 (% = 이 묶음 거래대금 중 비중)</small>${rows}`
+  const rows = top.map(v => `<span class="smvp"><button type="button" class="smvb" data-smvco="${esc(v.sym)}" title="${esc(v.sym)} 기업 정보">${esc(v.sym)}</button> ${secDvText(v.dv)}${v.pct != null ? ` <small>${v.pct.toFixed(0)}%</small>` : ""}</span>`).join("");   // 21:51 티커 단추(21:31 smvb 와 같은 꼴 · 같은 처리)
+  return `<div class="stop sdvtop smv"><small>그날 거래대금이 큰 종목 (% = 이 묶음 거래대금 중 비중)</small>${rows}`
     + `<button type="button" class="wbtn sdvgo" data-sdv="${kind}" data-sid="${esc(id)}" aria-label="${esc(name)} 종목을 거래대금 큰 순으로 보기">거래대금 큰 순으로 종목 보기</button></div>`;
 }
+// 2026-12-31 21:51 개발 작업: 이 줄의 티커도 단추(button.smvb data-smvco, div 에 smv 클래스) — 누르면 기업 정보(company.js openCompany). 클릭은 #xSecView 의 data-smvco 처리(21:31)가 받는다. 거래대금 · % 값은 그대로.
 // 단추 → 그 섹터(테마) 종목 목록을 "거래대금 큰 순"으로 연다(explore.js 의 SNAP_SORTS "dv-desc" — 시세 요약이 있을 때만 그 정렬이 있다)
 function secDvGo(kind, id) {
   if (kind === "theme") { const t = (THEME.list || []).find(v => v.id === id); if (!t || typeof exploreShowTheme !== "function") return; exploreShowTheme(t); }
