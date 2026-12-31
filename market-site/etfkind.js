@@ -425,6 +425,14 @@ function ekxIqrLine(ret) {
   if (!ret) return "";
   return [["r5", "5거래일"], ["r21", "21거래일"]].map(([k, w]) => { const t = ekIqrText(ret[k]); return t ? w + " " + t : ""; }).filter(Boolean).join(" · ");
 }
+// ── 내보내기 글의 많이 오른 · 내린 ETF (2026-12-31 20:50 개발 작업, 20:31 회차 남은 일 — 카드 줄(ekMoveLine)을 글로 옮김) ──
+// 새 계산은 없다 — ekPaint 가 붙인 r.mv(ekMovesOf)를 옮겨 적는다. CSV 는 열을 늘리지 않는다(섹터 내보내기 secexport.js sexpMvLine 과 같은 꼴).
+function ekxMvLine(mv) {
+  if (!mv || (!mv.r5 && !mv.r21)) return "";
+  const pc = v => (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v).toFixed(1) + "%";
+  const one = xs => (!xs || !xs.length ? "없음" : xs.map(x => x.sym + " " + pc(x.v)).join(" · "));
+  return [["r5", "5거래일"], ["r21", "21거래일"]].map(([k, w]) => { const m = mv[k]; return m ? w + " 오름 " + one(m.up) + " / 내림 " + one(m.dn) : ""; }).filter(Boolean).join(" · ");
+}
 // ETF 하나의 시세 상태: [상태, 값 묶음 | null]
 function ekxQ(snap, sym) { const q = snap && snap[sym]; return !snap ? ["no_snapshot", null] : !q ? ["no_quote", null] : q.check ? ["check", null] : ["ok", q]; }
 // rows = ekSort 로 정렬한 종류 줄(ekStats 의 rows), fmt = "text" | "csv" | "etf"
@@ -481,6 +489,7 @@ function ekxText(rows, fmt, o) {
       if (o.dedupe && r.dups && r.dups.length) L.push("   같은 지수로 묶어 한 번만 셈: " + r.dups.map(g => g.label + " " + g.rep + "(" + g.syms.slice(1).join(" · ") + " 함께)").join(" / "));
       if (r.miss || r.check) L.push("   " + [r.miss ? "시세 요약 없음 " + r.miss + "개" : "", r.check ? "큰 변동이라 확인 중 " + r.check + "개 뺌" : ""].filter(Boolean).join(" · "));
     }
+    const mvl = has ? ekxMvLine(r.mv) : ""; if (mvl) L.push("   많이 오른 · 내린 ETF " + mvl);   // 20:50
     if (has && r.vol) { const v = r.vol; L.push("   거래대금 " + ekDv(v.dv) + (v.dvShare != null ? " · 전체 ETF 의 " + v.dvShare.toFixed(1) + "%" : "") + (v.tilt != null ? " (운용자산 비중의 " + v.tilt.toFixed(2) + "배)" : "") + " · 하루 회전율 " + ekTurnText(v.turn) + " · 거래량 배수 가운데 " + (v.vrMed != null ? v.vrMed.toFixed(2) + "배" : "–") + " · 평소 2배 이상 " + v.hot + "개" + (v.miss ? " · 값 없음 " + v.miss + "개" : "")); const tt = ekDvTopText(v.dvTop); if (tt) L.push("   그날 거래대금이 큰 ETF " + tt); }
     else if (has && r.vol === null) L.push("   거래대금 값 없음");
     L.push("   세부(숫자는 ETF 수): " + r.details.map(d => d.t + " " + d.n).join(", "));
@@ -491,6 +500,7 @@ function ekxText(rows, fmt, o) {
   L.push("ETF 종류는 운용사 · 거래소의 공식 분류가 아니라 펀드 정식 이름에 든 낱말로 나눈 것입니다.");
   if (has) L.push("수익률: " + o.asOf + " 종가를 5거래일 · 21거래일 · 하루 전 종가와 견준 값(분할 조정, 분배금 미반영). '가중'은 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균 − SPY 같은 기간 등락률(%p). " + (o.dedupe ? "같은 지수 ETF 는 한 번만 셌습니다(펀드 이름 기준 묶음 · 운용자산이 가장 큰 ETF 의 값, 무게는 묶음 운용자산 합). " : "같은 지수를 따르는 ETF(VOO · SPY · IVV 등)는 따로 셉니다. ") + "40% 넘게 움직여 확인 중인 ETF 는 뺍니다.");
   if (has && rows.some(r => !r.noavg && ekxIqrLine(r.ret))) L.push(EK_IQR_NOTE.trim());
+  if (has && rows.some(r => ekxMvLine(r.mv))) L.push(EK_MV_NOTE.trim());   // 20:50
   if (has && rows.some(r => r.vol)) L.push("거래대금: " + o.asOf + " 하루의 종가 × 거래량(근사)을 ETF 마다 더한 값(같은 지수 ETF 도 모두 셈). '운용자산 비중의 몇 배' = 수집 ETF 전체 거래대금 중 비율 ÷ 운용자산 중 비율, '하루 회전율' = 거래대금 ÷ 운용자산, 거래량 배수 = 그날 거래량 ÷ 직전 20거래일 평균의 가운데 값. '그날 거래대금이 큰 ETF'는 종류 안 거래대금 큰 3개(% = 종류 거래대금 중 비중). 하루치 거래일 뿐 돈의 들고 남(설정 · 환매) · 앞으로의 움직임을 뜻하지 않으며 순위 · 추천이 아닙니다.");
   if (o.fees) L.push("총보수: 확인된 출처 값만(Bigdata.com ETF 요약, 원자료 FMP · 기준일 출처에 없음 · 운용사 공시와 대조 안 함). 미수집 ETF 가 많아 평균을 내지 않습니다.");
   L.push("과거 등락의 집계일 뿐 앞으로의 움직임을 뜻하지 않습니다. 순서는 고른 정렬일 뿐 추천 순위가 아닙니다.");
@@ -536,4 +546,4 @@ if (typeof document !== "undefined") (() => {
     box.hidden = !rows.length; fill();
   };
 })();
-if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells, ekIqr, ekIqrText, EK_IQR_MIN, ekxIqrCells, ekxIqrLine, EKX_IQR_HEAD, EK_IQR_SORTS, ekIqrWidth, ekIqrSortOf, ekMoveTop, ekMovesOf, ekMoveLine, EK_MV_TOP, EK_MV_NOTE };
+if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells, ekIqr, ekIqrText, EK_IQR_MIN, ekxIqrCells, ekxIqrLine, EKX_IQR_HEAD, EK_IQR_SORTS, ekIqrWidth, ekIqrSortOf, ekMoveTop, ekMovesOf, ekMoveLine, EK_MV_TOP, EK_MV_NOTE, ekxMvLine };
