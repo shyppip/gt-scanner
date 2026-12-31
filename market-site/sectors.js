@@ -153,7 +153,7 @@ function secDvGo(kind, id) {
 // 정렬: "cap" 시가총액 합 큰 순, "n" 종목 많은 순, "median" 가운데 값 큰 순,
 // "r5w"/"r21w" 5·21거래일 시가총액 가중 수익률 높은 순("-asc" 가 붙으면 낮은 순, 값이 없으면 맨 뒤). 분류 미확인은 늘 맨 끝.
 function sortSectors(rows, by) {
-  const fs = flowSort(by);
+  const fs = flowSort(by) || secIqrSort(by);
   if (fs) return rows.slice().sort((a, b) => (a.id === "none") - (b.id === "none") || fs(a, b) || (a.id < b.id ? -1 : 1));
   const rk = /^(r5|r21)w(-asc)?$/.exec(by || "");
   if (rk) {
@@ -173,6 +173,17 @@ function sortSectors(rows, by) {
 // flowShare(f, id) → 견줄 수 있는 종목(all − miss) 가운데 그 흐름인 종목의 비율(%) | null
 function flowShare(f, id) { const n = f ? f.all - f.miss : 0; return n > 0 && f[id] != null ? f[id] / n * 100 : null; }
 // 정렬 "up3p" 모두 오름 비율 큰 순, "dn3p" 모두 내림 비율 큰 순. 비율이 없으면 뒤로. 정렬이 이 둘이 아니면 null
+// ── 가운데 절반 폭으로 정렬 (2026-12-31 19:10 개발 작업, 후보 7 섹터 · 테마 비교 — 17:12 "가운데 절반"의 짝) ──
+// "iqr5"/"iqr21" 5·21거래일 가운데 절반 폭(q3 − q1, %p) 넓은 순(회사마다 많이 갈린 묶음 먼저), "-asc" 가 붙으면 좁은 순(함께 움직인 묶음 먼저).
+// 회사가 SEC_IQR_MIN(8) 개 미만이라 폭이 없는 묶음은 늘 뒤로. 정렬이 이 넷이 아니면 null. 흩어짐을 견준 것일 뿐 순위 · 추천이 아니다.
+const SEC_IQR_SORTS = [["iqr5", "5거래일 가운데 절반 폭 넓은 순(회사마다 갈림)"], ["iqr5-asc", "5거래일 가운데 절반 폭 좁은 순(함께 움직임)"],
+  ["iqr21", "21거래일 가운데 절반 폭 넓은 순(회사마다 갈림)"], ["iqr21-asc", "21거래일 가운데 절반 폭 좁은 순(함께 움직임)"]];
+function secIqrWidth(r, k) { const q = r && r.ret && r.ret[k]; return q && q.q1 != null && q.q3 != null && isFinite(q.q1) && isFinite(q.q3) ? q.q3 - q.q1 : null; }
+function secIqrSort(by) {
+  const m = /^iqr(5|21)(-asc)?$/.exec(by || ""); if (!m) return null;
+  const k = "r" + m[1], dir = m[2] ? 1 : -1;
+  return (a, b) => { const x = secIqrWidth(a, k), y = secIqrWidth(b, k); return (x == null) - (y == null) || ((x || 0) - (y || 0)) * dir; };
+}
 function flowSort(by) {
   const m = /^(up3|dn3)p$/.exec(by || ""); if (!m) return null;
   return (a, b) => { const x = flowShare(a.flow, m[1]), y = flowShare(b.flow, m[1]); return (x == null) - (y == null) || (y || 0) - (x || 0); };
@@ -227,7 +238,7 @@ function themeLeftover(items, themes) {
 }
 // 정렬: "def" 정의 순서, "n" 종목 많은 순, "cap" 시가총액 합 큰 순, "r5w"/"r21w"(+"-asc") 가중 수익률 높은(낮은) 순 — 값이 없으면 맨 뒤
 function sortThemes(rows, by) {
-  const fs = flowSort(by);
+  const fs = flowSort(by) || secIqrSort(by);
   if (fs) return rows.slice().sort((a, b) => fs(a, b) || a.order - b.order);
   const rk = /^(r5|r21)w(-asc)?$/.exec(by || "");
   if (rk) {
@@ -242,9 +253,9 @@ function sortThemes(rows, by) {
   if (by === "cap") return rows.slice().sort((a, b) => b.cap - a.cap || a.order - b.order);
   return rows.slice().sort((a, b) => a.order - b.order);
 }
-if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, themeVolumeAll, SEC_VOL_HOT, sectorDvTop, SEC_DV_TOP, SEC_IQR_MIN, SEC_IQR_NOTE, secQuantile, secIqrText, SEC_REL_NOTE, secRelOf };
+if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, themeVolumeAll, SEC_VOL_HOT, sectorDvTop, SEC_DV_TOP, SEC_IQR_MIN, SEC_IQR_NOTE, secQuantile, secIqrText, SEC_REL_NOTE, secRelOf, SEC_IQR_SORTS, secIqrWidth, secIqrSort };
 const SEC_RET_SORTS = [["r5w", "5거래일 수익률(시가총액 가중) 높은 순"], ["r5w-asc", "5거래일 수익률(시가총액 가중) 낮은 순"], ["r21w", "21거래일 수익률(시가총액 가중) 높은 순"], ["r21w-asc", "21거래일 수익률(시가총액 가중) 낮은 순"],
-  ["up3p", "모두 오른 종목 비율 큰 순"], ["dn3p", "모두 내린 종목 비율 큰 순"], ["dvsh", "거래대금 비중 큰 순(하루)"], ["vrmed", "거래량 배수(가운데 값) 큰 순"]];
+  ["up3p", "모두 오른 종목 비율 큰 순"], ["dn3p", "모두 내린 종목 비율 큰 순"], ["dvsh", "거래대금 비중 큰 순(하루)"], ["vrmed", "거래량 배수(가운데 값) 큰 순"]].concat(SEC_IQR_SORTS);   // 19:10 가운데 절반 폭 정렬 4개
 
 const SEC = { sort: "cap", open: "" };   // open = 산업별 내역을 펼친 섹터 코드
 
