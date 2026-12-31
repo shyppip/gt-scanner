@@ -199,6 +199,42 @@ function finMarginSection(rows, mode) {
     + `<p class="foot">이익률 = 영업이익(또는 순이익) ÷ 매출 × 100, 위 표와 같은 SEC 공시 값으로 셈했습니다. 작은 %p 는 1년 전 같은 ${mode === "a" ? "회계연도" : "분기"}(끝난 날이 365일 전 ±20일)의 이익률과의 차이(소수 첫째 자리끼리 뺌)이고, 1년 전 행이 표에 없으면 비웁니다. 매출이 0 이하이거나 값이 없으면 '–'. * 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 기간입니다. 회사가 낸 숫자로 셈한 것이며 전망 · 평가 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finMarRound, finMarginRows, finMpp, finMpc });
+// ── 연간 성장 속도 (2027-01-01 07:31 개발 작업, 로드맵 P 보강): 재무 칸 연간 값(data/company/<티커>_fin.json 의 annual)으로 처음 해 → 마지막 해 연평균 성장률 ──
+// 계산만: 값이 있는 첫 회계연도 a 와 마지막 회계연도 b(EPS 는 '기준 다름'(eps_old) 해를 뺌), 햇수 n = (b 끝난 날 − a 끝난 날) ÷ 365.25일을 반올림.
+// 연평균 성장률 = (b ÷ a)^(1/n) − 1(%), 전체 증가율 = b ÷ a − 1(%). a · b 중 하나라도 0 이하(적자)면 성장률을 계산하지 않는다(뜻이 없음 — finYoy 와 같은 원칙).
+// "전년보다 늘어난 해" = 끝난 날 간격이 345~385일인 이웃 두 해만 세어, 뒤 해 값이 앞 해보다 큰 횟수 / 센 횟수(적자가 줄어든 해도 '늘어남'으로 셈).
+function finCagrOf(annual, key) {
+  const r = (Array.isArray(annual) ? annual : []).filter(x => x && x[key] != null && isFinite(x[key]) && !(key === "eps" && x.eps_old));
+  if (r.length < 2) return null;
+  const a = r[0], b = r[r.length - 1], yrs = Math.round((Date.parse(b.end) - Date.parse(a.end)) / (365.25 * FIN_DAY));
+  if (!(yrs >= 1)) return null;
+  let up = 0, cnt = 0;
+  for (let i = 1; i < r.length; i++) {
+    const g = (Date.parse(r[i].end) - Date.parse(r[i - 1].end)) / FIN_DAY; if (g < 345 || g > 385) continue;
+    cnt++; if (r[i][key] > r[i - 1][key]) up++;
+  }
+  const o = { key, from: a.end, to: b.end, yrs, v0: a[key], v1: b[key], up, cnt, derived: r.some(x => (x.derived || []).indexOf(key) >= 0), cagr: null, total: null, why: "" };
+  if (a[key] <= 0 || b[key] <= 0) { o.why = a[key] <= 0 && b[key] <= 0 ? "both" : a[key] <= 0 ? "start" : "end"; return o; }
+  o.cagr = (Math.pow(b[key] / a[key], 1 / yrs) - 1) * 100; o.total = (b[key] / a[key] - 1) * 100;
+  return o;
+}
+const FIN_CAGR_KEYS = [["매출", "rev"], ["영업이익", "op"], ["순이익", "ni"], ["EPS", "eps"]];
+const FIN_CAGR_WHY = { start: "처음 해 적자", end: "마지막 해 적자", both: "두 해 모두 적자" };
+// 재무 칸 안 "연간 성장 속도" 묶음(HTML 글자). 분기 · 연간 고르기와 상관없이 연간 값으로만 셈
+function finCagrSection(f) {
+  const A = f && Array.isArray(f.annual) ? f.annual : []; if (A.length < 2) return "";
+  const list = FIN_CAGR_KEYS.map(([n, k]) => [n, k, finCagrOf(A, k)]).filter(x => x[2]); if (!list.length) return "";
+  const dec = finDec(A), val = (k, v) => (k === "eps" ? finEps(v) : finAmt(v, dec) + "억"), tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const body = list.map(([n, k, o]) => `<tr><td>${n}${o.derived ? "*" : ""}<small>${finWhen(o.from)} → ${finWhen(o.to)} · ${o.yrs}년</small></td>`
+    + `<td>${val(k, o.v0)}<small>→ ${val(k, o.v1)}</small></td>`
+    + (o.cagr == null ? `<td><span class="conone">계산 안 함</span><small>${FIN_CAGR_WHY[o.why] || ""}</small></td>` : `<td class="${tone(o.cagr)}">${finPct(o.cagr)}<small class="${tone(o.total)}">전체 ${finPct(o.total, 0)}</small></td>`)
+    + `<td>${o.cnt ? o.up + " / " + o.cnt + "번" : "–"}</td></tr>`).join("");
+  const anyStar = list.some(x => x[2].derived), anyOld = A.some(r => r.eps_old);
+  return `<h3 class="etfh finmh">연간 성장 속도 <small>처음 해 → 마지막 해 · 연평균</small></h3>`
+    + `<div class="tbl fintbl fincg"><table aria-label="연간 성장 속도"><thead><tr><th>항목 · 기간</th><th>처음 → 마지막</th><th>연평균</th><th>늘어난 해</th></tr></thead><tbody class="num">${body}</tbody></table></div>`
+    + `<p class="foot">연평균 = (마지막 해 값 ÷ 처음 해 값)^(1 ÷ 햇수) − 1, 작은 '전체'는 마지막 해 ÷ 처음 해 − 1 입니다. 위 연간 표와 같은 SEC 공시 값(회계연도, 금액 단위 억 달러 · EPS 달러)이며, 처음과 마지막 두 해만 쓰므로 중간에 크게 오르내린 흐름은 이 숫자에 드러나지 않습니다 — '늘어난 해'(전년보다 커진 횟수 ÷ 센 횟수, 끝난 날 간격이 약 1년인 이웃 두 해만 셈, 적자가 줄어든 해도 늘어남으로 셈)와 위 표를 함께 보세요. 처음 · 마지막 해 중 하나라도 0 이하(적자)면 성장률은 뜻이 없어 계산하지 않습니다.${anyOld ? " EPS 는 '기준 다름'(주식 분할 전 값 등) 해를 빼고 셈했습니다." : ""}${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 항목입니다." : ""} 지난 실적을 나눗셈한 것이며 앞으로의 성장 전망 · 평가 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finCagrOf, finCagrSection, FIN_CAGR_KEYS });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -258,7 +294,8 @@ function finSection(s, isEtf) {
     + (f.tags && f.tags.ni && f.tags.ni[0] && f.tags.ni[0] !== "NetIncomeLoss" ? " 순이익은 이 회사가 최근까지 내는 항목(" + esc(f.tags.ni[0]) + ", 비지배지분 포함일 수 있음)의 값입니다." : "")
     + (noOp ? " 이 회사는 이 기간의 영업이익(OperatingIncomeLoss)을 SEC 자료에 내지 않아 비어 있습니다." : "")
     + ` 출처: ${esc(f.source || "SEC EDGAR")} · 가장 최근 공시 접수일 ${esc(f.latest_filed || "–")} · ${esc(f.collected_at_kst || "–")} 한국시간에 받음. 회사가 낸 숫자를 옮긴 것이며 전망·평가·추천이 아닙니다.</p>`
-    + finMarginSection(rows, mode);
+    + finMarginSection(rows, mode)
+    + finCagrSection(f);   // 2027-01-01 07:31 연간 성장 속도
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
@@ -1717,6 +1754,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     // 2027-01-01 05:31 회사 크기로 본 자리(coCapSection)
     + ".cocapbar{display:block;height:6px;margin:4px 0 2px;border-radius:3px;background:var(--line);overflow:hidden}.cocapbar i{display:block;height:100%;background:var(--ma5)}.cosoon.cocapind{font-size:12.5px;line-height:1.6}"
     // 2027-01-01 06:31 같은 산업 종목 정렬(coPeerSortOf)
+    // 2027-01-01 07:31 연간 성장 속도(finCagrSection)
+    + ".tbl.fintbl.fincg th:first-child,.tbl.fintbl.fincg td:first-child{width:30%}.tbl.fintbl.fincg th{white-space:normal}"
     + ".xsort.copsort{margin:2px 0 8px}.xsort.copsort small{font-size:11.5px;color:var(--soft);white-space:normal}.copeers .num.copsv{display:flex;flex-direction:column;align-items:flex-end;gap:1px}"
     + ".copeers .num.copsv b{font-weight:600}.copeers .num.copsv b.up{color:var(--up)}.copeers .num.copsv b.down{color:var(--down)}.copeers .num.copsv small{font-size:11px;color:var(--muted)}"
     + ".copeers .sbar.copsbar.up i{background:var(--up)}.copeers .sbar.copsbar.down i{background:var(--down)}"
