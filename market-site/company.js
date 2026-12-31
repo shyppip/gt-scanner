@@ -613,6 +613,47 @@ function etfFeeSection(s, d) {
     + `<p class="foot">셈: 남는 돈 = ${etfFeeUsd(ETF_FEE_AMT)} × (1 − 총보수 ${etfPct(er)})^년수, 빠진 돈 = 넣은 돈 − 남는 돈. 펀드 값 변화 · 분배금 · 매매 비용 · 세금은 넣지 않은 단순 셈이며, 보수는 펀드 값에서 날마다 조금씩 빠져 등락률에 이미 들어 있습니다(따로 내는 돈이 아님).${lev ? " 레버리지 ETF 는 총보수 말고도 스왑 · 차입 비용이 펀드 값에 따로 들 수 있어 이 셈보다 비용이 클 수 있습니다." : ""}${sp != null ? ` 작은 글자 = SPY(총보수 ${etfPct(sp)})의 같은 셈과 차이.` : ""} 총보수 출처: ${esc(d.source || "–")}.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { etfFeeCost, etfFeeUsd });
+// ── 상위 보유 종목의 최근 움직임 · 어림 기여(2027-01-01 01:32 개발 작업, 목록 6 ETF 정보 · 로드맵 R) ──
+// "비중 큰 보유 항목"은 비중만 있어, 최근 ETF 가 오르내린 것이 어느 회사 때문인지 차트를 하나씩 열어 봐야 했다.
+// 값 = 시세 요약(market_snapshot.json)의 전일 · 5 · 21거래일 등락률을 옮겨 적고, 어림 기여 = 비중 × 등락률 ÷ 100(%p).
+// 비중은 ETF 파일을 받은 날 값이라 기간 시작 때 비중과 다를 수 있고, 배당 · 환율 · 보수는 넣지 않은 단순 곱이다(어림, 예측 아님).
+// 티커가 하나로 정해진 주식 항목만(etfHoldSyms 결과 1개), 시세 요약에 값이 있고 check(40% 이상 변동 확인 필요) 아닌 것만 쓴다.
+const ETF_MV_K = [["chg", "전일"], ["r5", "5거래일"], ["r21", "21거래일"]];
+// top(ETF 파일 top) · map(etfSymMap) · snap(시세 요약 items) → null | {rows:[{name, sym, w, v:{chg,r5,r21}, c:{…}}], sum:{k:{c, w, n}}, skip}
+function etfMoveOf(top, map, snap) {
+  if (!Array.isArray(top) || !map || !snap) return null;
+  const rows = []; let skip = 0;
+  top.forEach(h => {
+    if (!h || etfKind(h.name) !== "stock" || !isFinite(h.w)) return;
+    const syms = etfHoldSyms(h, map), q = syms.length === 1 ? snap[syms[0]] : null;
+    if (!q || q.check) { skip++; return; }
+    const v = {}, c = {};
+    ETF_MV_K.forEach(([k]) => { const r = q[k]; v[k] = r != null && isFinite(r) ? r : null; c[k] = v[k] == null ? null : Math.round(h.w * v[k]) / 100; });
+    rows.push({ name: h.name, sym: syms[0], w: h.w, v, c });
+  });
+  if (!rows.length) return null;
+  const sum = {};
+  ETF_MV_K.forEach(([k]) => { const ok = rows.filter(r => r.c[k] != null); sum[k] = ok.length ? { c: Math.round(ok.reduce((a, r) => a + r.c[k], 0) * 100) / 100, w: Math.round(ok.reduce((a, r) => a + r.w, 0) * 100) / 100, n: ok.length } : null; });
+  return { rows, sum, skip };
+}
+function etfMvPc(v) { return v == null || !isFinite(v) ? "–" : (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(2) + "%"; }
+function etfMoveSection(s, d, smap) {
+  const snapOk = typeof X !== "undefined" && X.snapState === "ok" && X.snap && X.snap.items;
+  if (!snapOk || !d) return "";
+  const m = etfMoveOf(d.top, smap, X.snap.items); if (!m) return "";
+  const tone = v => (v > 0 ? "up" : v < 0 ? "down" : "");
+  const cell = (v, c) => `<td class="num ${tone(v)}">${etfMvPc(v)}${c == null ? "" : `<small>≈ ${etfPp(c)}</small>`}</td>`;
+  const body = m.rows.map(r => `<tr><td><button type="button" class="etftk" data-co-open="${esc(r.sym)}">${esc(r.sym)}</button><small>비중 ${etfPct(r.w)}</small></td>${ETF_MV_K.map(([k]) => cell(r.v[k], r.c[k])).join("")}</tr>`).join("");
+  const me = X.snap.items[s] && !X.snap.items[s].check ? X.snap.items[s] : null;
+  const sumRow = `<tr><td><b>위 ${m.rows.length}곳 합</b><small>어림 기여</small></td>${ETF_MV_K.map(([k]) => { const x = m.sum[k]; return `<td class="num ${x ? tone(x.c) : ""}"><b>${x ? etfPp(x.c) : "–"}</b>${x ? `<small>비중 ${etfPct(x.w)}</small>` : ""}</td>`; }).join("")}</tr>`;
+  const meRow = me ? `<tr><td><b>${esc(s)} 자체</b><small>실제 등락률</small></td>${ETF_MV_K.map(([k]) => `<td class="num ${tone(me[k])}"><b>${etfMvPc(me[k])}</b></td>`).join("")}</tr>` : "";
+  const day = X.snap.as_of.slice(5).replace("-", "/"), from = Object.values(X.snap.items).map(q => q && q.r21_from).find(Boolean);
+  const lev = d.leverage && d.leverage !== 1;
+  return `<h3 class="etfh">상위 보유 종목의 최근 움직임 <small>${esc(day)} 종가 기준 · 어림 기여</small></h3>`
+    + `<div class="tbl fintbl etfmv"><table aria-label="상위 보유 종목 최근 등락률과 어림 기여"><thead><tr><th>종목</th>${ETF_MV_K.map(([, n]) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${body}${sumRow}${meRow}</tbody></table></div>`
+    + `<p class="foot">큰 글자 = 그 회사 주가 등락률(시세 요약, ${esc(day)} 종가${from ? ", 21거래일은 " + esc(from.slice(5).replace("-", "/")) + " 종가부터" : ""}). 작은 글자 ≈ 비중 × 등락률 ÷ 100 — ETF 값을 몇 %p 움직였을지 어림한 몫입니다. 비중은 ETF 자료를 받은 날(${esc(d.fetched_utc || "–")} UTC) 값이라 기간 시작 때와 다를 수 있고, 배당 · 환율 · 보수는 넣지 않았습니다. 그래서 합과 ETF 실제 등락률은 맞지 않는 것이 보통이며, 나머지 차이는 위 목록 밖 종목 몫과 어림 오차입니다.${m.skip ? ` 티커를 하나로 정하지 못했거나 시세 요약에 없는 ${m.skip}곳은 뺐습니다.` : ""}${lev ? " 레버리지 ETF 는 하루 배수로 움직여 이 단순 곱과 더 다릅니다." : ""} 지난 움직임일 뿐 앞으로의 등락이나 매수 · 매도 신호가 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfMoveOf, etfMvPc });
 // 기업 정보 화면의 "ETF 구성" 칸(HTML 글자). ETF 가 아니고 자료도 없으면 비운다
 function etfSection(s, isEtf) {
   const d = ETF_STATE.d[s], listed = ETF_STATE.idxState === "ok" && ETF_STATE.idx.list.includes(s);
@@ -642,6 +683,7 @@ function etfSection(s, isEtf) {
     + `<h3 class="etfh">비중 큰 보유 항목 <small>전체 ${d.holdings_count ?? "?"}개 중 ${top.length}개</small></h3>${etfWatchLine(d, smap, wsyms)}<ul class="etflist">${rows}</ul>`
     + `<p class="foot">위 ${top.length}개 비중 합 <b class="num">${etfPct(sum)}</b>${sumNote}${mixTxt ? " · 종류별: " + mixTxt : ""}. ${mix.swap ? "스왑은 운용사가 은행과 맺은 파생 계약으로, 기초 지수 수익을 받기로 한 몫입니다(주식을 직접 들고 있는 것이 아님). " : ""}${top.some(h => h.w < 0) ? "음수 비중은 레버리지를 위해 빌린 돈(현금 마이너스)입니다. " : ""}막대는 가장 큰 항목을 100% 로 둔 길이입니다.</p>`
     + etfConcSection(s, d)
+    + etfMoveSection(s, d, smap)
     + etfOverlapSection(s, smap)
     + etfSecSection(s, d) + etfCtySection(s, d) + etfDivYearSection(s, d) + divs + checks
     + `<p class="foot">출처: ${esc(d.source || "–")} · ${esc(d.collected_at_kst || "–")} 한국시간에 받음. ${esc(d.asof_note || "")}. 운용사·출처가 바꾸면 값이 달라질 수 있으며, 구성 정보일 뿐 매수·매도 추천이 아닙니다.</p>`;
@@ -976,7 +1018,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".etflist .etfn small.etfsv{display:block;width:100%;font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etflist .etfn small.etfsvu{color:var(--ma20)}.etflist .etfn small.etfsvd{color:var(--ma5)}.cosoon.etfsvo{font-size:12.5px;color:var(--soft);padding:10px 14px}"
     // 2027-01-01 00:10 나라 비중 미국 밖 한 줄(etfCtySection)
     + ".cosoon.etfcyo{font-size:13.5px;padding:10px 14px}.cosoon.etfcyo small{color:var(--soft);font-size:12px;margin-left:4px}"
-    + ".etfcc dd{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.etfcc dd small.etfsv{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etfcc dd small.etfsvu{color:var(--ma20)}.etfcc dd small.etfsvd{color:var(--ma5)}"
+    + ".etfcc dd{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.etfcc dd small.etfsv{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etfcc dd small.etfsvu{color:var(--ma20)}.etfcc dd small.etfsvd{color:var(--ma5)}.tbl.fintbl.etfmv th:first-child,.tbl.fintbl.etfmv td:first-child{width:31%}.etfmv td .etftk{margin:0}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
