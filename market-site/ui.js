@@ -293,6 +293,18 @@ function uiFootPad(tops, vh, cur) {
     "#lensBody{display:block!important;column-count:2;column-gap:20px}",
     "#lensBody>*{break-inside:avoid;margin:0 0 12px}",
     "#lensBody>:not(section),#lensBody>section:first-of-type{column-span:all}",
+    /* ⑧-2b 규칙서 점검 카드 안 단계 줄 2단(2026-12-31 11:10 개발 작업, 로드맵 W). 가로 전체 카드에 0~7단계 8줄이 한 줄씩 늘어서 오른쪽이 비고 카드가 길었다.
+       왼쪽 단 0~3단계, 오른쪽 단 4~7단계(위→아래로 읽고 오른쪽으로 — 문서 순서 그대로). 제목·설명·맨 아래 "어디서 멈춥니다" 글은 두 단을 가로지른다.
+       줄 수가 8이 아니면(9번째 이후) 자동 배치로 아래에 붙는다. lens.js(paintGate) 는 건드리지 않는다. 1100px 미만 · 휴대폰은 그대로 한 단 */
+    "#lensBody>section:first-of-type:has(>div.lrow){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-content:start}",
+    "#lensBody>section:first-of-type:has(>div.lrow)>:not(div.lrow){grid-column:1/-1}",
+    "#lensBody>section:first-of-type>div.lrow{align-content:flex-start}",   /* 같은 줄 옆 칸이 길 때 설명 글이 아래로 벌어지지 않게 */
+    "#lensBody>section:first-of-type>div.lrow:nth-of-type(-n+4){grid-column:1}",
+    "#lensBody>section:first-of-type>div.lrow:nth-of-type(n+5):nth-of-type(-n+8){grid-column:2}",
+    "#lensBody>section:first-of-type>div.lrow:nth-of-type(1),#lensBody>section:first-of-type>div.lrow:nth-of-type(5){grid-row:3}",
+    "#lensBody>section:first-of-type>div.lrow:nth-of-type(2),#lensBody>section:first-of-type>div.lrow:nth-of-type(6){grid-row:4}",
+    "#lensBody>section:first-of-type>div.lrow:nth-of-type(3),#lensBody>section:first-of-type>div.lrow:nth-of-type(7){grid-row:5}",
+    "#lensBody>section:first-of-type>div.lrow:nth-of-type(4),#lensBody>section:first-of-type>div.lrow:nth-of-type(8){grid-row:6}",
     "}"
   ].join("\n");
   document.head.appendChild(css);
