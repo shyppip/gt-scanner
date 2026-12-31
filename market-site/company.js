@@ -1373,6 +1373,60 @@ function coKindLiqSection(s, isEtf) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coKindLiqMed, coKindLiqOf });
 
+// 2027-01-01 05:50 같은 종류 ETF 들 사이 운용자산 크기(목록 6 ETF 정보 · 로드맵 R) — 05:31 "회사 크기로 본 자리"는 주식만(같은 산업 · 섹터 시가총액),
+// ETF 는 기본 정보의 "수집된 ETF 100개 중 N번째"뿐이라 같은 종류 ETF 들 안에서 이 ETF 가 운용자산의 얼마만큼을 차지하고 몇몇 큰 ETF 에 쏠렸는지 알 수 없었다.
+// 묶음 = 04:50 coKindDistOf 와 같음(explore.js etfCat(x).id 같음, ETF 는 하나하나 따로 셈 — 이름으로 묶지 않음), 세부 구분 = etfCat detail 이 비지 않고 같음(이 ETF 포함).
+// 셈 = coCapShareOf 와 같은 뜻(cap_b = 목록의 운용자산, 없거나 0 이하 뺌, CO_PMV_MIN 개 미만 null, 가운데 coDistQ 0.5, half = 큰 것부터 더해 합의 절반 이상까지 개수, 큰 CO_CAP_TOP 개 몫).
+// coKindCapOf(items, sym) → null | {id, label, detail, all: coKindCapStat, det: coKindCapStat | null}
+// coKindCapStat(list, sym) → null | {n, total, me, share, med, bigger, smaller, top3, half, top:[{sym, cap}]}
+function coKindCapStat(list, sym) {
+  const fs = (Array.isArray(list) ? list : []).filter(f => f && f.cap_b != null && isFinite(f.cap_b) && f.cap_b > 0)
+    .sort((a, b) => b.cap_b - a.cap_b || (a.sym < b.sym ? -1 : 1));
+  if (fs.length < CO_PMV_MIN) return null;
+  const total = fs.reduce((t, f) => t + f.cap_b, 0), meF = fs.find(f => f.sym === sym) || null;
+  const a = fs.map(f => f.cap_b).slice().sort((p, q) => p - q);
+  let acc = 0, half = 0;
+  for (const f of fs) { acc += f.cap_b; half++; if (acc >= total / 2) break; }
+  const r1 = v => Math.round(v * 10) / 10, pc = v => Math.round(v / total * 10000) / 100;
+  return {
+    n: fs.length, total: r1(total), me: meF ? meF.cap_b : null, share: meF ? pc(meF.cap_b) : null,
+    med: r1(coDistQ(a, 0.5)),
+    bigger: meF ? fs.filter(f => f.cap_b > meF.cap_b).length : null,
+    smaller: meF ? fs.filter(f => f.cap_b < meF.cap_b).length : null,
+    top3: pc(fs.slice(0, CO_CAP_TOP).reduce((t, f) => t + f.cap_b, 0)),
+    half, top: fs.slice(0, CO_CAP_TOP).map(f => ({ sym: f.sym, cap: f.cap_b }))
+  };
+}
+function coKindCapOf(items, sym) {
+  if (!Array.isArray(items) || typeof etfCat !== "function") return null;
+  const meX = items.find(v => v && v.sym === sym && v.type === "etf"); if (!meX) return null;
+  const c0 = etfCat(meX); if (!c0) return null;
+  const list = items.filter(v => v && v.type === "etf").map(v => ({ x: v, c: etfCat(v) })).filter(o => o.c && o.c.id === c0.id);
+  const all = coKindCapStat(list.map(o => o.x), sym); if (!all) return null;
+  const det = c0.detail ? coKindCapStat(list.filter(o => o.c.detail === c0.detail).map(o => o.x), sym) : null;
+  return { id: c0.id, label: c0.label, detail: c0.detail || "", all, det };
+}
+function coKindCapSection(s, isEtf) {
+  if (!isEtf || typeof X === "undefined" || !X.data || !Array.isArray(X.data.items) || typeof capText !== "function") return "";
+  const o = coKindCapOf(X.data.items, s);
+  if (!o || o.all.share == null) return "";
+  const bar = (r, lab) => r.share == null ? "" : `<span class="cocapbar" role="img" aria-label="${esc(lab)} 운용자산 합 가운데 ${esc(s)} ${coCapPc(r.share)}"><i style="width:${Math.max(0.6, Math.min(100, r.share)).toFixed(1)}%"></i></span>`;
+  const row = (r, lab) => {
+    if (!r) return `<tr><td>${lab}</td><td colspan="3"><span class="conone">운용자산을 아는 ETF ${CO_PMV_MIN}개 미만</span></td></tr>`;
+    const meCell = r.share == null ? "–" : `${coCapPc(r.share)}${bar(r, lab)}<small>더 큰 ETF ${r.bigger} · 작은 ETF ${r.smaller}</small>`;
+    return `<tr><td>${lab}<small>${r.n}개</small><small>합 ${capText(r.total)}</small></td><td>${meCell}</td><td>${capText(r.med)}</td>`
+      + `<td>${coCapPc(r.top3)}<small>${r.top.map(t => esc(t.sym)).join(" · ")}</small><small>절반까지 ${r.half}개</small></td></tr>`;
+  };
+  const meX = X.data.items.find(v => v.sym === s), asof = meX && meX.asof ? meX.asof : null;
+  const detRow = o.detail ? row(o.det, "세부 구분 " + esc(o.detail)) : "";
+  const detLine = o.det ? `<p class="cosoon cocapind">세부 구분(${esc(o.detail)}) ${o.det.n}개의 운용자산 합은 ${esc(o.label)} 종류 합의 <b class="num">${coCapPc(Math.round(o.det.total / o.all.total * 10000) / 100)}</b>입니다.</p>` : "";
+  return `<h3 class="etfh cokcaph">운용자산 크기로 본 자리 <small>${esc(o.label)} · ${o.all.n}개 · ${asof ? esc(asof.slice(5).replace("-", "/")) + " 기준" : "etfdb.com 저장본 · 기준일 미표시"}</small></h3>`
+    + `<div class="tbl fintbl copmv cosmv cocap cokcap"><table aria-label="같은 종류 ETF 운용자산 나눔"><thead><tr><th>묶음</th><th>${esc(s)} 몫</th><th>가운데 ETF 크기</th><th>큰 ${CO_CAP_TOP}개 몫</th></tr></thead><tbody class="num">${row(o.all, "같은 종류 " + esc(o.label))}${detRow}</tbody></table></div>`
+    + detLine
+    + `<p class="foot">묶음은 위 "같은 종류 ETF 들 사이에서 어디쯤인가"와 같습니다(펀드 정식 이름의 낱말 기준, 운용사 · 거래소 공식 분류 아님, 같은 지수를 따르는 ETF 도 각각 셈). 운용자산은 시장 탐색 목록(운용자산 큰 ETF 100개, 출처 etfdb.com 저장본 — 출처에 운용자산 기준일이 적혀 있지 않음)의 값이라 지금과 다르고, 운용자산을 모르는 ETF 는 뺐습니다. "몫"은 묶음 운용자산 합 가운데 이 ETF 가 차지하는 비율, "가운데 ETF 크기"는 ETF 들을 크기로 줄 세운 가운데 값, "큰 ${CO_CAP_TOP}개 몫"은 가장 큰 ${CO_CAP_TOP}개의 합이 차지하는 비율, "절반까지"는 큰 ETF 부터 더해 합의 절반이 되는 개수(작을수록 소수 ETF 에 쏠림)입니다. 목록에 없는 ETF 는 들지 않아 실제 시장 전체와 다릅니다. 운용자산 크기를 나눠 본 것일 뿐 매수 · 매도 추천이 아니며 순위도 아닙니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coKindCapStat, coKindCapOf });
+
 function paintCompany() {
   const box = $("xCoView"); if (!box || !CO.sym) return;
   const s = CO.sym, u = X.data, ow = typeof clsOwnOf === "function" ? clsOwnOf(u, s) : null, x = u ? u.items.find(v => v.sym === s) : null, b = books[s];
@@ -1488,6 +1542,7 @@ function paintCompany() {
     ${(() => { try { return coSameSection(s, isEtf); } catch (e) { return ""; } })()}
     ${(() => { try { return coKindDistSection(s, isEtf); } catch (e) { return ""; } })()}
     ${(() => { try { return coKindLiqSection(s, isEtf); } catch (e) { return ""; } })()}
+    ${(() => { try { return coKindCapSection(s, isEtf); } catch (e) { return ""; } })()}
     ${intro}
     <h2 class="dsh">저장된 시세</h2>
     ${price}
