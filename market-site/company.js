@@ -1059,6 +1059,40 @@ function coPeerMoveSection(s, list) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coPmvR2, coPeerMoveOf, coPmvPc, coPmvPp });
 
+// 2027-01-01 03:50 같은 섹터 전체(주식) 회사들의 최근 등락 견줌 — 03:31 회차가 남긴 "같은 섹터 전체와도 견줌".
+// secList = 같은 섹터 주식 전체(ETF 제외), indList = 같은 산업 목록(peersOf 결과). 셈은 coPeerMoveOf 를 그대로 두 번 쓴다(회사 한 번 · check 뺌 · 3곳 미만 null).
+// 돌려주는 값 null | {n, k:{chg|r5|r21: null | {…coPeerMoveOf 칸, ind(산업 가운데 | null), indDiff(산업 가운데 − 섹터 가운데, 반올림한 값끼리)}}}
+function coSecMoveOf(secList, indList, sym, snap) {
+  const o = coPeerMoveOf(secList, sym, snap); if (!o) return null;
+  const io = Array.isArray(indList) && indList.length ? coPeerMoveOf(indList, sym, snap) : null;
+  CO_PMV_K.forEach(([k]) => {
+    const r = o.k[k]; if (!r) return;
+    const ir = io && io.k[k];
+    r.ind = ir ? ir.med : null;
+    r.indDiff = ir ? coPmvR2(ir.med - r.med) : null;
+  });
+  return o;
+}
+function coSecMoveSection(s, px, items, indList) {
+  if (typeof X === "undefined" || !px || !px.sector || !Array.isArray(items)) return "";
+  if (!(X.snapState === "ok" && X.snap && X.snap.items)) return "";   // 안내는 바로 위 산업 칸이 이미 보임
+  const secList = items.filter(v => v.sector === px.sector && v.type !== "etf");
+  const o = coSecMoveOf(secList, indList, s, X.snap.items); if (!o) return "";
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const nm0 = (X.data && X.data.sectors && X.data.sectors[px.sector]) || px.sector;
+  const rows = CO_PMV_K.map(([k, nm]) => {
+    const r = o.k[k];
+    if (!r) return `<tr><td>${nm}</td><td colspan="3"><span class="conone">센 회사 ${CO_PMV_MIN}곳 미만</span></td></tr>`;
+    const meCell = r.me == null ? "–" : `${coPmvPc(r.me)}<small class="${tone(r.diff)}">섹터보다 ${coPmvPp(r.diff)}</small><small>더 높은 곳 ${r.above} · 낮은 곳 ${r.below}</small>`;
+    const indCell = r.ind == null ? "–" : `${coPmvPc(r.ind)}<small class="${tone(r.indDiff)}">섹터보다 ${coPmvPp(r.indDiff)}</small>`;
+    return `<tr><td>${nm}<small>${r.n}곳</small></td><td class="${tone(r.me)}">${meCell}</td><td class="${tone(r.ind)}">${indCell}</td><td class="${tone(r.med)}">${coPmvPc(r.med)}<small>가중 ${coPmvPc(r.wavg)}</small></td></tr>`;
+  }).join("");
+  return `<h3 class="etfh cosmvh">같은 섹터 회사들의 최근 등락 <small>${esc(nm0)} · ${o.n}곳 · ${esc(X.snap.as_of.slice(5).replace("-", "/"))} 종가</small></h3>`
+    + `<div class="tbl fintbl copmv cosmv"><table aria-label="같은 섹터 회사들의 최근 등락 견줌"><thead><tr><th>기간</th><th>${esc(s)}</th><th>같은 산업 가운데</th><th>섹터 가운데</th></tr></thead><tbody class="num">${rows}</tbody></table></div>`
+    + `<p class="foot">시장 탐색 목록에서 ${esc(nm0)} 섹터로 분류된 주식(ETF 제외) 전체를 위 산업 칸과 같은 방법으로 셌습니다(회사 한 곳 한 번, 따로 확인이 필요한 종목 · 값 없는 종목 뺌, 분할 조정, 배당 미반영). "섹터보다"는 섹터 가운데 값과의 차이(%p)입니다. "같은 산업 가운데"는 위 칸의 가운데 값입니다. "가중"은 시가총액 가중 평균입니다. 목록(S&amp;P 500 · 나스닥 100 중심)에 없는 회사는 섹터 셈에 들지 않습니다. 지난 등락을 견준 것일 뿐 앞으로의 움직임이나 매수 · 매도 추천이 아니며 순위도 아닙니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSecMoveOf });
+
 function paintCompany() {
   const box = $("xCoView"); if (!box || !CO.sym) return;
   const s = CO.sym, u = X.data, ow = typeof clsOwnOf === "function" ? clsOwnOf(u, s) : null, x = u ? u.items.find(v => v.sym === s) : null, b = books[s];
@@ -1152,8 +1186,10 @@ function paintCompany() {
         <div class="xacts coacts">${list.length > CO.shown ? `<button type="button" class="wbtn" data-co="more">${Math.min(10, list.length - CO.shown)}개 더 보기</button>` : ""}<button type="button" class="wbtn" data-co="ind">시장 탐색에서 이 산업만 보기</button></div>
         <p class="foot">시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
       try { peers += coPeerMoveSection(s, list); } catch (e) {}
+      try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 같은 섹터 전체
     } else if (px.industry) {
       peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(px.industry)})의 다른 종목이 없습니다.</p>`;
+      try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 산업에 혼자여도 섹터 견줌은 보임
     }
   }
   const back = coBackLabel(CO.from);
@@ -1215,6 +1251,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".etfcc dd{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.etfcc dd small.etfsv{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etfcc dd small.etfsvu{color:var(--ma20)}.etfcc dd small.etfsvd{color:var(--ma5)}.tbl.fintbl.etfmv th:first-child,.tbl.fintbl.etfmv td:first-child{width:31%}.etfmv td .etftk{margin:0}.cofacts small.etfaum{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.cofacts small.etfaum.far{color:var(--ma5)}"
     // 2027-01-01 03:31 같은 산업 회사들의 최근 등락(coPeerMoveSection)
     + ".tbl.fintbl.copmv th:first-child,.tbl.fintbl.copmv td:first-child{width:22%}.tbl.fintbl.copmv td small{white-space:nowrap}.cosoon.copmve{font-size:12.5px;line-height:1.6}.cosoon.copmve b{font-weight:600}"
+    // 2027-01-01 03:50 같은 섹터 회사들의 최근 등락(coSecMoveSection)
+    + ".tbl.fintbl.copmv.cosmv td small{display:block;white-space:normal;word-break:keep-all}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
