@@ -268,11 +268,11 @@ function ekMoveLine(mv, day) {
   if (!mv || (!mv.r5 && !mv.r21)) return "";
   const pc = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%";
   const part = (lab, xs, cls) => !xs || !xs.length ? `<span class="smvr"><small>${lab}</small> 없음</span>`
-    : `<span class="smvr"><small>${lab}</small> ` + xs.map(x => `<b>${esc(x.sym)}</b> <b class="num ${cls}">${pc(x.v)}</b>`).join(" · ") + `</span>`;
+    : `<span class="smvr"><small>${lab}</small> ` + xs.map(x => `<span class="smvp"><button type="button" class="smvb" data-smvco="${esc(x.sym)}" title="${esc(x.sym)} 종목 정보">${esc(x.sym)}</button> <b class="num ${cls}">${pc(x.v)}</b></span>`).join(" · ") + `</span>`;   // 21:31 티커 단추 → 종목 정보(sectors.js 의 #xSecView 듣기)
   const per = (lab, m) => !m ? "" : part(lab + " 오름", m.up, "up") + part(lab + " 내림", m.dn, "down");
   return `<div class="stop smv ekmv"><small>많이 오른 · 내린 ETF${day ? " (" + esc(day) + " 종가 기준)" : ""}</small>${per("5거래일", mv.r5)}${per("21거래일", mv.r21)}</div>`;
 }
-const EK_MV_NOTE = " '많이 오른 · 내린 ETF'는 그 종류 ETF(확인 중인 ETF 뺌, '같은 지수 ETF 한 번만 세기'가 켜져 있으면 묶음의 대표만)를 5거래일 · 21거래일 등락률 순으로 늘어놓아 오른 ETF 위 3개, 내린 ETF 아래 3개를 적은 것으로(0%는 넣지 않음), 지난 등락을 옮긴 것일 뿐 추천이나 앞으로의 움직임이 아닙니다.";
+const EK_MV_NOTE = " '많이 오른 · 내린 ETF'는 그 종류 ETF(확인 중인 ETF 뺌, '같은 지수 ETF 한 번만 세기'가 켜져 있으면 묶음의 대표만)를 5거래일 · 21거래일 등락률 순으로 늘어놓아 오른 ETF 위 3개, 내린 ETF 아래 3개를 적은 것으로(0%는 넣지 않음), 지난 등락을 옮긴 것일 뿐 추천이나 앞으로의 움직임이 아닙니다. 티커를 누르면 그 ETF 종목 정보가 열립니다.";
 
 // ── 펼친 ETF 줄 정렬 (2026-12-29 17:50 개발 작업, 17:31 ★ 메모의 남은 후보) ──
 // 새 계산은 없다 — ekEtfVol(17:31) · 시세 요약의 r5 · r21 을 크기 순으로 늘어놓을 뿐이다. 값이 없는 ETF 는 맨 뒤(원래 순서 그대로).

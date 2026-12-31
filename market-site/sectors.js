@@ -170,11 +170,13 @@ function secMoveLine(mv, day) {
   if (!mv || (!mv.r5 && !mv.r21)) return "";
   const pc = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%";
   const part = (lab, xs, cls) => !xs || !xs.length ? `<span class="smvr"><small>${lab}</small> 없음</span>`
-    : `<span class="smvr"><small>${lab}</small> ` + xs.map(x => `<b>${esc(x.sym)}</b> <b class="num ${cls}">${pc(x.v)}</b>`).join(" · ") + `</span>`;
+    : `<span class="smvr"><small>${lab}</small> ` + xs.map(x => `<span class="smvp"><button type="button" class="smvb" data-smvco="${esc(x.sym)}" title="${esc(x.sym)} 기업 정보">${esc(x.sym)}</button> <b class="num ${cls}">${pc(x.v)}</b></span>`).join(" · ") + `</span>`;
   const per = (lab, m) => !m ? "" : part(lab + " 오름", m.up, "up") + part(lab + " 내림", m.dn, "down");
   return `<div class="stop smv"><small>많이 오른 · 내린 회사${day ? " (" + esc(day) + " 종가 기준)" : ""}</small>${per("5거래일", mv.r5)}${per("21거래일", mv.r21)}</div>`;
 }
-const SEC_MV_NOTE = " '많이 오른 · 내린 회사'는 이 묶음 회사(같은 회사 한 번 · 확인 중인 종목 뺌)를 5거래일 · 21거래일 등락률 순으로 늘어놓아 오른 회사 위 3곳, 내린 회사 아래 3곳을 적은 것으로(0%는 넣지 않음), 지난 등락을 옮긴 것일 뿐 추천이나 앞으로의 움직임이 아닙니다.";
+// 2026-12-31 21:31 개발 작업: 티커가 단추(button.smvb data-smvco)가 되어 누르면 그 회사 기업 정보(company.js openCompany)가 열린다.
+//  ETF 종류 카드(etfkind.js ekMoveLine)도 같은 단추를 쓰고, 누름은 아래 #xSecView 공통 듣기에서 받는다. "← 섹터 비교로" 로 돌아온다.
+const SEC_MV_NOTE = " '많이 오른 · 내린 회사'는 이 묶음 회사(같은 회사 한 번 · 확인 중인 종목 뺌)를 5거래일 · 21거래일 등락률 순으로 늘어놓아 오른 회사 위 3곳, 내린 회사 아래 3곳을 적은 것으로(0%는 넣지 않음), 지난 등락을 옮긴 것일 뿐 추천이나 앞으로의 움직임이 아닙니다. 티커를 누르면 그 회사 기업 정보가 열립니다.";
 // 정렬: "cap" 시가총액 합 큰 순, "n" 종목 많은 순, "median" 가운데 값 큰 순,
 // "r5w"/"r21w" 5·21거래일 시가총액 가중 수익률 높은 순("-asc" 가 붙으면 낮은 순, 값이 없으면 맨 뒤). 분류 미확인은 늘 맨 끝.
 function sortSectors(rows, by) {
@@ -365,6 +367,7 @@ function fillSecSort(ok) {
 }
 if (typeof document !== "undefined") { const st = document.createElement("style");
   st.textContent = ".sret{display:flex;flex-direction:column;gap:2px;padding:0 14px;font-size:12px;color:var(--soft)}.sret b{font-weight:600}.sret small{font-size:11.5px;color:var(--muted)}.sret .up{color:var(--up)}.sret .down{color:var(--down)}.svol small{white-space:nowrap}.sdvtop .sdvgo{flex-basis:100%;margin-top:2px}"
+    + ".smv .smvb{font:inherit;font-weight:600;color:var(--ma20);background:none;border:1px solid var(--line);border-radius:8px;padding:2px 8px;margin:2px 0;min-height:32px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2;cursor:pointer;vertical-align:middle}.smv .smvp{display:inline-block;white-space:nowrap}"
     + ".sflow{display:flex;flex-direction:column;gap:6px;padding:0 14px}.sflow small{font-size:11.5px;color:var(--muted)}.sfbar{display:flex;justify-content:space-between;height:6px;border-radius:3px;overflow:hidden;background:var(--line)}.sfbar i{display:block;height:100%}.sfbar .u{background:var(--up)}.sfbar .d{background:var(--down)}"
     + ".sfbtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.sfbtns button{display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:12px;color:var(--soft);text-align:left}.sfbtns b{font-weight:600;font-size:13px;color:var(--ink)}.sfbtns button:disabled{opacity:.45}";
   document.head.appendChild(st); }
@@ -372,6 +375,7 @@ if (typeof document !== "undefined") { const st = document.createElement("style"
 if (typeof document !== "undefined") {
   $("sSort").addEventListener("change", e => { SEC.sort = e.target.value; paintSectors(); });
   $("xSecView").addEventListener("click", e => { const b = e.target.closest("button[data-sflow]"); if (b) { secFlowGo(b.dataset.skind, b.dataset.sid, b.dataset.sflow); return; }
+    const mv = e.target.closest("button[data-smvco]"); if (mv) { if (typeof openCompany === "function") openCompany(mv.dataset.smvco); return; }   // 많이 오른 · 내린 회사 · ETF 티커(21:31)
     const g = e.target.closest("button[data-sdv]"); if (g) secDvGo(g.dataset.sdv, g.dataset.sid); });   // 섹터 · 테마 카드 공통
   $("sList").addEventListener("click", e => {
     const open = e.target.closest("button[data-sopen]");
