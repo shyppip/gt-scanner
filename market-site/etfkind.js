@@ -21,9 +21,22 @@ function ekAgg(pairs) {
   return {
     wavg: wsum > 0 ? ws.reduce((s, p) => s + p.w * p.v, 0) / wsum : null,
     median: vs.length % 2 ? vs[m] : (vs[m - 1] + vs[m]) / 2,
-    up: ok.filter(p => p.v > 0).length, down: ok.filter(p => p.v < 0).length, n: ok.length
+    up: ok.filter(p => p.v > 0).length, down: ok.filter(p => p.v < 0).length, n: ok.length,
+    ...ekIqr(vs)   // 2026-12-31 18:31: 가운데 절반(ETF EK_IQR_MIN 개 미만이면 null)
   };
 }
+// ── 가운데 절반 (2026-12-31 18:31 개발 작업, 로드맵 S — 섹터 · 테마 카드의 "가운데 절반"(sectors.js 17:12)과 짝) ──
+// 종류 안 ETF 등락률의 아래 25% ~ 위 25% 자리(사분위 범위). 셈은 sectors.js 의 secQuantile 을 그대로 쓰고(선형 보간, p=0.5 면 가운데 값과 같음),
+// 섹터와 같은 기준 SEC_IQR_MIN(8) 개 미만이면 null. 운용자산 무게는 주지 않는다(ETF 하나 = 한 표). "같은 지수 ETF 한 번만 세기"를 켜면 묶음 대표 하나만 센다.
+// 폭이 좁으면 그 종류 ETF 들이 함께 움직였고 넓으면 갈렸다는 뜻 — 지난 등락의 흩어짐일 뿐 앞으로의 범위가 아니다.
+const EK_IQR_MIN = 8;
+function ekIqr(vals) {
+  const min = typeof SEC_IQR_MIN === "number" ? SEC_IQR_MIN : EK_IQR_MIN;
+  if (typeof secQuantile !== "function" || !vals || vals.length < min) return { q1: null, q3: null };
+  return { q1: secQuantile(vals, 0.25), q3: secQuantile(vals, 0.75) };
+}
+const EK_IQR_NOTE = " '가운데 절반'은 그 종류 ETF 등락률을 작은 것부터 늘어놓았을 때 아래 25% ~ 위 25% 자리 사이(사분위 범위, 운용자산 무게 없이 ETF 하나를 한 번씩)로, 폭이 좁으면 ETF 들이 함께 움직였고 넓으면 갈렸다는 뜻입니다(ETF 8개 미만인 종류는 적지 않음). 지난 등락의 흩어짐일 뿐 앞으로의 범위가 아닙니다.";
+const ekIqrText = q => (typeof secIqrText === "function" ? secIqrText(q) : "");
 // ── 같은 지수 ETF 한 번만 세기 (2026-12-26 23:13 개발 작업, 22:50 · 21:10 메모의 다음 후보) ──
 // 펀드 정식 이름에 같은 지수(또는 같은 자산) 이름이 적힌 ETF 를 한 묶음으로 본다. 이름 기준이라 실제 추종 지수와 다를 수 있다(화면에 적음).
 // 애매한 이름(예: "Core MSCI EAFE" — IEFA 는 EAFE IMI, EFA 는 EAFE 라 다른 지수)은 일부러 묶지 않는다. 규칙에 없으면 묶지 않는다(지어내지 않음).
@@ -230,7 +243,7 @@ function ekMemSortRow(r, snapOk) {
 function ekCard(r, snapOk, ref) {
   const id = esc(r.id), opened = EK.open === r.id;
   const line = (lab, q, refv) => !q ? `<span>${lab} <b>값 없음</b></span>`
-    : `<span>${lab} <b class="num ${ekTone(q.wavg)}">${ekPc(q.wavg)}</b> <small>가중</small> · <b class="num ${ekTone(q.median)}">${ekPc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}</small>`
+    : `<span>${lab} <b class="num ${ekTone(q.wavg)}">${ekPc(q.wavg)}</b> <small>가중</small> · <b class="num ${ekTone(q.median)}">${ekPc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}${lab !== "전일 대비" && ekIqrText(q) ? " · " + ekIqrText(q) : ""}</small>`
       + (refv != null && q.wavg != null ? ` <small>· <span class="eknb">SPY 대비 ${ekPc(q.wavg - refv).replace("%", "%p")}</span></small>` : "") + `</span>`;
   let ret = "";
   if (snapOk && r.noavg) ret = `<div class="sret"><span><small>오르는 쪽 · 내리는 쪽 · 배수가 섞여 있어 평균을 내지 않습니다. 아래 "ETF 펼치기"에서 하나씩 보세요.</small></span></div>`;
@@ -318,7 +331,7 @@ function ekPaint(on) {
   foot.textContent = "ETF 종류는 운용사 · 거래소의 공식 분류가 아니라 출처(" + (D.etf_source || "etfdb") + ")에 적힌 펀드 정식 이름에 든 낱말로 나눈 것입니다(이름으로 못 나누면 '이름으로 못 나눔'). "
     + "운용자산은 같은 출처의 " + (D.etf_seen_utc ? D.etf_seen_utc + " UTC " : "") + "저장본 값이며 기준일은 출처에 적혀 있지 않습니다. 운용자산 100위 밖의 ETF(SOXL 등)는 들어 있지 않습니다. "
     + (snapOk ? "기간 수익률: " + X.snap.as_of + " 종가를 5거래일 · 21거래일 전 종가와 견준 값(분할 조정, 분배금 미반영), 출처는 시세 요약(" + (X.snap.source || "Alpaca") + "). "
-      + "'가중'은 ETF 마다 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균에서 SPY 의 같은 기간 등락률을 뺀 값(%p)입니다. " + (EK.dedupe ? EKD_NOTE_ON : EKD_NOTE_OFF) + (vAll ? EK_VOL_NOTE + EK_DVTOP_NOTE : "") + " "
+      + "'가중'은 ETF 마다 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균에서 SPY 의 같은 기간 등락률을 뺀 값(%p)입니다. " + (EK.dedupe ? EKD_NOTE_ON : EKD_NOTE_OFF) + (st.rows.some(r => r.ret && (ekIqrText(r.ret.r5) || ekIqrText(r.ret.r21))) ? EK_IQR_NOTE : "") + (vAll ? EK_VOL_NOTE + EK_DVTOP_NOTE : "") + " "
       + "레버리지 · 인버스는 평균을 내지 않습니다. 40% 넘게 움직여 확인 중인 ETF 는 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않으며 매수 · 매도 추천이 아닙니다."
       : (X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 기간 수익률은 보이지 않습니다." : "기간 수익률은 시세 요약을 읽으면 함께 보입니다."))
     + (EKF.state === "ok" ? " 총보수(1년): 확인된 출처 값만 — 같은 지수 묶음 15개는 data/etf_fees.json(Bigdata.com ETF 요약, 원자료 FMP, 2026-12-26 UTC 받음), 그 밖은 ETF 구성 칸 파일(같은 출처, 2026-12-19 UTC 받음). 기준일은 출처에 없고, 운용사 공식 공시와 대조하지 않았습니다. 수집하지 않은 ETF 가 많아 종류별 평균은 내지 않습니다. 총보수는 등락률에 이미 들어 있습니다(따로 빼지 않음)."
@@ -451,4 +464,4 @@ if (typeof document !== "undefined") (() => {
     box.hidden = !rows.length; fill();
   };
 })();
-if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells };
+if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells, ekIqr, ekIqrText, EK_IQR_MIN };
