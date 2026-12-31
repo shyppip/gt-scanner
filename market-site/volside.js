@@ -4,6 +4,7 @@
 // 지난 거래를 나눠 센 것일 뿐 — 신호 · 확률 · 예측 · 점수 · 매수·매도 판단을 만들지 않는다. 커넥터를 부르지 않고 글자는 textContent 로만 넣는다.
 // "이 몫이 높았던 날 · 낮았던 날 뒤"는 고정 규칙 7절대로 그날까지의 자료만으로 높고 낮음을 정하고 그 뒤 h 거래일을 센 검증이다(기준 3분의 1은 결과를 보기 전에 정한 값 — 결과를 보고 바꾸지 말 것).
 // "실적 발표가 낀 때를 빼면": 결과 기간(그날 다음 날 ~ h 거래일 뒤) 안에 그 종목의 실적 발표가 종가에 처음 반영되는 날이 있으면 뺀다. 나누는 셈은 sqzview.js 의 sqzEarnMarks · sqzEarnSplit, 발표일은 earnmove.js 의 window.emvDays 를 같이 쓴다. 몫의 위치(높음 · 낮음)는 빼기 전 그대로다.
+// 2026-12-31 14:10: "장세를 나눠 보면" 표의 시장 장세를 SPY 200일선으로(vsdMktPick · vsdMktRows — books 에 SPY 가 없으면 nextday.js 가 읽은 data/SPY.csv, 못 읽으면 예전처럼 QQQ). 표 아래 설명에 어느 종목인지 적음.
 // trailview.js 바로 뒤에 불러온다. vsdRows · vsdOne · vsdHist · vsdCalc · vsdAfter · vsdEarn · vsdTest · vsdReg 는 node 로 테스트할 수 있다.
 const VSD_NS = [20, 60, 120], VSD_YEAR = 252, VSD_HMIN = 60;
 const vsdPick = v => (VSD_NS.includes(+v) ? +v : 60);
@@ -69,15 +70,25 @@ function vsdTest(res, h) {
   const front = vsdGap(res.filter(x => x.e <= cut)), back = vsdGap(res.filter(x => x.d >= cut)), few = Math.min(hi.ds, lo.ds) < VSD_NMIN, ci = few ? null : vsdBoot(res, h);
   return { hi, lo, all, gap, ci, front, back, cut, d0: D[0], d1: D[D.length - 1], word: few || !ci ? "few" : ci[0] <= 0 && ci[1] >= 0 ? "none" : front == null || back == null || front * gap <= 0 || back * gap <= 0 ? "flip" : "yes" };
 }
-// 국면별: 시장 = 그날 QQQ 종가가 그날까지 200일 평균 위/아래(SPY 저장 자료가 없어 QQQ), 흔들림 = 그 종목 20일 변동성이 그 앞 값들의 가운데 값보다 큼/작음. 둘 다 그날까지의 자료만
-function vsdReg(res, rowsOf, mktRows, h) {
-  const M = {}, q = vsdRows(mktRows); let sum = 0; q.forEach((x, i) => { sum += x.c; if (i >= 200) sum -= q[i - 200].c; if (i >= 199) M[x.d] = x.c > sum / 200; });
+// 국면별: 시장 = 그날 mSym(SPY, 없으면 QQQ — 고정 규칙 7-8) 종가가 그날까지 200일 평균 위/아래, 흔들림 = 그 종목 20일 변동성이 그 앞 값들의 가운데 값보다 큼/작음. 둘 다 그날까지의 자료만
+//   mSym 을 주지 않으면 예전처럼 "QQQ"(avgfrom.js · sqzview.js · stopzone.js 는 아직 books.QQQ 를 줌). 시장 일봉은 거래량이 없어도 됨(data/SPY.csv 는 {d, c} 만 있음 — vsdMktRows)
+function vsdReg(res, rowsOf, mktRows, h, mSym) {
+  const ms = typeof mSym === "string" && mSym ? mSym : "QQQ", M = {}, q = vsdMktRows(mktRows); let sum = 0; q.forEach((x, i) => { sum += x.c; if (i >= 200) sum -= q[i - 200].c; if (i >= 199) M[x.d] = x.c > sum / 200; });
   const V = {}; [...new Set(res.map(x => x.s))].forEach(s => { const R = vsdRows(rowsOf(s)), rv = R.map((_, i) => { if (i < 20) return null; const l = []; for (let k = i - 19; k <= i; k++) l.push(Math.log(R[k].c / R[k - 1].c)); const m = l.reduce((a, b) => a + b, 0) / 20; return Math.sqrt(l.reduce((a, b) => a + (b - m) ** 2, 0) / 19); });
     // md[i] = rv[20..i) 의 가운데 값. 날마다 다시 줄 세우지 않고, 줄 세운 목록에 하루씩 끼워 넣는다. 값은 vsdMed(rv.slice(20, i)) 와 같다(2026-12-25 속도 개선)
     const md = [], L = []; for (let i = 20; i < rv.length; i++) { const m = L.length; md[i] = m < VSD_HMIN ? null : m % 2 ? L[(m - 1) / 2] : (L[m / 2 - 1] + L[m / 2]) / 2; let a = 0, b = m; while (a < b) { const c = (a + b) >> 1; if (L[c] <= rv[i]) a = c + 1; else b = c; } L.splice(a, 0, rv[i]); }
     V[s] = i => (md[i] == null || rv[i] == null ? null : rv[i] > md[i]); });
   const vol = new Map(res.map(x => [x, V[x.s](x.t)])), cell = f => { const g = res.filter(f); return { hi: vsdGrp(g.filter(x => x.z === "hi"), h), lo: vsdGrp(g.filter(x => x.z === "lo"), h) }; };
-  return [["QQQ 200일선 위", x => M[x.d] === true], ["QQQ 200일선 아래", x => M[x.d] === false], ["많이 흔들릴 때", x => vol.get(x) === true], ["덜 흔들릴 때", x => vol.get(x) === false]].map(([k, f]) => Object.assign({ k }, cell(f)));
+  return [[ms + " 200일선 위", x => M[x.d] === true], [ms + " 200일선 아래", x => M[x.d] === false], ["많이 흔들릴 때", x => vol.get(x) === true], ["덜 흔들릴 때", x => vol.get(x) === false]].map(([k, f]) => Object.assign({ k }, cell(f)));
+}
+// 2026-12-31 14:10: 장세 기준 시장 일봉 — 확정 종가만(실시간 줄 · 이상한 값 빼고), 거래량은 보지 않음. 오래된 날이 앞
+function vsdMktRows(rows) { return (Array.isArray(rows) ? rows : []).filter(x => x && !x.live && typeof x.d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.d) && isFinite(x.c) && x.c > 0).slice().sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)); }
+// 2026-12-31 14:10: 장세 기준 종목 고르기(고정 규칙 7-8) — SPY(books 에 있으면 그것, 없으면 nextday.js 가 읽어 둔 data/SPY.csv = spyRows) → 안 되면 QQQ.
+//   200일 평균을 낼 만큼(201일 이상) 있어야 고름. → {sym, rows} | null
+function vsdMktPick(bk, spyRows) {
+  const B = bk || {};
+  for (const s of ["SPY", "QQQ"]) { const r = vsdMktRows(B[s] && B[s].rows ? B[s].rows : s === "SPY" ? spyRows : null); if (r.length > 200) return { sym: s, rows: r }; }
+  return null;
 }
 // 실적 발표가 낀 때를 뺀 검증 → {raw 발표일을 아는 종목만으로 빼기 전, out 뺀 뒤(둘 다 vsdTest), inn 발표가 낀 때만 {hi, lo, all}, no [발표일을 모르는 종목]} 또는 null(뺄 것이 없거나 남는 것이 없음)
 // split = sqzview.js 의 sqzEarnSplit, marksOf(s) = 그 종목의 발표 자리(vsdRows 순서)
@@ -87,7 +98,7 @@ function vsdEarn(res, split, marksOf, h) {
 }
 // 셈한 것을 이름표(key)로 기억한다. 오래 안 쓴 것부터 버린다. 관심종목을 합친 셈은 어느 종목을 보든 같으므로 이름표에서 고른 종목을 빼면 종목을 바꿔도 다시 쓰인다(sqzview.js · stopzone.js 도 쓴다)
 function vsdCache(max) { const m = new Map(); return (key, make) => { let v; if (m.has(key)) { v = m.get(key); m.delete(key); } else v = make(); m.set(key, v); while (m.size > max) m.delete(m.keys().next().value); return v; }; }
-if (typeof module !== "undefined") module.exports = { vsdCache, vsdEarn, vsdMed, VSD_NS, vsdPick, vsdRows, vsdOne, vsdHist, vsdCalc, vsdAfter, vsdApart, vsdTimes, vsdGrp, vsdGap, vsdBoot, vsdTest, vsdReg, vsdWilson };
+if (typeof module !== "undefined") module.exports = { vsdMktRows, vsdMktPick, vsdCache, vsdEarn, vsdMed, VSD_NS, vsdPick, vsdRows, vsdOne, vsdHist, vsdCalc, vsdAfter, vsdApart, vsdTimes, vsdGrp, vsdGap, vsdBoot, vsdTest, vsdReg, vsdWilson };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "chart-vsd", NS = "http://www.w3.org/2000/svg"; let n = 60, h = 5; const keep = vsdCache(36); const E = { st: "idle", j: null };
@@ -125,9 +136,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   }
   // 이 몫이 높았던 날 · 낮았던 날 뒤: 이 종목과 관심종목 전체를 나란히. 셈은 종목 · 기간 · 마지막 날이 같으면 다시 하지 않는다
   function after(box, sym, list) {
-    const syms = list.includes(sym) ? list : [sym].concat(list), key = [n, h, E.st, books.QQQ ? books.QQQ.rows.length : 0].concat(syms.map(s => s + ":" + books[s].rows.length + ":" + (vsdRows(books[s].rows).slice(-1)[0] || {}).d + ":" + (vsdRows(books[s].rows).slice(-1)[0] || {}).c)).join("|");
-    const q = books.QQQ && books.QQQ.rows, ok = E.st === "ok", res = keep("r|" + key, () => syms.map(s => vsdAfter(books[s].rows, n, h, s))), me = res[syms.indexOf(sym)], used = syms.filter((_, i) => res[i].length), many = used.length > 1;
-    const A = !many ? {} : keep("a|" + key, () => { const all = [].concat(...res); return { earn: ok ? vsdEarn(all, sqzEarnSplit, marksOf, h) : null, all: vsdTest(all, h), reg: vsdReg(all, s => books[s].rows, q || [], h) }; });
+    // 장세 기준(2026-12-31 14:10): SPY 는 관심종목 목록에 없어 books 에 없으므로 nextday.js 가 data/SPY.csv 를 읽어 둔 NXDS.spy 를 씀. 아직이면 읽기를 부탁하고 다 읽으면 이 칸을 다시 그림
+    let spy = null; try { if (typeof NXDS !== "undefined" && NXDS) { if (typeof nxdSpyLoad === "function") nxdSpyLoad(paint); spy = Array.isArray(NXDS.spy) ? NXDS.spy : null; } } catch (e) { spy = null; }
+    const mk = vsdMktPick(books, spy);
+    const syms = list.includes(sym) ? list : [sym].concat(list), key = [n, h, E.st, mk ? mk.sym + ":" + mk.rows.length + ":" + mk.rows[mk.rows.length - 1].d : "-"].concat(syms.map(s => s + ":" + books[s].rows.length + ":" + (vsdRows(books[s].rows).slice(-1)[0] || {}).d + ":" + (vsdRows(books[s].rows).slice(-1)[0] || {}).c)).join("|");
+    const ok = E.st === "ok", res = keep("r|" + key, () => syms.map(s => vsdAfter(books[s].rows, n, h, s))), me = res[syms.indexOf(sym)], used = syms.filter((_, i) => res[i].length), many = used.length > 1;
+    const A = !many ? {} : keep("a|" + key, () => { const all = [].concat(...res); return { earn: ok ? vsdEarn(all, sqzEarnSplit, marksOf, h) : null, all: vsdTest(all, h), reg: mk ? vsdReg(all, s => books[s].rows, mk.rows, h, mk.sym) : null }; });
     const O = !me.length ? {} : keep("m|" + sym + "|" + key, () => ({ earn: ok ? vsdEarn(me, sqzEarnSplit, marksOf, h) : null, me: vsdTest(me, h) }));
     const M = { earn: (many ? A.earn : O.earn) || null, earnMe: (many && O.earn) || null, me: O.me || null, all: A.all || null, used, reg: A.reg || null };
     const pp = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v * 100).toFixed(1) + "%p", r0 = v => Math.round(v * 100) + "%";
@@ -144,7 +158,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       cols.forEach(([, X]) => { const G = X && X[z], td = add(tr, "td", G && G.n ? r0(G.up) : "–", "num"); if (!G || !G.n) return; add(td, "small", "가운데 " + pct(G.med) + " · " + G.n.toLocaleString("en-US") + "일"); add(td, "small", "안 겹치게 " + G.an + "번" + (G.ds < VSD_NMIN ? " 표본 부족" : " " + r0(G.aup) + (G.ci ? " (" + r0(G.ci[0]) + "~" + r0(G.ci[1]) + ")" : ""))); }); });
     earnPart(box, sym, M, verdict, pp, r0);
     if (M.reg) { add(box, "p", "장세를 나눠 보면 (관심종목 합쳐서)", "vdh"); const t2 = add(box, "table", null, "vdaft"); t2.setAttribute("aria-label", "장세별 오른 비율"); const h2 = add(add(t2, "thead"), "tr"); ["그날 장세", "높은 쪽 뒤", "낮은 쪽 뒤"].forEach(a => { add(h2, "th", a).scope = "col"; });
-      const b2 = add(t2, "tbody"); M.reg.forEach(x => { const tr = add(b2, "tr"); add(tr, "th", x.k).scope = "row"; [x.hi, x.lo].forEach(G => { const td = add(tr, "td", G.ds < VSD_NMIN ? "표본 부족" : r0(G.up), G.ds < VSD_NMIN ? "" : "num"); add(td, "small", G.n.toLocaleString("en-US") + "일 · 시기 " + G.ds + "번"); }); }); }
+      const b2 = add(t2, "tbody"); M.reg.forEach(x => { const tr = add(b2, "tr"); add(tr, "th", x.k).scope = "row"; [x.hi, x.lo].forEach(G => { const td = add(tr, "td", G.ds < VSD_NMIN ? "표본 부족" : r0(G.up), G.ds < VSD_NMIN ? "" : "num"); add(td, "small", G.n.toLocaleString("en-US") + "일 · 시기 " + G.ds + "번"); }); });
+      add(box, "small", "시장 장세 = 그날 " + (mk.sym === "SPY" ? "SPY(S&P 500 추종 ETF, 저장 일봉)" : "QQQ(나스닥 100 추종 ETF — SPY 저장 일봉(data/SPY.csv)을 아직 못 읽어 대신 씀)") + " 종가가 그날까지 200거래일 평균보다 위인지 · 아래인지(그날까지의 자료만). 200거래일이 안 되는 앞쪽 날은 위 · 아래 어디에도 넣지 않았습니다. 흔들림 = 그 종목 최근 20거래일 변동성이 그 앞 날들의 가운데 값보다 큰지 · 작은지."); }
     const X = M.all || M.me; add(box, "small", ymd(X.d0) + " ~ " + ymd(X.d1) + "의 날마다, 그날까지의 자료만으로 몫의 위치를 정하고(앞선 60 ~ 251거래일과 견줌) 그 " + h + "거래일 뒤 종가를 셌습니다. 3분의 1이라는 기준은 결과를 보기 전에 정했습니다. 관심종목은 같은 날 함께 움직이는 일이 많아 합쳐도 서로 독립이 아닙니다. 안 겹치게 = 종목마다 결과 기간이 겹치지 않게 고른 날, 시기 = 종목이 달라도 같은 때는 한 번으로 센 수(" + VSD_NMIN + "번이 안 되면 표본 부족). "
       + "95% 구간은 날짜를 " + h + "일씩 묶어 1,000번 다시 뽑은 값입니다. 기간 단추를 바꿔 가며 여러 번 보면 우연히 차이가 나 보이는 때가 생깁니다. 지금 고른 관심종목의 기록이라 다른 종목에도 맞는다고 볼 수 없습니다.");
   }
