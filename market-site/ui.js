@@ -30,10 +30,19 @@ const CONN_KIND = {
 function connCode(e) { return e == null ? "" : typeof e === "string" ? e : e.code ? String(e.code) : ""; }
 function connKind(code) { const c = connCode(code), k = Object.prototype.hasOwnProperty.call(CONN_KIND, c) ? CONN_KIND[c] : null; return typeof k === "string" ? k : /^(?:relay_http|alpaca)_(?:429|5\d\d)$/.test(c) ? "busy" : "other"; }
 function connStop(code) { const k = connKind(code); return k === "off" || k === "pick" || k === "expired" || k === "denied" || k === "blocked" || k === "site"; }
+/* connCodeNet(e) → connCode 와 같되, 코드가 비었고 e 가 오류 객체면 netCodeOf(netcode.js)로 network · offline 을 찾아 준다. netcode.js 가 없으면 connCode 그대로. */
+function connCodeNet(e) {
+  const c = connCode(e); if (c || !e || typeof e !== "object" || typeof netCodeOf !== "function") return c;
+  try { return netCodeOf(e, typeof navigator !== "undefined" ? navigator.onLine : undefined) || ""; } catch (x) { return ""; }
+}
+/* connMsgClean(m) → 안내에 붙일 원문 한 조각: 빈칸 하나로 · < > & 지움 · 25자 넘는 영숫자 덩어리는 "…(n자)" · 70자까지. */
+function connMsgClean(m) { return String(m == null ? "" : m).replace(/\s+/g, " ").replace(/[<>&]/g, "").replace(/[A-Za-z0-9_\-]{25,}/g, t => "…(" + t.length + "자)").trim().slice(0, 70); }
 function connWhy(server, e, opt) {
-  const o = opt || {}, c = connCode(e), k = connKind(c), name = String(server || "커넥터").slice(0, 40);
+  // 2026-12-31 11:50 개발 작업: 코드 없이 온 브라우저 오류("Failed to fetch" 등)도 netcode.js 의 netCodeOf 로 network · offline 으로 읽어 같은 형식 안내를 보인다(모든 카드 공통).
+  //   남는 원문은 < > & 를 지우고 25자 넘는 영숫자 덩어리(토큰 같은 것)는 "…(n자)"로 가린다 — odds.js odWhy 와 같은 규칙.
+  const o = opt || {}, c = connCodeNet(e), k = connKind(c), name = String(server || "커넥터").slice(0, 40);
   const again = o.again ? String(o.again) : "다시 누르면";
-  const msg = e && typeof e === "object" && e.message ? String(e.message).replace(/\s+/g, " ").slice(0, 70) : "";
+  const msg = e && typeof e === "object" && e.message ? connMsgClean(e.message) : "";
   let state, fix;
   if (k === "off") { state = "연결 안 됨"; fix = "Claude 설정의 커넥터에서 " + name + " 를 연결해 주세요."; }
   else if (k === "pick") { state = "같은 이름의 커넥터가 여러 개"; fix = "Claude 가 띄우는 창에서 쓸 것 하나를 골라 주세요."; }

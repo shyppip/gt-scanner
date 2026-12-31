@@ -197,9 +197,9 @@ if (typeof document !== "undefined") (function () {
         ev[ser] = (body && body.events || []).map(e => ({ t: e.event_ticker, m: (e.markets || []).map(m => ({ ticker: m.ticker, yes_sub_title: m.yes_sub_title, floor_strike: m.floor_strike, yes_bid_dollars: m.yes_bid_dollars, yes_ask_dollars: m.yes_ask_dollars, last_price_dollars: m.last_price_dollars, close_time: m.close_time, pb: m.previous_yes_bid_dollars, pa: m.previous_yes_ask_dollars, v24: m.volume_24h_fp })) }));
       }
       K.ev = ev; K.at = Date.now(); K.err = ""; K.stop = false; try { localStorage.setItem("cal-kx", JSON.stringify({ at: K.at, ev })); } catch (e) {} try { dispatchEvent(new Event("cal-kx")); } catch (e) {}
-    } catch (e) {   // 2026-12-19 13:51 개발 작업: 실패를 조용히 넘기지 않고 다른 카드와 같은 형식(ui.js 의 connWhy)으로 일정 탭에 보인다
+    } catch (e) {   // 2026-12-31 11:50 개발 작업: 코드가 없어도 connWhy 로(영어 원문 대신 같은 형식). 2026-12-19 13:51 개발 작업: 실패를 조용히 넘기지 않고 다른 카드와 같은 형식(ui.js 의 connWhy)으로 일정 탭에 보인다
       const code = e && e.code ? String(e.code) : "";
-      K.err = e && e.relay && typeof connRelayWhy === "function" ? connRelayWhy("Stock Relay", e.relay, { what: "Kalshi 확률", again: "'다시 받기'를 누르거나 1분 뒤" }) : code && typeof connWhy === "function" ? connWhy("Stock Relay", e, { again: "'다시 받기'를 누르면" }) : "받지 못했습니다(" + (code || String(e && e.message || e).replace(/\s+/g, " ").slice(0, 60)) + "). 잠시 뒤 다시 받습니다.";
+      K.err = e && e.relay && typeof connRelayWhy === "function" ? connRelayWhy("Stock Relay", e.relay, { what: "Kalshi 확률", again: "'다시 받기'를 누르거나 1분 뒤" }) : typeof connWhy === "function" ? connWhy("Stock Relay", e, { again: "'다시 받기'를 누르면" }) : "받지 못했습니다(" + (code || String(e && e.message || e).replace(/\s+/g, " ").slice(0, 60)) + "). 잠시 뒤 다시 받습니다.";
       if (code && (typeof connStop === "function" ? connStop(code) : /not_connected|reauth|denied|not_in_manifest|approval_required|policy|cancel|not_granted|selection_required/.test(code))) K.stop = true;
     }
     finally { K.busy = false; if (typeof currentTab !== "undefined" && currentTab === "calendar") render();
