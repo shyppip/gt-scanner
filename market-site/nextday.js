@@ -15,6 +15,7 @@
 // 2026-12-29 20:50: 그 칸 맨 아래 "200일선 위 날만 · 200일선 아래 날만" 단추(.nxdrgo, data-n = 기간 · data-g = hi|lo) — nxdcmp.js 가 듣고 비교 탭 표를 같은 기간 · 같은 국면으로 연다.
 //   (nxdMkt · nxdCondReg, 앞을 보지 않음 — odds.js odRegime 과 같은 200일 방식). 200일이 쌓이기 전 날은 "빠짐"으로 센다. 국면 기준(200일)도 관습값 고정.
 // 2026-12-29 21:10: 그 아래 "흔들림 국면별로 나눠 보기"(접어 둠) — 조건이 된 날 SPY(없으면 QQQ) 최근 20거래일 변동성이 그날까지 1년(252거래일) 중앙값보다 큰지(nxdVolMkt). 21:31: 그 칸에도 비교 탭 단추(.nxdrgo data-g = vhi|vlo).
+// 2026-12-31 13:31: 국면 기준 SPY 를 books 에 없을 때 data/SPY.csv 에서 한 번 읽음(nxdSpyCsv · nxdSpyLoad · nxdMktPick · NXDS) — 그동안 SPY 가 books 에 없어 늘 QQQ 로 나뉘었음. 읽기 실패면 예전처럼 QQQ.
 // movesize.js(mvReturns) · bigmove.js 다음에 불러온다. nxdWilson · nxdCut · nxdCond · nxdAcf · nxdVr · nxdSame · nxdWord 는 node 로 테스트할 수 있다.
 const NXD_SPANS = [["1년", 252], ["전체", 0]], NXD_MIN = 60, NXD_LAGS = 5, NXD_Q = 5, NXD_WMIN = 10, NXD_Z = 1.96;
 // 95% 윌슨 구간(k / n). n 이 NXD_WMIN 보다 작으면 null
@@ -97,6 +98,33 @@ function nxdVolMkt(rows) {
   }
   return m;
 }
+// 2026-12-31 13:31: 시장 국면 기준 SPY 를 저장 일봉 data/SPY.csv 에서 한 번만 읽는다. SPY 는 관심종목 목록(index.json)에 없어 books 에 없고,
+//   그래서 그동안 국면 칸 · 비교 탭 표가 늘 QQQ 로 나뉘었다(odds.js odSpyLoad 와 같은 파일 · 같은 읽기 규칙, 그쪽은 함수 안이라 따로 둠).
+//   "date,open,high,low,close,volume"(새 날이 위) → [{d, c}] 오래된 날이 앞. 날짜 · 종가가 이상한 줄은 건너뜀
+function nxdSpyCsv(text) {
+  const out = [];
+  String(text == null ? "" : text).split(/\r?\n/).forEach((ln, i) => { const f = ln.split(","); if (!i || f.length < 5 || !/^\d{4}-\d{2}-\d{2}$/.test(f[0])) return; const c = +f[4]; if (isFinite(c) && c > 0) out.push({ d: f[0], c }); });
+  return out.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+}
+const NXDS = { spy: null, st: "", wait: [] };   // st: "" 안 읽음 · "loading" · "ok" · "failed". wait = 다 읽으면 다시 그릴 함수(칸마다 한 번)
+function nxdSpyLoad(again) {
+  if (typeof again === "function" && NXDS.wait.indexOf(again) < 0) NXDS.wait.push(again);
+  if (NXDS.st || typeof fetch !== "function") return; NXDS.st = "loading";
+  fetch("data/SPY.csv", { cache: "no-store" }).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }).then(tx => {
+    const r = nxdSpyCsv(tx); NXDS.spy = r.length > NXD_MA ? r : null; NXDS.st = NXDS.spy ? "ok" : "failed";
+    if (NXDS.spy) NXDS.wait.forEach(f => { try { f(); } catch (e) { /* 그 칸만 못 다시 그림 */ } });
+  }).catch(() => { NXDS.st = "failed"; });
+}
+// 국면 기준 종목 고르기(고정 규칙 7-8): SPY(books 에 있으면 그것, 없으면 읽어 둔 data/SPY.csv) → 안 되면 QQQ. make(rows) 가 null 이 아닌 첫 종목.
+//   → {sym, map} | null. make = nxdMkt(200일선) 또는 nxdVolMkt(흔들림)
+function nxdMktPick(bk, make, spyRows) {
+  const B = bk || {};
+  for (const s of ["SPY", "QQQ"]) {
+    const r = B[s] && B[s].rows ? B[s].rows : s === "SPY" ? spyRows : null, m = Array.isArray(r) ? make(r) : null;
+    if (m) return { sym: s, map: m };
+  }
+  return null;
+}
 // 국면별 nxdCond: 짝(전날 → 다음 날)을 전날(조건이 된 날)의 국면으로 나눈다. mkt[전날] 이 없으면 na 로 센다
 function nxdCondReg(rets, mkt) {
   const R = Array.isArray(rets) ? rets : [], mk = () => ({ up: { n: 0, up: 0, sum: 0 }, down: { n: 0, up: 0, sum: 0 }, all: { n: 0, up: 0, sum: 0 } }), G = { hi: mk(), lo: mk() };
@@ -116,7 +144,7 @@ function nxdWord(o) {
   if (!o || o.z == null) return "셀 수 없음";
   return Math.abs(o.z) < NXD_Z ? "0 과 구분 안 됨" : o.rho > 0 ? "이어지는 쪽" : "되돌아가는 쪽";
 }
-if (typeof module !== "undefined") module.exports = { NXD_SPANS, NXD_LAGS, NXD_Q, NXD_Z, NXD_MA, NXD_VD, NXD_VY, nxdMkt, nxdVolMkt, nxdCondReg, nxdWilson, nxdCut, nxdCond, nxdAcf, nxdVr, nxdSame, nxdWord };
+if (typeof module !== "undefined") module.exports = { nxdSpyCsv, nxdMktPick, NXDS, NXD_SPANS, NXD_LAGS, NXD_Q, NXD_Z, NXD_MA, NXD_VD, NXD_VY, nxdMkt, nxdVolMkt, nxdCondReg, nxdWilson, nxdCut, nxdCond, nxdAcf, nxdVr, nxdSame, nxdWord };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const KEY = "chart-nxd-n";
@@ -172,7 +200,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     };
     line("오른 날 다음 날", C.up); line("내린 날 다음 날", C.down); line("모든 날 (기준선)", C.all, true);
     // ①-2 시장 국면별(접어 둠, 2026-12-29 20:10): 조건이 된 날의 SPY(없으면 QQQ) 가 200일 평균 위 · 아래
-    const mSym = ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdMkt(books[k].rows)), mkt = mSym ? nxdMkt(books[mSym].rows) : null;   // 고정 규칙 7-8: SPY 200일선, SPY 가 없으면 QQQ
+    nxdSpyLoad(paint); const MP = nxdMktPick(books, nxdMkt, NXDS.spy), mSym = MP ? MP.sym : undefined, mkt = MP ? MP.map : null;   // 고정 규칙 7-8: SPY 200일선(books 에 없으면 data/SPY.csv, 2026-12-31 13:31), SPY 가 없으면 QQQ
     if (mkt) {
       const G = nxdCondReg(R, mkt), dt = add(box, "details", null, "nxreg"); dt.open = regOpen;
       dt.addEventListener("toggle", () => { regOpen = dt.open; });
@@ -201,7 +229,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
       }
     }
     // ①-3 흔들림 국면별(접어 둠, 2026-12-29 21:10): 조건이 된 날의 SPY(없으면 QQQ) 최근 20일 변동성이 지난 1년 중앙값보다 큰지 · 작은지(고정 규칙 7-8)
-    const vSym = ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdVolMkt(books[k].rows)), vmk = vSym ? nxdVolMkt(books[vSym].rows) : null;
+    const VP = nxdMktPick(books, nxdVolMkt, NXDS.spy), vSym = VP ? VP.sym : undefined, vmk = VP ? VP.map : null;   // 같은 SPY 읽기(2026-12-31 13:31)
     if (vmk) {
       const G = nxdCondReg(R, vmk), dt = add(box, "details", null, "nxreg"); dt.open = volOpen;
       dt.addEventListener("toggle", () => { volOpen = dt.open; });

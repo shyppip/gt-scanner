@@ -9,6 +9,7 @@
 //   자기상관 · 분산비는 이어진 날이 있어야 하는 셈이라 나누지 않고 기간 전체 값 그대로(머리글에 "전체"로 밝힘).
 // 2026-12-29 21:31: "흔들림 국면" 고르기(흔들림 큼 · 작음 — 조건이 된 전날 SPY(없으면 QQQ) 최근 20거래일 변동성이 그날까지 1년 중앙값보다 큰지, 차트 탭 칸과 같은 nxdVolMkt · nxdCondReg).
 //   200일선 국면과 같은 자리(오른 날 · 내린 날 · 그 국면 ↑ 세 칸)만 바뀌고, 한 번에 국면 하나만 고른다(두 국면을 겹쳐 나누지 않음 — 표본이 너무 줄어듦). 차트 탭 흔들림 칸 단추 .nxdrgo(data-g = vhi|vlo)도 같은 길로 온다.
+// 2026-12-31 13:31: 국면 기준 종목을 nextday.js nxdMktPick 으로 고름 — SPY 가 books 에 없으면 nextday.js 가 읽어 둔 data/SPY.csv(NXDS.spy), 다 읽으면 이 표를 다시 그림(later). 없으면 예전처럼 QQQ.
 // 2026-12-29 22:50: 표를 그릴 때마다 cmpexport.js 내보내기("nxd")로 정렬한 줄 · 기간 · 국면을 넘긴다(give). 새 계산 없음.
 // movesize.js · nextday.js · compare.js(cmpScope* · cddGoTo · cmpColor) · bigcmp.js 다음에 불러온다. nxcRow · nxcSort · nxcCount 는 node 로 테스트할 수 있다.
 const NXC_KEYS = ["order", "rho", "up", "down", "all", "vr"];
@@ -98,8 +99,9 @@ if (typeof document !== "undefined" && typeof onShow !== "undefined") (function 
     document.querySelectorAll("#cmpNxdSpan button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.nxcn === S0.n)));
     const t = $id("cmpNxdTable"), sum = $id("cmpNxdSum"), wrap = $id("cmpNxdWrap"), foot = $id("cmpNxdFoot"); t.textContent = ""; foot.textContent = ""; wrap.hidden = true;
     const syms = cmpScopeNow(); if (!syms.length) { give(null); sum.textContent = cmpScope === "picked" ? CMP_SCOPE_EMPTY : "계산할 수 있는 종목이 없습니다."; return; }
-    const mSym = typeof nxdMkt === "function" ? ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdMkt(books[k].rows)) : null, mkt = mSym ? nxdMkt(books[mSym].rows) : null;   // 차트 탭 칸과 같음(고정 규칙 7-8: SPY, 없으면 QQQ)
-    const vSym = typeof nxdVolMkt === "function" ? ["SPY", "QQQ"].find(k => books[k] && books[k].rows && nxdVolMkt(books[k].rows)) : null, vmk = vSym ? nxdVolMkt(books[vSym].rows) : null;   // 차트 탭 흔들림 칸과 같음(2026-12-29 21:31)
+    const pk = typeof nxdMktPick === "function", spy = pk && typeof NXDS !== "undefined" ? NXDS.spy : null; if (pk && typeof nxdSpyLoad === "function") nxdSpyLoad(later);   // 2026-12-31 13:31: SPY 는 data/SPY.csv(nextday.js 가 한 번 읽음)
+    const MP = pk && typeof nxdMkt === "function" ? nxdMktPick(books, nxdMkt, spy) : null, mSym = MP ? MP.sym : null, mkt = MP ? MP.map : null;   // 차트 탭 칸과 같음(고정 규칙 7-8: SPY, 없으면 QQQ)
+    const VP = pk && typeof nxdVolMkt === "function" ? nxdMktPick(books, nxdVolMkt, spy) : null, vSym = VP ? VP.sym : null, vmk = VP ? VP.map : null;   // 차트 탭 흔들림 칸과 같음(2026-12-29 21:31)
     const isV = S0.reg === "vhi" || S0.reg === "vlo", reg = isV ? (vmk ? S0.reg : "all") : (mkt ? S0.reg : "all"), rSym = isV ? vSym : mSym;
     const RT = { all: "모든 날", hi: "200일선 위", lo: "200일선 아래", vhi: "흔들림 큼", vlo: "흔들림 작음" };
     document.querySelectorAll("#cmpNxdReg button, #cmpNxdVol button").forEach(x => { const g = x.dataset.nxcg, v = g === "vhi" || g === "vlo"; x.textContent = RT[g] || g;
