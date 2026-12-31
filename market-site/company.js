@@ -276,6 +276,47 @@ function finSharesSection(f) {
     + `주식 수는 자사주 매입이면 줄고, 주식 보상 · 새 주식 발행 · 전환사채 전환이면 늘 수 있습니다. 적자 분기의 희석 EPS 는 희석 주식을 넣지 않아 기본 주식 수에 가깝습니다. 사실 정리이며 평가 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finSharesOf, finSharesSection, FIN_SHR_SHARP, FIN_SHR_MIN });
+// ── 최근 4분기 합 흐름 (2027-01-01 08:10 개발 작업, 로드맵 P 보강): 분기마다 그 분기까지 4개 분기를 더한 값(TTM)의 흐름 ──
+// 계산만: 분기 i(오래된 순 4번째부터)마다 finTtm(앞에서 i 번째까지, key) — 4개 분기가 이어져 있고(끝 날짜 간격 80~100일) 값이 다 있어야 함.
+// 순이익률 = TTM 순이익 ÷ TTM 매출 × 100(finMargin). '앞 분기 대비' = 바로 앞 분기의 TTM 과의 변화(%), 앞 TTM 이 0 이하이거나 없으면 null.
+// 한 분기만 보면 계절(연말 대목 등)에 따라 오르내리지만, 4개 분기 합은 그 영향이 빠져 큰 흐름을 보기 쉽다.
+function finTtmRollOf(quarters) {
+  const Q = Array.isArray(quarters) ? quarters : [], rows = [];
+  for (let i = 3; i < Q.length; i++) {
+    const part = Q.slice(0, i + 1), r = { end: Q[i].end, derived: false };
+    ["rev", "op", "ni"].forEach(k => { const t = finTtm(part, k); r[k] = t ? t.val : null; if (t && t.derived) r.derived = true; if (t && !r.from) r.from = t.from; });
+    if (r.rev == null && r.ni == null) continue;
+    r.nm = finMargin(r.ni, r.rev);
+    rows.push(r);
+  }
+  const chg = (a, b) => (a == null || b == null || !(b > 0) ? null : (a / b - 1) * 100);
+  rows.forEach((r, i) => {
+    const p = i ? rows[i - 1] : null, gap = p ? (Date.parse(r.end) - Date.parse(p.end)) / FIN_DAY : 0, ok = p && gap >= 80 && gap <= 100;
+    r.revChg = ok ? chg(r.rev, p.rev) : null; r.niChg = ok ? chg(r.ni, p.ni) : null;
+  });
+  const o = { rows, n: rows.length, revTotal: null, from: null, to: null };
+  if (rows.length >= 2) { o.from = rows[0].end; o.to = rows[rows.length - 1].end; o.revTotal = chg(rows[rows.length - 1].rev, rows[0].rev); }
+  return o;
+}
+// 재무 칸 안 "최근 4분기 합 흐름" 묶음(HTML 글자). 분기 · 연간 고르기와 상관없이 분기 값으로만 셈
+function finTtmRollSection(f) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : []; if (Q.length < 4) return "";
+  const o = finTtmRollOf(Q), head = `<h3 class="etfh finmh">최근 4분기 합 흐름 <small>분기마다 그때까지 4개 분기를 더한 값</small></h3>`;
+  if (o.n < 2) return head + `<p class="cosoon">이어진 4개 분기 합을 두 번 이상 만들 수 없어(분기 ${Q.length}개, 합 ${o.n}개) 흐름을 보이지 않습니다.</p>`;
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : ""), dec = finDec(o.rows);
+  const sm = v => (v == null ? "" : `<small class="${tone(v)}">${finPct(v)}</small>`);
+  const span = finWhen(o.from) + " ~ " + finWhen(o.to);
+  const fig = (name, k) => `<figure><figcaption>${name} <small>${span}</small></figcaption>${finBars(o.rows.map(r => r[k]), 150, 54)}</figure>`;
+  const body = o.rows.slice().reverse().map(r => `<tr><td>${finWhen(r.end)}${r.derived ? "*" : ""}</td><td>${finAmt(r.rev, dec)}${sm(r.revChg)}</td><td class="${tone(r.op)}">${finAmt(r.op, dec)}</td><td class="${tone(r.ni)}">${finAmt(r.ni, dec)}${sm(r.niChg)}</td><td class="${tone(r.nm)}">${r.nm == null ? "–" : finMpc(finMarRound(r.nm))}</td></tr>`).join("");
+  const a = o.rows[0], b = o.rows[o.rows.length - 1];
+  const sum = `<p class="cosoon fintrs">${finWhen(o.from)} → ${finWhen(o.to)} 분기(합 ${o.n}개): 4분기 합 매출 <b>${finAmt(a.rev, dec)}억 → ${finAmt(b.rev, dec)}억 달러</b>${o.revTotal == null ? "" : ` <b class="${tone(o.revTotal)}">${finPct(o.revTotal)}</b>`}</p>`;
+  const anyStar = o.rows.some(r => r.derived);
+  return head + sum
+    + `<div class="finfigs">${fig("4분기 합 매출", "rev")}${fig("4분기 합 순이익", "ni")}</div>`
+    + `<div class="tbl fintbl fintr"><table aria-label="최근 4분기 합 흐름"><thead><tr><th>끝난 달</th><th>매출</th><th>영업이익</th><th>순이익</th><th>순이익률</th></tr></thead><tbody class="num">${body}</tbody></table></div>`
+    + `<p class="foot">각 줄 = 그 분기와 바로 앞 3개 분기, 모두 4개 분기의 값을 더한 것(위 '최근 4분기' 칸과 같은 셈, 맨 위 줄이 그 값)입니다. 한 분기 값은 계절에 따라 오르내리지만 4개 분기 합은 그 영향이 빠져 큰 흐름을 보기 쉽습니다. 4개 분기가 이어지지 않거나 값이 빠지면 그 줄은 '–'. 작은 % 는 바로 앞 분기의 4분기 합 대비 변화이고, 앞 값이 0 이하(적자)이면 계산하지 않습니다. 순이익률 = 4분기 합 순이익 ÷ 4분기 합 매출 × 100. 금액 단위 억 달러, SEC 공시 값.${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 분기가 든 합입니다." : ""} 회사가 낸 숫자를 더한 것이며 전망 · 평가 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finTtmRollOf, finTtmRollSection });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -337,7 +378,8 @@ function finSection(s, isEtf) {
     + ` 출처: ${esc(f.source || "SEC EDGAR")} · 가장 최근 공시 접수일 ${esc(f.latest_filed || "–")} · ${esc(f.collected_at_kst || "–")} 한국시간에 받음. 회사가 낸 숫자를 옮긴 것이며 전망·평가·추천이 아닙니다.</p>`
     + finMarginSection(rows, mode)
     + finCagrSection(f)   // 2027-01-01 07:31 연간 성장 속도
-    + finSharesSection(f);   // 2027-01-01 07:50 주식 수 흐름
+    + finSharesSection(f)   // 2027-01-01 07:50 주식 수 흐름
+    + finTtmRollSection(f);   // 2027-01-01 08:10 최근 4분기 합 흐름
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
@@ -1800,6 +1842,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".tbl.fintbl.fincg th:first-child,.tbl.fintbl.fincg td:first-child{width:30%}.tbl.fintbl.fincg th{white-space:normal}"
     // 2027-01-01 07:50 주식 수 흐름(finSharesSection)
     + ".cosoon.finshrs{font-size:12.5px;line-height:1.6}.cosoon.finshrs b{font-weight:600}.cosoon.finshrs b.up{color:var(--up)}.cosoon.finshrs b.down{color:var(--down)}.cosoon.finshrs small{color:var(--soft)}.tbl.fintbl.finshr th{white-space:normal}"
+    // 2027-01-01 08:10 최근 4분기 합 흐름(finTtmRollSection)
+    + ".cosoon.fintrs{font-size:12.5px;line-height:1.6}.cosoon.fintrs b{font-weight:600}.cosoon.fintrs b.up{color:var(--up)}.cosoon.fintrs b.down{color:var(--down)}.tbl.fintbl.fintr th{white-space:normal}"
     + ".xsort.copsort{margin:2px 0 8px}.xsort.copsort small{font-size:11.5px;color:var(--soft);white-space:normal}.copeers .num.copsv{display:flex;flex-direction:column;align-items:flex-end;gap:1px}"
     + ".copeers .num.copsv b{font-weight:600}.copeers .num.copsv b.up{color:var(--up)}.copeers .num.copsv b.down{color:var(--down)}.copeers .num.copsv small{font-size:11px;color:var(--muted)}"
     + ".copeers .sbar.copsbar.up i{background:var(--up)}.copeers .sbar.copsbar.down i{background:var(--down)}"
