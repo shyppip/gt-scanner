@@ -845,7 +845,7 @@ function coStatusText() {
 function openCompany(sym) {
   const fromCompany = currentTab === "explore" && X.mode === "company";
   if (!fromCompany) CO.from = currentTab === "explore" ? "explore-" + X.mode : currentTab;
-  CO.sym = sym; CO.shown = CO_PEERS;
+  CO.sym = sym; CO.shown = CO_PEERS; CO.kindShown = CO_PEERS;
   loadCompanyBasic(); loadProfile(sym); loadFin(sym); loadEtf(sym); loadEtfAll();
   if (currentTab !== "explore") showTab("explore");
   exploreMode("company");
@@ -1450,6 +1450,51 @@ function coKindCapSection(s, isEtf) {
     + `<p class="foot">묶음은 위 "같은 종류 ETF 들 사이에서 어디쯤인가"와 같습니다(펀드 정식 이름의 낱말 기준, 운용사 · 거래소 공식 분류 아님, 같은 지수를 따르는 ETF 도 각각 셈). 운용자산은 시장 탐색 목록(운용자산 큰 ETF 100개, 출처 etfdb.com 저장본 — 출처에 운용자산 기준일이 적혀 있지 않음)의 값이라 지금과 다르고, 운용자산을 모르는 ETF 는 뺐습니다. "몫"은 묶음 운용자산 합 가운데 이 ETF 가 차지하는 비율, "가운데 ETF 크기"는 ETF 들을 크기로 줄 세운 가운데 값, "큰 ${CO_CAP_TOP}개 몫"은 가장 큰 ${CO_CAP_TOP}개의 합이 차지하는 비율, "절반까지"는 큰 ETF 부터 더해 합의 절반이 되는 개수(작을수록 소수 ETF 에 쏠림)입니다. 목록에 없는 ETF 는 들지 않아 실제 시장 전체와 다릅니다. 운용자산 크기를 나눠 본 것일 뿐 매수 · 매도 추천이 아니며 순위도 아닙니다.</p>`;
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coKindCapStat, coKindCapOf });
+// 2027-01-01 06:50 ETF "같은 종류 ETF" 목록(주식의 "같은 산업 종목" 목록에 맞춘 ETF 판). 묶음은 coKindDistOf 와 같음(explore.js etfCat id, 펀드 이름 기준).
+// coKindListOf(items, sym) → null | {id, label, detail, list:[x] 운용자산 큰 순(운용자산 없음은 맨 뒤 · 같으면 티커 순), det(같은 세부 구분 개수, 이 ETF 포함)}
+// 이 ETF 말고 같은 종류가 하나도 없으면 null. 정렬은 coPeerSortOf(06:31) 를 그대로 쓰고, 고른 값은 CO.kindSort(새로 고치면 처음으로).
+function coKindListOf(items, sym) {
+  if (!Array.isArray(items) || typeof etfCat !== "function") return null;
+  const meX = items.find(v => v && v.sym === sym && v.type === "etf"); if (!meX) return null;
+  const c0 = etfCat(meX); if (!c0) return null;
+  const list = items.filter(v => v && v.type === "etf" && (etfCat(v) || {}).id === c0.id)
+    .sort((a, b) => (b.cap_b == null ? -1 : b.cap_b) - (a.cap_b == null ? -1 : a.cap_b) || (a.sym < b.sym ? -1 : 1));
+  if (list.length < 2) return null;
+  const det = c0.detail ? list.filter(v => (etfCat(v) || {}).detail === c0.detail).length : 0;
+  return { id: c0.id, label: c0.label, detail: c0.detail || "", list, det };
+}
+function coKindListSection(s, isEtf) {
+  if (!isEtf || typeof X === "undefined" || !X.data || !Array.isArray(X.data.items) || typeof capText !== "function") return "";
+  const o = coKindListOf(X.data.items, s); if (!o) return "";
+  const key = CO.kindSort || "cap", snap = X.snapState === "ok" && X.snap && X.snap.items ? X.snap.items : null;
+  if (key !== "cap" && !snap && X.snapState === "idle" && typeof loadSnapshot === "function") { try { loadSnapshot(); } catch (e) {} }
+  const ps = coPeerSortOf(o.list, key, snap), slist = ps.rows.map(r => r.x), pv = {};
+  ps.rows.forEach(r => { pv[r.x.sym] = r.v; });
+  const pmax = ps.sorted ? Math.max(0, ...ps.rows.filter(r => r.v != null).map(r => Math.abs(r.v))) : 0;
+  const max = Math.max(...o.list.map(v => v.cap_b || 0)) || 1;
+  const opt = CO_PSORT.map(([v, t]) => [v, v === "cap" ? "운용자산 큰 순" : t]);
+  const nm = (opt.find(p => p[0] === key) || opt[0])[1];
+  const note = key === "cap" ? "" : !ps.sorted
+    ? (X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 운용자산 큰 순으로 보입니다." : "시세 요약을 읽는 중이라 잠시 운용자산 큰 순으로 보입니다.")
+    : `${esc(nm)}${X.snap && X.snap.as_of ? " · " + esc(X.snap.as_of) + " 종가" : ""}${ps.miss ? ` · 값 없는 ${ps.miss}개는 맨 뒤` : ""}`;
+  const sel = `<div class="xsort copsort"><label>정렬 <select data-co-ksort="1" aria-label="같은 종류 ETF 정렬">${opt.map(([v, t]) => `<option value="${v}"${v === key ? " selected" : ""}>${t}</option>`).join("")}</select></label>${note ? `<small>${note}</small>` : ""}</div>`;
+  const shown = CO.kindShown || CO_PEERS, me = slist.findIndex(v => v.sym === s);
+  let show = slist.slice(0, shown); if (me >= shown) show = show.concat(slist[me]);   // 지금 보는 ETF 는 항상 보이게
+  const capT = v => v.cap_b == null ? "운용자산 –" : capText(v.cap_b);
+  const sub = v => { const c = etfCat(v), d = c && c.detail ? c.detail : ""; return (d && d !== o.detail ? esc(d) + " · " : "") + esc(v.name || ""); };
+  const rows = show.map(v => `<li><button type="button" data-co-open="${esc(v.sym)}"${v.sym === s ? ' class="me" aria-current="true"' : ""}>
+      <span class="cpn"><b>${esc(v.sym)}</b><small>${sub(v)}</small></span>${ps.sorted
+        ? `<span class="num copsv"><b class="${pv[v.sym] == null ? "" : pv[v.sym] < 0 ? "down" : pv[v.sym] > 0 ? "up" : ""}">${coPmvPc(pv[v.sym])}</b><small>${capT(v)}</small></span>${coPeerSortBar(pv[v.sym], pmax)}`
+        : `<span class="num">${capT(v)}</span><span class="sbar"><i style="width:${Math.max(1, (v.cap_b || 0) / max * 100).toFixed(1)}%"></i></span>`}</button></li>`).join("");
+  const more = o.list.length > shown ? `<div class="xacts coacts"><button type="button" class="wbtn" data-co="kmore">${Math.min(10, o.list.length - shown)}개 더 보기</button></div>` : "";
+  const detTxt = o.detail ? ` · 세부 구분 ${esc(o.detail)} ${o.det}개` : "";
+  return `<h2 class="dsh">같은 종류 ETF <small>${esc(o.label)} · ${o.list.length}개${detTxt}</small></h2>
+    ${sel}
+    <ul class="copeers cokls">${rows}</ul>
+    ${more}
+    <p class="foot">묶음은 위 "같은 종류 ETF 들 사이에서 어디쯤인가"와 같습니다(펀드 정식 이름의 낱말 기준, 운용사 · 거래소 공식 분류 아님). 작은 글은 펀드 이름이고, 지금 보는 ETF 와 세부 구분이 다르면 그 세부 구분을 이름 앞에 적었습니다. ${ps.sorted ? `고른 기간의 등락률(시세 요약 저장본, 분할 조정 · 분배금 미반영, 따로 확인이 필요한 ETF · 값 없는 ETF 는 맨 뒤) 순이며 추천 순위가 아닙니다. 막대는 이 묶음에서 가장 크게 움직인 ETF(오름 · 내림 상관없이)를 100% 로 둔 크기이고, 작은 글 아래 숫자는 운용자산입니다.` : `운용자산 큰 순이며 추천 순위가 아닙니다. 막대는 이 묶음에서 가장 큰 ETF 를 100% 로 둔 크기입니다.`} 운용자산 출처 ${esc(X.data.etf_source || "–")}${X.data.etf_seen_utc ? " (" + esc(X.data.etf_seen_utc) + " UTC 저장본)" : ""}. ${o.id === "lev" ? "레버리지 · 인버스 ETF 는 배수와 방향이 서로 달라 등락률을 그대로 견주기 어렵습니다. " : ""}ETF 를 누르면 그 ETF 의 종목 정보로 바뀝니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coKindListOf });
 
 function paintCompany() {
   const box = $("xCoView"); if (!box || !CO.sym) return;
@@ -1581,6 +1626,7 @@ function paintCompany() {
     ${(() => { try { return coKindDistSection(s, isEtf); } catch (e) { return ""; } })()}
     ${(() => { try { return coKindLiqSection(s, isEtf); } catch (e) { return ""; } })()}
     ${(() => { try { return coKindCapSection(s, isEtf); } catch (e) { return ""; } })()}
+    ${(() => { try { return coKindListSection(s, isEtf); } catch (e) { return ""; } })()}
     ${intro}
     <h2 class="dsh">저장된 시세</h2>
     ${price}
@@ -1602,6 +1648,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     if (act === "back") { X.msg = ""; closeCompany(); }
     else if (act === "chart") { const sym = CO.sym; X.msg = ""; CO.sym = null; X.mode = "list"; exploreMode("list"); openChart(sym); }
     else if (act === "more") { CO.shown += 10; paintCompany(); }
+    else if (act === "kmore") { CO.kindShown = (CO.kindShown || CO_PEERS) + 10; paintCompany(); }   // 2027-01-01 06:50 같은 종류 ETF
     else if (act === "ind" && (x || clsOwnOf(X.data, CO.sym))) { const c = x || clsOwnOf(X.data, CO.sym); CO.sym = null; exploreShow(c.sector, c.industry); }
     else if (act === "add") {
       const keep = $("watchAdd").value;   // 관심종목 탭에 쓰던 입력은 건드리지 않는다
@@ -1612,6 +1659,11 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     const sel = e.target.closest("select[data-co-sort]"); if (!sel) return;
     CO.peerSort = CO_PSORT.some(o => o[0] === sel.value) ? sel.value : "cap"; paintCompany();
     try { const n = $("xCoView").querySelector("select[data-co-sort]"); if (n) n.focus({ preventScroll: true }); } catch (e2) {}
+  });
+  $("xCoView").addEventListener("change", e => {   // 2027-01-01 06:50 같은 종류 ETF 정렬
+    const sel = e.target.closest("select[data-co-ksort]"); if (!sel) return;
+    CO.kindSort = CO_PSORT.some(o => o[0] === sel.value) ? sel.value : "cap"; paintCompany();
+    try { const n = $("xCoView").querySelector("select[data-co-ksort]"); if (n) n.focus({ preventScroll: true }); } catch (e2) {}
   });
   $("coBtn").addEventListener("click", () => { if (state.sym) { X.msg = ""; openCompany(state.sym); } });
   const finCss = document.createElement("style");   // 재무 칸 모양(index.html 은 그대로 둔다)
