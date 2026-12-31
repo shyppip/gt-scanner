@@ -11,6 +11,20 @@ const EK_NOAVG = { lev: true };   // 평균을 내지 않는 종류
 // 시세 요약이 있을 때만 고를 수 있는 정렬(2026-12-29 17:10 거래대금 정렬 2개 더함 — 앞 6개 순서 · 뜻은 그대로)
 EK_SORTS.push(["dvsh", "거래대금 비중 큰 순(하루)"], ["vrmed", "거래량 배수(가운데 값) 큰 순"]);
 const EK_SNAP_SORTS = { r5: 1, "r5-asc": 1, r21: 1, "r21-asc": 1, dvsh: 1, vrmed: 1 };
+// 2026-12-31 19:31 개발 작업(로드맵 S — sectors.js 19:10 "가운데 절반 폭" 정렬의 짝): 종류 안 ETF 등락률 가운데 절반 폭(q3 − q1, %p) 넓은 순 · 좁은 순.
+// 폭은 ekAgg 가 붙인 q1 · q3(ETF 8개 미만이면 null)을 그대로 뺀 값 — 카드 줄의 "폭"과 같다. 폭이 없는 종류(ETF 8개 미만 · 레버리지 등)는 늘 맨 뒤. 새 시세 계산 · 저장 없음.
+const EK_IQR_SORTS = [["iqr5w", "5거래일 가운데 절반 폭 넓은 순(ETF 마다 갈림)"], ["iqr5n", "5거래일 가운데 절반 폭 좁은 순(함께 움직임)"], ["iqr21w", "21거래일 가운데 절반 폭 넓은 순(ETF 마다 갈림)"], ["iqr21n", "21거래일 가운데 절반 폭 좁은 순(함께 움직임)"]];
+EK_IQR_SORTS.forEach(o => { EK_SORTS.push(o); EK_SNAP_SORTS[o[0]] = 1; });
+function ekIqrWidth(r, k) {
+  const q = r && r.ret && r.ret[k];
+  if (!q || q.q1 == null || q.q3 == null || !isFinite(q.q1) || !isFinite(q.q3)) return null;
+  return q.q3 - q.q1;
+}
+// by = "iqr5w" | "iqr5n" | "iqr21w" | "iqr21n" → {k, wide} | null(폭 정렬이 아님)
+function ekIqrSortOf(by) {
+  const m = /^iqr(5|21)(w|n)$/.exec(String(by || ""));
+  return m ? { k: "r" + m[1], wide: m[2] === "w" } : null;
+}
 
 // 값 하나의 묶음 집계: [{w, v}] → {wavg, median, up, down, n}. v 가 없는 것은 미리 뺀다.
 function ekAgg(pairs) {
@@ -112,6 +126,13 @@ function ekStats(items, snap, opt) {
   return { rows, etfs: etfs.length, aum: rows.reduce((s, r) => s + r.aum, 0) };
 }
 function ekSort(rows, by) {
+  const iq = ekIqrSortOf(by);   // 가운데 절반 폭 정렬(19:31)
+  if (iq) return rows.slice().sort((a, b) => {
+    const va = ekIqrWidth(a, iq.k), vb = ekIqrWidth(b, iq.k);
+    if (va == null && vb == null) return a.n === b.n ? 0 : b.n - a.n;
+    if (va == null) return 1; if (vb == null) return -1;   // 폭 없는 종류는 늘 맨 뒤
+    return iq.wide ? vb - va : va - vb;
+  });
   const key = String(by || "aum"), asc = /-asc$/.test(key), k = key.replace(/-asc$/, "");
   const val = r => (k === "aum" ? r.aum : k === "n" ? r.n
     : k === "dvsh" ? (r.vol && r.vol.dvShare != null ? r.vol.dvShare : null) : k === "vrmed" ? (r.vol && r.vol.vrMed != null ? r.vol.vrMed : null)
@@ -481,4 +502,4 @@ if (typeof document !== "undefined") (() => {
     box.hidden = !rows.length; fill();
   };
 })();
-if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells, ekIqr, ekIqrText, EK_IQR_MIN, ekxIqrCells, ekxIqrLine, EKX_IQR_HEAD };
+if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells, ekIqr, ekIqrText, EK_IQR_MIN, ekxIqrCells, ekxIqrLine, EKX_IQR_HEAD, EK_IQR_SORTS, ekIqrWidth, ekIqrSortOf };
