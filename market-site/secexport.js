@@ -40,6 +40,12 @@ function sexpIqrLine(ret) {
   if (!ret || typeof secIqrText !== "function") return "";
   return [["r5", "5거래일"], ["r21", "21거래일"]].map(([k, w]) => { const t = secIqrText(ret[k]); return t ? w + " " + t : ""; }).filter(Boolean).join(" · ");
 }
+// ── 섹터 · 테마 "전체 대비"(2026-12-31 18:10 개발 작업 추가 — 17:50 회차 남은 일) ──
+// sectors.js 가 섹터 줄에도 붙인 r.rel {r5, r21}(secRelOf = 섹터 가중 수익률 − 수집 주식 전체 가중 수익률, %p)을 글 · CSV 로 옮긴다(여기서 다시 셈하지 않음).
+// 섹터 CSV 는 열 위치를 지키려고 맨 뒤 2열(d5_vs_all_pp · d21_vs_all_pp), 테마 CSV 는 원래 자리 그대로.
+const SEXP_REL_NOTE = "'전체 대비'는 그 묶음의 시가총액 가중 수익률에서 수집 주식 전체의 시가총액 가중 수익률을 뺀 값(%p). +면 그 기간 전체보다 더 올랐거나 덜 내렸다는 뜻이며, 지난 등락의 차이일 뿐 앞으로의 강약을 뜻하지 않음.";
+function sexpRelHas(rel) { return !!rel && (sexpNum(rel.r5) || sexpNum(rel.r21)); }
+function sexpRelCells(rel) { const r2 = v => (sexpNum(v) ? Math.round(v * 100) / 100 : null); return [r2(rel && rel.r5), r2(rel && rel.r21)]; }
 function sexpPct(v, unit) { return sexpNum(v) ? (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(1) + (unit || "%") : "–"; }
 const SEXP_FEW = 10, sexpR2 = v => (sexpNum(v) ? Math.round(v * 100) / 100 : null);   // 10 = 시장 폭 칸과 같은 경계(종목이 적으면 비율을 내지 않는다)
 // 섹터 하나의 50일선 위: {q: [위, 셀 수 있는 수], pc, ago, df} | null
@@ -104,6 +110,7 @@ function secExpText(kind, rows, fmt, o) {
     const T = o.turn || null; if (T) head.push("turn_basis", "prev16d_pct", "last5d_pct", "prev16d_vs_all_pp", "last5d_vs_all_pp", "turn_group");
     const W = o.wid || null; if (W) { head.push("width_date"); [50, 200].forEach(w => ["_above", "_countable", "_pct", "_diff21d_pp", "_vs_all_pp"].forEach(k => head.push("width_ma" + w + k))); }
     head.push("d5_middle_half_low_pct", "d5_middle_half_high_pct", "d5_middle_half_width_pp", "d21_middle_half_low_pct", "d21_middle_half_high_pct", "d21_middle_half_width_pp");
+    if (!theme) head.push("d5_vs_all_pp", "d21_vs_all_pp");   // 섹터 전체 대비(2026-12-31 18:10) — 기존 열 위치를 지키려고 맨 뒤에(테마는 원래 자리)
     const out = [head];
     rows.forEach(r => {
       const a = [theme ? "테마" : "섹터", o.name(r), r.n, r.firms, r2(r.cap)].concat(theme ? [] : [r2(r.share), r2(r.median)], [o.capDate || null, has ? o.date : null]);
@@ -116,6 +123,7 @@ function secExpText(kind, rows, fmt, o) {
       if (T) { const z = T.rows.find(v => v.id === r.id); a.push.apply(a, z ? [T.k === "m" ? "median" : "capweighted", r2(z.a), r2(z.b), r2(z.x), r2(z.y), z.g < 0 ? null : o.turnG[z.g][0]] : [null, null, null, null, null, null]); }
       if (W) { const z = sexpWidOf(W, theme, r.id); a.push(z ? W.D.as_of : null); [50, 200].forEach(w => { const q = z && z[w]; a.push.apply(a, q ? [q.n[0], q.n[1], r2(q.v), r2(q.d21), r2(q.gap)] : [null, null, null, null, null]); }); }
       a.push.apply(a, sexpIqrCells(r.ret));
+      if (!theme) a.push.apply(a, sexpRelCells(r.rel));
       out.push(a);
     });
     return out.map(a => a.map(watchCsvCell).join(",")).join("\n");
@@ -129,7 +137,7 @@ function secExpText(kind, rows, fmt, o) {
   L.push("");
   rows.forEach((r, i) => {
     L.push((i + 1) + ". " + o.name(r) + " — 종목 " + r.n + "개 · 시총 합 " + capText(r.cap) + (theme || !sexpNum(r.share) ? "" : " (" + r.share.toFixed(1) + "%)"));
-    if (r.ret) L.push("   " + D.map(d => { const q = r.ret[d[0]]; return q ? d[1] + " " + sexpPct(q.wavg) + "(가운데 " + sexpPct(q.median) + (theme && r.rel && sexpNum(r.rel[d[0]]) ? ", 전체 대비 " + sexpPct(r.rel[d[0]], "%p") : "") + ")" : d[1] + " 값 없음"; }).join(" · "));
+    if (r.ret) L.push("   " + D.map(d => { const q = r.ret[d[0]]; return q ? d[1] + " " + sexpPct(q.wavg) + "(가운데 " + sexpPct(q.median) + (r.rel && sexpNum(r.rel[d[0]]) ? ", 전체 대비 " + sexpPct(r.rel[d[0]], "%p") : "") + ")" : d[1] + " 값 없음"; }).join(" · "));
     const iq = sexpIqrLine(r.ret); if (iq) L.push("   " + iq);
     const f = r.flow; if (f && f.all > f.miss) L.push("   모두 오름 " + f.up3 + " · 모두 내림 " + f.dn3 + " (견준 종목 " + (f.all - f.miss) + "개)");
     const z = !theme && o.brd ? sexpBrdSec(o.brd.D, r.id) : null; if (z) L.push("   50일선 위 " + z.q[0] + "/" + z.q[1] + (z.pc == null ? " (종목이 적어 비율 없음)" : " (" + Math.round(z.pc) + "%" + (z.df == null ? "" : ", 21거래일 전보다 " + sexpPct(z.df, "%p")) + ")"));
@@ -140,6 +148,7 @@ function secExpText(kind, rows, fmt, o) {
   });
   L.push("");
   if (has) L.push("수익률은 시가총액 가중 평균(분할 조정, 배당 미반영)이고 '가운데'는 회사들의 가운데 값. '모두'는 하루 · 5거래일 · 21거래일이 모두 같은 방향인 종목 수.");
+  if (rows.some(r => sexpRelHas(r.rel))) L.push(SEXP_REL_NOTE);
   if (typeof SEC_IQR_NOTE === "string" && rows.some(r => sexpIqrLine(r.ret))) L.push(SEC_IQR_NOTE.trim() + " 지난 등락의 흩어짐일 뿐 앞으로의 범위가 아님.");
   if (rows.some(r => r.vol)) L.push("거래대금은 " + (has ? o.date + " " : "") + "하루의 종가 × 거래량(근사)을 티커마다 더한 값(주식 종류가 둘인 회사도 둘 다 셈)이고, '시가총액 비중의 몇 배'는 거래대금 비중 ÷ 시가총액 비중. 거래량 배수는 그날 거래량 ÷ 직전 20거래일 평균의 가운데 값, '평소 2배 이상'은 그 배수가 2 이상인 티커 수. 하루치 거래를 센 것일 뿐 돈이 들어오거나 나간 방향, 앞으로의 움직임을 뜻하지 않음." + (rows.some(r => r.vol && r.dvTop && r.dvTop.length) ? " '그날 거래대금이 큰 종목'은 그 묶음 안에서 그날 거래대금이 큰 티커 3개와 묶음 거래대금 합에서 차지한 비율(%)이며 순위 · 추천이 아님." : ""));
   if (o.brd) L.push("50일선 위는 종가가 최근 50거래일 종가 평균보다 높은 종목 수(" + o.brd.D.as_of + " 종가). 지금 지수에 든 종목으로 지난날까지 셈해 지난 비율이 실제보다 높게 나올 수 있음.");
@@ -151,7 +160,7 @@ function secExpText(kind, rows, fmt, o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SEXP_FMTS, sexpVolLine, sexpDvTopLine, sexpDvTopCells, SEXP_DVTOP_N, sexpPct, sexpIqrCells, sexpIqrLine, sexpBrdSec, sexpBrdLines, sexpBrdDaily, sexpTurnLines, sexpWidOf, sexpWidLine, sexpWidDaily, secExpText };
+if (typeof module !== "undefined") module.exports = { SEXP_FMTS, sexpVolLine, sexpDvTopLine, sexpDvTopCells, SEXP_DVTOP_N, sexpPct, sexpIqrCells, sexpIqrLine, SEXP_REL_NOTE, sexpRelHas, sexpRelCells, sexpBrdSec, sexpBrdLines, sexpBrdDaily, sexpTurnLines, sexpWidOf, sexpWidLine, sexpWidDaily, secExpText };
 
 let secExpPaint = () => {};
 if (typeof document !== "undefined") (() => {
