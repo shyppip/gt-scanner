@@ -447,6 +447,19 @@
   const opPay = r => (r && typeof r.payload === "string" && r.payload ? r.payload : r && Array.isArray(r.content) ? r.content.filter(c => c && typeof c.text === "string").map(c => c.text).join("\n") : r && r.payload !== undefined ? r.payload : r);
   // 2026-12-19 14:50 개발 작업: ui.js 의 connRelay 가 있으면 그것으로 풀고, 못 쓰는 값이면 e.relay(종류·원문)를 단 오류를 던져 아래 catch 가 한 형식 안내(connRelayWhy)로 보인다. key 를 주면 그 칸이 있어야 읽음
   const opBody = (r, key) => { if (typeof connRelay === "function") { const g = connRelay(r, key); if (g.ok) return g.body; const e = new Error("relay " + g.why); e.relay = g; throw e; } let p = opPay(r); if (typeof p === "string") p = JSON.parse(p); if (p && p.ok === false) throw new Error(p.error || "실패"); if (p && p.status && p.status !== 200) throw new Error("응답 " + p.status); return typeof p.body === "string" ? JSON.parse(p.body) : p.body; };
+  /* 2026-12-31 11:31 개발 작업(후보 12): 코드 없는 실패도 한 형식 안내로. 옵션 카드 4곳(옵션 가격 · 풋옵션 · 만기별 IV · 풋·콜 비율)의 catch 가
+     e.code 가 없으면 "받지 못했습니다(Failed to fetch)"처럼 영어 원문을 그대로 보였다(헤드리스 390px 웹사이트판에서 실제로 본 글).
+     odWhy(server, e, opt) → 코드가 있으면 그 코드, 없으면 netcode.js netCodeOf 로 연결 실패("network" · "offline")를 알아내 ui.js connWhy 로 넘긴다.
+     그래도 코드가 없으면 connWhy 의 "받지 못함(코드 없음: 글)" — 글은 < > & 를 지우고 25자 넘는 영숫자 덩어리(키·토큰일 수 있음)를 가린 70자.
+     connWhy 가 없으면(ui.js 를 못 읽음) null → 부른 쪽이 예전 글을 쓴다. 계산 · 받는 순서는 그대로. */
+  function odWhy(server, e, opt) {
+    if (typeof connWhy !== "function") return null;
+    let c = e && typeof e === "object" && e.code ? String(e.code) : "";
+    if (!c && typeof netCodeOf === "function") { try { c = netCodeOf(e, typeof navigator !== "undefined" ? navigator.onLine : undefined) || ""; } catch (x) { c = ""; } }
+    if (c) return connWhy(server, c, opt);
+    const msg = String(e && typeof e === "object" ? e.message || "" : e == null ? "" : e).replace(/\s+/g, " ").replace(/[<>&]/g, "").replace(/[A-Za-z0-9_\-]{25,}/g, m => "…(" + m.length + "자)").trim().slice(0, 70);
+    return connWhy(server, { code: "", message: msg }, opt);
+  }
   async function opLoad(sym, close) {
     const o = OP[sym] = OP[sym] || {}; if (o.busy || Date.now() - (o.at || 0) < 15 * 60000 || Date.now() - (o.tryAt || 0) < 60000) return;
     o.busy = true; o.tryAt = Date.now();
@@ -469,7 +482,7 @@
           for (const [k, v] of Object.entries(b && b.snapshots || {})) if (k.startsWith(base) && /^\d/.test(k.slice(base.length))) all[k] = v; ptok = b && b.next_page_token || ""; pp++;
         } while (ptok && pp < 2);
         o.res.tail = odTail(all, S, Date.now(), 0.04, St ? Date.parse(St) || 0 : 0, o.res.exp, o.res.iv); o.res.tailErr = "";
-      } catch (e2) { o.res.tail = null; o.res.tailErr = e2 && e2.relay && typeof connRelayWhy === "function" ? connRelayWhy("Stock Relay", e2.relay, { what: "풋옵션 가격", again: "종목을 다시 열면" }) : "풋옵션 가격을 받지 못했습니다(" + String(e2 && e2.message || e2).slice(0, 60) + ")"; } }
+      } catch (e2) { o.res.tail = null; o.res.tailErr = e2 && e2.relay && typeof connRelayWhy === "function" ? connRelayWhy("Stock Relay", e2.relay, { what: "풋옵션 가격", again: "종목을 다시 열면" }) : (odWhy("Stock Relay", e2, { again: "종목을 다시 열면" }) || "풋옵션 가격을 받지 못했습니다(" + String(e2 && e2.message || e2).slice(0, 60) + ")"); } }
       // 만기별 IV 곡선: 6~200일 뒤 만기의 지금 가격 ±10% 콜을 한 번 더 받아(최대 2쪽) 위에서 받은 콜과 합쳐 만기마다 IV 를 구한다. 못 받아도 위 카드는 그대로
       if (o.res) { try {
         let ttok = "", tp = 0; const tall = Object.assign({}, snaps), tb = sym.replace(".", "");
@@ -478,9 +491,9 @@
           for (const [k, v] of Object.entries(b && b.snapshots || {})) if (k.startsWith(tb) && /^\d/.test(k.slice(tb.length))) tall[k] = v; ttok = b && b.next_page_token || ""; tp++;
         } while (ttok && tp < 2);
         o.res.term = odTerm(tall, S, Date.now(), 0.04, St ? Date.parse(St) || 0 : 0); o.res.termErr = "";
-      } catch (e3) { o.res.term = null; o.res.termErr = e3 && e3.relay && typeof connRelayWhy === "function" ? connRelayWhy("Stock Relay", e3.relay, { what: "만기별 옵션 가격", again: "종목을 다시 열면" }) : "만기별 옵션 가격을 받지 못했습니다(" + String(e3 && e3.message || e3).slice(0, 60) + ")"; } }
+      } catch (e3) { o.res.term = null; o.res.termErr = e3 && e3.relay && typeof connRelayWhy === "function" ? connRelayWhy("Stock Relay", e3.relay, { what: "만기별 옵션 가격", again: "종목을 다시 열면" }) : (odWhy("Stock Relay", e3, { again: "종목을 다시 열면" }) || "만기별 옵션 가격을 받지 못했습니다(" + String(e3 && e3.message || e3).slice(0, 60) + ")"); } }
       o.err = o.res ? "" : "옵션 거래가 적거나 없어 계산하지 못했습니다";
-    } catch (e) { o.err = e && e.relay && typeof connRelayWhy === "function" ? connRelayWhy("Stock Relay", e.relay, { what: "옵션 가격", again: "종목을 다시 열면" }) : typeof connWhy === "function" && e && e.code ? connWhy("Stock Relay", String(e.code), { again: "종목을 다시 열면" }) : "받지 못했습니다(" + String(e && e.message || e).slice(0, 60) + ")"; }   // 한 형식 안내(ui.js ⑦) — 코드만 넘긴다(커넥터가 준 글은 넣지 않음)
+    } catch (e) { o.err = e && e.relay && typeof connRelayWhy === "function" ? connRelayWhy("Stock Relay", e.relay, { what: "옵션 가격", again: "종목을 다시 열면" }) : odWhy("Stock Relay", e, { again: "종목을 다시 열면" }) || "받지 못했습니다(" + String(e && e.message || e).slice(0, 60) + ")"; }   // 한 형식 안내(ui.js ⑦) — 코드만 넘긴다(커넥터가 준 글은 넣지 않음)
     finally { o.busy = false; try { if (typeof state !== "undefined" && state.sym === sym) paint(); } catch (e) {} }
   }
   /* 풋·콜 거래량·미결제약정 (Finance Toolkit 커넥터, 2026-12-19). 만기별 표 + "All" 합계 줄을 읽는다 */
@@ -506,7 +519,7 @@
       const mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; if (!mcp) { o.err = typeof connNone === "function" ? connNone("Finance Toolkit", "풋·콜 비율을 받습니다") : "Claude 앱에서 열면 받습니다"; return; }
       const r = await mcp.callTool("Finance Toolkit", "options", { indicator: "get_put_call_ratio", tickers: sym });
       o.res = odPcr(opPay(r)); o.at = Date.now(); o.err = o.res ? "" : odPcrEmpty(opPay(r)) || typeof connBad !== "function" ? "이 종목은 자료가 없습니다" : connBad("Finance Toolkit", opPay(r), { what: "풋·콜 비율", again: "30분 뒤 종목을 다시 열면" });
-    } catch (e) { o.err = typeof connWhy === "function" && e && e.code ? connWhy("Finance Toolkit", String(e.code), { again: "종목을 다시 열면" }) : "받지 못했습니다(" + String(e && (e.code || e.message) || e).slice(0, 50) + ")"; }
+    } catch (e) { o.err = odWhy("Finance Toolkit", e, { again: "종목을 다시 열면" }) || "받지 못했습니다(" + String(e && (e.code || e.message) || e).slice(0, 50) + ")"; }
     finally { o.busy = false; try { if (typeof state !== "undefined" && state.sym === sym) paint(); } catch (e) {} }
   }
   const cnt = n => (n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(Math.round(n)));
