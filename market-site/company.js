@@ -235,6 +235,47 @@ function finCagrSection(f) {
     + `<p class="foot">연평균 = (마지막 해 값 ÷ 처음 해 값)^(1 ÷ 햇수) − 1, 작은 '전체'는 마지막 해 ÷ 처음 해 − 1 입니다. 위 연간 표와 같은 SEC 공시 값(회계연도, 금액 단위 억 달러 · EPS 달러)이며, 처음과 마지막 두 해만 쓰므로 중간에 크게 오르내린 흐름은 이 숫자에 드러나지 않습니다 — '늘어난 해'(전년보다 커진 횟수 ÷ 센 횟수, 끝난 날 간격이 약 1년인 이웃 두 해만 셈, 적자가 줄어든 해도 늘어남으로 셈)와 위 표를 함께 보세요. 처음 · 마지막 해 중 하나라도 0 이하(적자)면 성장률은 뜻이 없어 계산하지 않습니다.${anyOld ? " EPS 는 '기준 다름'(주식 분할 전 값 등) 해를 빼고 셈했습니다." : ""}${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 항목입니다." : ""} 지난 실적을 나눗셈한 것이며 앞으로의 성장 전망 · 평가 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finCagrOf, finCagrSection, FIN_CAGR_KEYS });
+// ── 주식 수 흐름 (2027-01-01 07:50 개발 작업, 로드맵 P 보강): 분기마다 순이익 ÷ 희석 EPS 로 되짚은 희석 주식 수와, 처음 → 마지막 분기 변화 ──
+// 계산만: 주식 수 범위 = finShareRange(순이익 ÷ (EPS ± 0.005), EPS 가 센트로 반올림돼 있어서). 쓰는 분기 = 범위 폭(hi ÷ lo)이 FIN_SHR_SHARP 이하,
+// 'derived'(4분기를 연간 − 3개 분기로 만든 EPS — 어림값) 아님, '기준 다름'(eps_old, 분할 전 기준 등) 아님. 가운데 값 = (lo + hi) ÷ 2.
+// 변화 = 마지막 ÷ 처음 − 1(%), 폭 = [마지막 lo ÷ 처음 hi − 1, 마지막 hi ÷ 처음 lo − 1]. 폭이 0 을 품으면 "반올림 폭 안 — 구분 어려움".
+// 쓰는 분기가 FIN_SHR_MIN 개 미만이면 셈하지 않는다(이유 why). 회사가 낸 주식 수 표가 아니라 되짚은 어림값이다.
+const FIN_SHR_SHARP = 1.04, FIN_SHR_MIN = 2;
+function finSharesOf(quarters) {
+  const Q = Array.isArray(quarters) ? quarters : [], rows = [];
+  let skip = 0;
+  Q.forEach(r => {
+    if (!r || r.eps == null) return;
+    const I = finShareRange(r), der = (r.derived || []).indexOf("eps") >= 0 || (r.derived || []).indexOf("ni") >= 0;
+    if (r.eps_old || der || !I || I === "bad" || !(I.hi / I.lo <= FIN_SHR_SHARP)) { skip++; return; }
+    rows.push({ end: r.end, lo: I.lo, hi: I.hi, mid: (I.lo + I.hi) / 2, half: (I.hi / I.lo - 1) / 2 * 100 });
+  });
+  rows.forEach((x, i) => { x.chg = i ? (x.mid / rows[i - 1].mid - 1) * 100 : null; });
+  const o = { rows, skip, n: rows.length, chg: null, lo: null, hi: null, dir: "", why: "" };
+  if (rows.length < FIN_SHR_MIN) { o.why = "few"; return o; }
+  const a = rows[0], b = rows[rows.length - 1];
+  o.from = a.end; o.to = b.end; o.chg = (b.mid / a.mid - 1) * 100; o.lo = (b.lo / a.hi - 1) * 100; o.hi = (b.hi / a.lo - 1) * 100;
+  o.dir = o.lo > 0 ? "up" : o.hi < 0 ? "down" : "flat";
+  return o;
+}
+const FIN_SHR_DIR = { up: "늘어남", down: "줄어듦", flat: "반올림 폭 안 — 구분 어려움" };
+const finShrN = v => (v / 1e8).toLocaleString("en-US", { minimumFractionDigits: v >= 1e10 ? 1 : 2, maximumFractionDigits: v >= 1e10 ? 1 : 2 });   // 주 → 억 주
+// 재무 칸 안 "주식 수 흐름" 묶음(HTML 글자). 분기 · 연간 고르기와 상관없이 분기 값으로만 셈
+function finSharesSection(f) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : []; if (!Q.length) return "";
+  const o = finSharesOf(Q), head = `<h3 class="etfh finmh">주식 수 흐름 <small>분기 · 순이익 ÷ 희석 EPS 로 되짚은 어림값</small></h3>`;
+  if (o.why) return head + `<p class="cosoon">주식 수를 되짚을 수 있는 분기가 ${o.n}개뿐이라(필요 ${FIN_SHR_MIN}개) 셈하지 않았습니다. EPS 가 0 에 가깝거나(반올림 폭이 커짐) 주식 분할 전 기준이 섞인 분기 · 4분기를 연간에서 빼서 만든 분기는 쓰지 않습니다.</p>`;
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const body = o.rows.slice().reverse().map(x => `<tr><td>${finWhen(x.end)}</td><td>${finShrN(x.mid)}억</td><td>±${x.half.toFixed(x.half < 0.1 ? 2 : 1)}%</td><td class="${tone(x.chg)}">${x.chg == null ? "–" : finPct(x.chg)}</td></tr>`).join("");
+  const a = o.rows[0], b = o.rows[o.rows.length - 1];
+  const sum = `<p class="cosoon finshrs">${finWhen(o.from)} → ${finWhen(o.to)} 분기(${o.n}개 분기 사용): 약 <b>${finShrN(a.mid)}억 → ${finShrN(b.mid)}억 주</b>, <b class="${o.dir === "flat" ? "" : tone(o.chg)}">${finPct(o.chg)}</b> <small>(반올림 폭까지 넣으면 ${finPct(o.lo)} ~ ${finPct(o.hi)})</small> — <b>${FIN_SHR_DIR[o.dir]}</b></p>`;
+  return head + sum
+    + `<div class="tbl fintbl finshr"><table aria-label="분기별 희석 주식 수 어림값"><thead><tr><th>끝난 달</th><th>주식 수</th><th>어림 폭</th><th>앞 분기 대비</th></tr></thead><tbody class="num">${body}</tbody></table></div>`
+    + `<p class="foot">주식 수 = 그 분기 순이익 ÷ 희석 EPS(위 표와 같은 SEC 공시 값). 회사가 낸 주식 수 표를 옮긴 것이 아니라 되짚은 어림값이고, EPS 가 센트 단위로 반올림돼 있어 '어림 폭'만큼 어긋날 수 있습니다(폭이 ±${((FIN_SHR_SHARP - 1) / 2 * 100).toFixed(0)}% 넘는 분기는 뺌). `
+    + `'앞 분기 대비'는 바로 위 · 아래 줄끼리의 변화이며, 뺀 분기가 있으면 두 분기 넘게 떨어진 줄끼리일 수 있습니다.${o.skip ? ` 이번에 뺀 분기 ${o.skip}개(EPS 가 0 에 가까움 · 분할 전 기준 · 4분기를 연간에서 빼서 만든 값).` : ""} `
+    + `주식 수는 자사주 매입이면 줄고, 주식 보상 · 새 주식 발행 · 전환사채 전환이면 늘 수 있습니다. 적자 분기의 희석 EPS 는 희석 주식을 넣지 않아 기본 주식 수에 가깝습니다. 사실 정리이며 평가 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finSharesOf, finSharesSection, FIN_SHR_SHARP, FIN_SHR_MIN });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -295,7 +336,8 @@ function finSection(s, isEtf) {
     + (noOp ? " 이 회사는 이 기간의 영업이익(OperatingIncomeLoss)을 SEC 자료에 내지 않아 비어 있습니다." : "")
     + ` 출처: ${esc(f.source || "SEC EDGAR")} · 가장 최근 공시 접수일 ${esc(f.latest_filed || "–")} · ${esc(f.collected_at_kst || "–")} 한국시간에 받음. 회사가 낸 숫자를 옮긴 것이며 전망·평가·추천이 아닙니다.</p>`
     + finMarginSection(rows, mode)
-    + finCagrSection(f);   // 2027-01-01 07:31 연간 성장 속도
+    + finCagrSection(f)   // 2027-01-01 07:31 연간 성장 속도
+    + finSharesSection(f);   // 2027-01-01 07:50 주식 수 흐름
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
@@ -1756,6 +1798,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     // 2027-01-01 06:31 같은 산업 종목 정렬(coPeerSortOf)
     // 2027-01-01 07:31 연간 성장 속도(finCagrSection)
     + ".tbl.fintbl.fincg th:first-child,.tbl.fintbl.fincg td:first-child{width:30%}.tbl.fintbl.fincg th{white-space:normal}"
+    // 2027-01-01 07:50 주식 수 흐름(finSharesSection)
+    + ".cosoon.finshrs{font-size:12.5px;line-height:1.6}.cosoon.finshrs b{font-weight:600}.cosoon.finshrs b.up{color:var(--up)}.cosoon.finshrs b.down{color:var(--down)}.cosoon.finshrs small{color:var(--soft)}.tbl.fintbl.finshr th{white-space:normal}"
     + ".xsort.copsort{margin:2px 0 8px}.xsort.copsort small{font-size:11.5px;color:var(--soft);white-space:normal}.copeers .num.copsv{display:flex;flex-direction:column;align-items:flex-end;gap:1px}"
     + ".copeers .num.copsv b{font-weight:600}.copeers .num.copsv b.up{color:var(--up)}.copeers .num.copsv b.down{color:var(--down)}.copeers .num.copsv small{font-size:11px;color:var(--muted)}"
     + ".copeers .sbar.copsbar.up i{background:var(--up)}.copeers .sbar.copsbar.down i{background:var(--down)}"
