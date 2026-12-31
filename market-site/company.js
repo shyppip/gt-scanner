@@ -578,6 +578,19 @@ function etfIndOf(top, map, items) {
   return { rows, unk: { w: r2(unkW), n: unkN }, w: r2(all), n };
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { etfIndOf });
+// 2027-01-01 03:10 개발 작업(목록 6 ETF 정보 · 로드맵 R): 산업 나눔을 S&P 500(SPY) 상위 보유의 같은 산업 비중과 견줌.
+// m: 이 ETF 의 etfIndOf 결과, sm: SPY 의 etfIndOf 결과 → null(둘 중 하나라도 없음) | {rows:[{ind, w, spy, diff}], only:[{ind, spy}], spyW, spyN}
+//   spy = SPY 상위 보유 주식 가운데 같은 산업 비중 합(없으면 0), diff = w − spy(%p, 소수 둘째 자리). only = SPY 상위에만 있는 산업(SPY 비중 큰 순).
+//   "산업 모름" 묶음은 견주지 않는다. 두 ETF 모두 비중 큰 몇 곳만 알기 때문에 산업 전체 비중이 아니다(화면 꼬리 글에 적음).
+function etfIndVsSpy(m, sm) {
+  if (!m || !sm || !Array.isArray(m.rows) || !Array.isArray(sm.rows)) return null;
+  const r2 = v => Math.round(v * 100) / 100, b = new Map(sm.rows.map(r => [r.ind, r.w]));
+  const seen = new Set();
+  const rows = m.rows.map(r => { seen.add(r.ind); const spy = b.has(r.ind) ? b.get(r.ind) : 0; return { ind: r.ind, w: r.w, spy, diff: r2(r.w - spy) }; });
+  const only = sm.rows.filter(r => !seen.has(r.ind)).map(r => ({ ind: r.ind, spy: r.w })).sort((x, y) => y.spy - x.spy || x.ind.localeCompare(y.ind));
+  return { rows, only, spyW: sm.w, spyN: sm.n };
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfIndVsSpy });
 // "쏠림 정도" 아래 칸: 산업마다 비중 합(막대) + 그 산업의 티커 단추, 맨 아래 "산업 모름" 줄과 꼬리 글
 function etfIndSection(s, d, smap) {
   const u = typeof X !== "undefined" && X && X.data ? X.data : null;
@@ -585,11 +598,18 @@ function etfIndSection(s, d, smap) {
   const m = etfIndOf(d.top, smap, u.items); if (!m || !m.rows.length) return "";
   const ws = m.rows.map(r => r.w).concat(m.unk.w ? [m.unk.w] : []);
   const secNm = c => (typeof sectorName === "function" && sectorName(c)) || c || "";
-  const rows = m.rows.map(r => `<li><span class="etfn"><b>${esc(r.ind)}</b><small class="etfsv">${esc(secNm(r.sec))} · ${r.syms.length}곳</small>${r.syms.map(t => `<button type="button" class="etftk" data-co-open="${esc(t)}">${esc(t)}</button>`).join("")}</span><span class="num">${etfPct(r.w)}</span><span class="sbar"><i style="width:${etfBarW(r.w, ws).toFixed(1)}%"></i></span></li>`).join("");
+  const sp = typeof ETF_STATE !== "undefined" && ETF_STATE.d ? ETF_STATE.d.SPY : null;
+  const cmp = s !== "SPY" && sp && typeof sp === "object" ? etfIndVsSpy(m, etfIndOf(sp.top, smap, u.items)) : null;
+  const cm = new Map(cmp ? cmp.rows.map(x => [x.ind, x]) : []);
+  const tone = v => (v >= 5 ? " etfsvu" : v <= -5 ? " etfsvd" : "");
+  const vs = r => { const x = cm.get(r.ind); return x ? `<small class="etfsv${tone(x.diff)}">SPY 상위 ${etfPct(x.spy)} · ${etfPp(x.diff)}</small>` : ""; };
+  const rows = m.rows.map(r => `<li><span class="etfn"><b>${esc(r.ind)}</b><small class="etfsv">${esc(secNm(r.sec))} · ${r.syms.length}곳</small>${vs(r)}${r.syms.map(t => `<button type="button" class="etftk" data-co-open="${esc(t)}">${esc(t)}</button>`).join("")}</span><span class="num">${etfPct(r.w)}</span><span class="sbar"><i style="width:${etfBarW(r.w, ws).toFixed(1)}%"></i></span></li>`).join("");
   const unk = m.unk.n ? `<li><span class="etfn"><b>산업 모름</b><small class="etfsv">시장 탐색 목록에서 회사를 찾지 못함 · ${m.unk.n}곳</small></span><span class="num">${etfPct(m.unk.w)}</span><span class="sbar"><i style="width:${etfBarW(m.unk.w, ws).toFixed(1)}%;background:var(--soft)"></i></span></li>` : "";
   const rest = d.holdings_count != null && d.holdings_count > (d.top || []).length;
-  return `<h3 class="etfh">상위 보유 종목의 산업 나눔 <small>위 주식 ${m.n}곳(비중 합 ${etfPct(m.w)}) · GICS 산업</small></h3><ul class="etflist etfind">${rows}${unk}</ul>`
-    + `<p class="foot">위 "비중 큰 보유 항목" 가운데 주식만 시장 탐색 목록의 산업 분류(GICS 하위 산업, 영문 그대로 · ${esc(u.sector_as_of || "–")} 무렵 저장본)로 묶어 비중을 더했습니다. 위 "섹터 비중"(출처 FMP 분류)보다 잘게 나눈 것이라 두 분류가 꼭 맞지는 않습니다. 해외 회사(미국 상장 예탁증서 등)처럼 목록에 없는 회사는 "산업 모름"에 넣었습니다.${rest ? ` 전체 ${d.holdings_count}개 중 위 ${(d.top || []).length}개만 알기 때문에 나머지 보유의 산업은 셈에 없습니다.` : ""} 스왑 · 현금 항목은 세지 않았습니다. 구성 정보일 뿐 매수 · 매도 추천이 아닙니다.</p>`;
+  const only = cmp && cmp.only.length ? `<p class="cosoon etfsvo">이 ETF 상위에 없는 산업(SPY 상위 비중): ${cmp.only.map(o => esc(o.ind) + " " + etfPct(o.spy)).join(" · ")}</p>` : "";
+  const cmpFoot = cmp ? ` 줄마다 둘째 작은 글자 = SPY 의 비중 큰 보유 주식 ${cmp.spyN}곳(비중 합 ${etfPct(cmp.spyW)})을 같은 방법으로 묶었을 때 그 산업 비중과 차이(이 ETF − SPY, %p), 5%p 이상 많으면 파랑 · 적으면 노랑. SPY 도 위 몇 곳만 알기 때문에 S&amp;P 500 전체의 산업 비중이 아닙니다(SPY ${esc(sp.fetched_utc || "–")} UTC 받은 값).` : "";
+  return `<h3 class="etfh">상위 보유 종목의 산업 나눔 <small>위 주식 ${m.n}곳(비중 합 ${etfPct(m.w)}) · GICS 산업${cmp ? " · SPY 상위와 견줌" : ""}</small></h3><ul class="etflist etfind">${rows}${unk}</ul>${only}`
+    + `<p class="foot">위 "비중 큰 보유 항목" 가운데 주식만 시장 탐색 목록의 산업 분류(GICS 하위 산업, 영문 그대로 · ${esc(u.sector_as_of || "–")} 무렵 저장본)로 묶어 비중을 더했습니다. 위 "섹터 비중"(출처 FMP 분류)보다 잘게 나눈 것이라 두 분류가 꼭 맞지는 않습니다. 해외 회사(미국 상장 예탁증서 등)처럼 목록에 없는 회사는 "산업 모름"에 넣었습니다.${rest ? ` 전체 ${d.holdings_count}개 중 위 ${(d.top || []).length}개만 알기 때문에 나머지 보유의 산업은 셈에 없습니다.` : ""} 스왑 · 현금 항목은 세지 않았습니다.${cmpFoot} 구성 정보일 뿐 매수 · 매도 추천이 아닙니다.</p>`;
 }
 // ── 최근 1년 분배금 합 · NAV 대비(2027-01-01 00:52 개발 작업, 목록 6 ETF 정보 · 로드맵 R) ──
 // "최근 분배금" 표는 줄만 있어 1년에 얼마를 받았는지, 시장 전체(SPY)보다 많은지 따로 셈해야 했다.
