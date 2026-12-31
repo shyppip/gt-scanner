@@ -613,6 +613,35 @@ function etfFeeSection(s, d) {
     + `<p class="foot">셈: 남는 돈 = ${etfFeeUsd(ETF_FEE_AMT)} × (1 − 총보수 ${etfPct(er)})^년수, 빠진 돈 = 넣은 돈 − 남는 돈. 펀드 값 변화 · 분배금 · 매매 비용 · 세금은 넣지 않은 단순 셈이며, 보수는 펀드 값에서 날마다 조금씩 빠져 등락률에 이미 들어 있습니다(따로 내는 돈이 아님).${lev ? " 레버리지 ETF 는 총보수 말고도 스왑 · 차입 비용이 펀드 값에 따로 들 수 있어 이 셈보다 비용이 클 수 있습니다." : ""}${sp != null ? ` 작은 글자 = SPY(총보수 ${etfPct(sp)})의 같은 셈과 차이.` : ""} 총보수 출처: ${esc(d.source || "–")}.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { etfFeeCost, etfFeeUsd });
+// ── 거래 활발도 · 운용자산 대비 거래대금(2027-01-01 01:52 개발 작업, 목록 6 ETF 정보 · 로드맵 R) ──
+// ETF 정보에는 운용자산만 있고 하루에 얼마나 사고팔리는지(사고팔기 쉬운지)는 시장 탐색 목록에서 따로 봐야 했다.
+// 값 = 시세 요약(market_snapshot.json)의 그날 거래대금(dv_m, 종가 × 거래량 근사) · 20거래일 평균 거래량 × 그날 종가(어림),
+// 운용자산 대비 % = 거래대금 ÷ 운용자산 × 100. 운용자산은 ETF 파일을 받은 날 값이라 시세 요약 날짜와 하루 이틀 다를 수 있다(어림, 예측 아님).
+// q(시세 요약 한 종목) · aum(달러) → null | {dv, dv20, pct, pct20}  (dv · dv20 달러, pct 소수 둘째 자리)
+function etfLiqOf(q, aum) {
+  if (!q || q.check || !isFinite(aum) || aum <= 0) return null;
+  const dv = q.dv_m != null && isFinite(q.dv_m) && q.dv_m >= 0 ? q.dv_m * 1e6 : null;
+  const dv20 = q.v20 != null && q.c != null && isFinite(q.v20) && isFinite(q.c) && q.v20 >= 0 && q.c > 0 ? q.v20 * q.c : null;
+  if (dv == null && dv20 == null) return null;
+  const pc = v => (v == null ? null : Math.round(v / aum * 10000) / 100);
+  return { dv, dv20, pct: pc(dv), pct20: pc(dv20) };
+}
+function etfLiqSection(s, d) {
+  const snapOk = typeof X !== "undefined" && X.snapState === "ok" && X.snap && X.snap.items;
+  if (!snapOk || !d) return "";
+  const me = etfLiqOf(X.snap.items[s], d.aum); if (!me) return "";
+  const sp = s !== "SPY" && ETF_STATE.d.SPY && typeof ETF_STATE.d.SPY === "object" ? etfLiqOf(X.snap.items.SPY, ETF_STATE.d.SPY.aum) : null;
+  const ppTone = df => (df >= 5 ? " etfsvu" : df <= -5 ? " etfsvd" : "");
+  const cell = (dt, v, o) => `<div><dt>${dt}</dt><dd><b class="num">${etfUsd(v)}</b>${sp && o != null ? `<small class="etfsv">SPY ${etfUsd(o)}</small>` : ""}</dd></div>`;
+  const pcell = (dt, v, o) => { const df = v != null && o != null ? Math.round((v - o) * 100) / 100 : null;
+    return `<div><dt>${dt}</dt><dd><b class="num">${etfPct(v)}</b>${sp && o != null ? `<small class="etfsv${df == null ? "" : ppTone(df)}">SPY ${etfPct(o)}${df == null ? "" : " · " + etfPp(df)}</small>` : ""}</dd></div>`; };
+  const day = X.snap.as_of.slice(5).replace("-", "/");
+  const cells = cell("그날 거래대금", me.dv, sp && sp.dv) + cell("20거래일 평균 어림", me.dv20, sp && sp.dv20)
+    + pcell("운용자산 대비 (그날)", me.pct, sp && sp.pct) + pcell("운용자산 대비 (20일 평균)", me.pct20, sp && sp.pct20);
+  return `<h3 class="etfh">거래 활발도 <small>${esc(day)} 종가 기준 · 하루에 얼마나 사고팔리나</small></h3><dl class="rfacts cofacts etfcc">${cells}</dl>`
+    + `<p class="foot">그날 거래대금 = 시세 요약의 종가 × 거래량(근사, ${esc(day)}). 20거래일 평균 어림 = 직전 20거래일 평균 거래량 × 그날 종가. 운용자산 대비 = 거래대금 ÷ 운용자산(${etfUsd(d.aum)}, ETF 자료 ${esc(d.fetched_utc || "–")} UTC 받음) × 100 — 날짜가 서로 하루 이틀 달라 어림입니다. 거래대금이 클수록 보통 사고팔 때 호가 차이가 작지만, 실제 호가 차이(스프레드)는 이 화면에 없습니다.${sp ? " 작은 글자 = 같은 셈의 SPY 값(퍼센트 칸은 차이 %p, 5%p 이상 많으면 파랑 · 적으면 노랑)." : ""} 거래량은 Alpaca 통합(SIP) 집계라 다른 출처와 몇 % 다를 수 있습니다. 지난 거래 기록일 뿐 매수 · 매도 신호가 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfLiqOf });
 // ── 상위 보유 종목의 최근 움직임 · 어림 기여(2027-01-01 01:32 개발 작업, 목록 6 ETF 정보 · 로드맵 R) ──
 // "비중 큰 보유 항목"은 비중만 있어, 최근 ETF 가 오르내린 것이 어느 회사 때문인지 차트를 하나씩 열어 봐야 했다.
 // 값 = 시세 요약(market_snapshot.json)의 전일 · 5 · 21거래일 등락률을 옮겨 적고, 어림 기여 = 비중 × 등락률 ÷ 100(%p).
@@ -679,7 +708,7 @@ function etfSection(s, isEtf) {
   const divs = (d.dividends || []).length ? `<h3 class="etfh">최근 분배금(배당) <small>주당, 달러</small></h3><div class="tbl fintbl"><table aria-label="최근 분배금"><thead><tr><th>배당락일</th><th>주당</th><th>지급일</th></tr></thead><tbody class="num">${d.dividends.map(v => `<tr><td>${esc(v.ex)}</td><td>$${Number(v.amt).toFixed(4)}</td><td>${esc(v.pay || "–")}</td></tr>`).join("")}</tbody></table></div>` : "";
   const checks = (d.checks || []).length ? `<h3 class="etfh">다른 출처와 대조 <small>${esc(d.checks_at_kst || "")}</small></h3><ul class="etfchk">${d.checks.map(c => `<li><b>${esc(c.what)}</b> — ${esc(c.other)} → <span>${esc(c.result)}</span></li>`).join("")}</ul>` : "";
   return head(esc(d.source || "") + " · " + esc(d.fetched_utc || "–") + " UTC 받음")
-    + shape + facts + etfFeeSection(s, d)
+    + shape + facts + etfFeeSection(s, d) + etfLiqSection(s, d)
     + `<h3 class="etfh">비중 큰 보유 항목 <small>전체 ${d.holdings_count ?? "?"}개 중 ${top.length}개</small></h3>${etfWatchLine(d, smap, wsyms)}<ul class="etflist">${rows}</ul>`
     + `<p class="foot">위 ${top.length}개 비중 합 <b class="num">${etfPct(sum)}</b>${sumNote}${mixTxt ? " · 종류별: " + mixTxt : ""}. ${mix.swap ? "스왑은 운용사가 은행과 맺은 파생 계약으로, 기초 지수 수익을 받기로 한 몫입니다(주식을 직접 들고 있는 것이 아님). " : ""}${top.some(h => h.w < 0) ? "음수 비중은 레버리지를 위해 빌린 돈(현금 마이너스)입니다. " : ""}막대는 가장 큰 항목을 100% 로 둔 길이입니다.</p>`
     + etfConcSection(s, d)
