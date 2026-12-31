@@ -1,7 +1,7 @@
 // 보고서 탭: Google Drive 의 "미국 증시 테마 모멘텀 브리핑" 요약 파일을 옮겨 둔 data/report.json 을 그대로 보여 준다.
 // 여기서는 브리핑에 적힌 내용만 옮긴다. 새 점수·순위·해석을 만들지 않는다.
 // 브리핑에 적힌 종목 기준가는 briefBase(app.js)에 넣어 차트 탭이 "브리핑 기준가" 점선으로 그린다.
-const R = { data: null, state: "loading" };   // state: loading | ok | empty | failed
+const R = { data: null, state: "loading", uni: null, uniTried: false };   // state: loading | ok | empty | failed · uni: 시장 탐색 목록(data/universe.json) 티커 Set(2026-12-31 23:10)
 
 // "regular_close 2026-12-16 16:00 ET (stockanalysis.com)" → "2026-12-16 16:00 ET 정규장 종가 (stockanalysis.com)"
 function baselineLabel(text) {
@@ -21,8 +21,15 @@ function reportAge(fetched, now) {
   const text = min < 60 ? min + "분 전" : min < 48 * 60 ? Math.floor(min / 60) + "시간 전" : days + "일 전";
   return { h, days, text, stale: h > RPT_STALE_H };
 }
-if (typeof module !== "undefined") module.exports = { baselineLabel, reportAge };
-if (typeof document !== "undefined") { const st = document.createElement("style"); st.textContent = ".rbanner span.rstale{color:var(--ma5)}"; document.head.appendChild(st); }   // 오래된 브리핑 경고 색(news.js 의 .nstale 과 같은 색)
+// 2026-12-31 23:10 개발 작업: 종목 후보 카드에 "기업 정보" 줄 — 시장 탐색 목록(618종목)에 있는 종목이면 "○○ 정보" 단추(button.ntick data-rptco)를 달아
+//  누르면 openCompany(company.js)로 기업 정보(재무 · 회사 소개 · 같은 산업)가 열리고 "← 보고서로 돌아가기"로 돌아온다. 목록에 없으면(NET 등) 줄을 그리지 않는다.
+//  sym · inUni(목록에 있고 openCompany 가 있음) → 줄 HTML 또는 "". 티커는 esc() 로 글자로만 넣는다.
+function rptCoRow(sym, inUni) {
+  const t = typeof sym === "string" ? sym.trim() : ""; if (!t || !inUni) return "";
+  return `<div class="rcorow"><dt>기업 정보</dt><dd><button type="button" class="ntick" data-rptco="${esc(t)}" title="${esc(t)} 기업 정보 열기">${esc(t)} 정보</button></dd></div>`;
+}
+if (typeof module !== "undefined") module.exports = { baselineLabel, reportAge, rptCoRow };
+if (typeof document !== "undefined") { const st = document.createElement("style"); st.textContent = ".rbanner span.rstale{color:var(--ma5)}.rfacts .rcorow dd{display:flex;align-items:center}"; document.head.appendChild(st); }   // 오래된 브리핑 경고 색(news.js 의 .nstale 과 같은 색)
 
 async function loadReport() {
   try {
@@ -40,6 +47,12 @@ async function loadReport() {
     if (state.sym) render();   // 차트 탭에 기준가 점선과 버튼을 반영
   }
   renderReport();
+  if (R.state === "ok") loadRptUni();
+}
+// 2026-12-31 23:10: 시장 탐색 목록을 한 번만 읽어 R.uni 에 티커를 담고 다시 그린다(실패하면 조용히 예전 모양 — "기업 정보" 줄 없음).
+async function loadRptUni() {
+  if (R.uni || R.uniTried) return; R.uniTried = true;
+  try { const r = await fetch("data/universe.json"); if (!r.ok) return; const u = await r.json(); const set = new Set(); (u && u.items || []).forEach(x => { if (x && x.sym) set.add(String(x.sym)); }); if (set.size) { R.uni = set; renderReport(); } } catch (e) {}
 }
 
 function renderReport() {
@@ -59,6 +72,7 @@ function renderReport() {
       ${has ? `<button type="button" class="rhead rgo" data-sym="${esc(s.ticker)}" aria-label="${esc(s.ticker)} 차트 열기">${head}<i aria-hidden="true">차트 ›</i></button>` : `<div class="rhead">${head}</div>`}
       <dl class="rfacts">
         <div><dt>테마</dt><dd>${esc(s.theme)}</dd></div>
+        ${rptCoRow(s.ticker, !!R.uni && R.uni.has(s.ticker) && typeof openCompany === "function")}
         <div><dt>브리핑 기준가</dt><dd><b class="num">${money(s.baseline_price)}</b> <span class="rwhen">${esc(baselineLabel(s.baseline_time))}</span></dd></div>
         ${has ? `<div><dt>이 화면의 시세</dt><dd><b class="num">${money(last.c)}</b> <span class="rwhen">${last.d} 종가 (저장된 일별 시세)</span></dd></div>` : `<div><dt>이 화면의 시세</dt><dd class="rwhen">이 종목의 시세는 아직 저장되어 있지 않습니다</dd></div>`}
         <div><dt>핵심 촉매</dt><dd>${esc(s.catalyst)}</dd></div>
@@ -72,7 +86,9 @@ function renderReport() {
     <p class="foot">순위·점수·판정·촉매·일정은 모두 내 브리핑에 적힌 내용을 옮긴 것이며, 이 화면이 새로 계산하거나 보탠 것이 없습니다. "이 화면의 시세"만 저장된 일별 시세에서 가져온 값이고 브리핑 기준가와 기준일이 다를 수 있습니다. 브리핑의 무효화 조건·거시 지표·ETF 표는 옮기지 않았으니 원문에서 확인하세요.</p>`;
 }
 
-$("reportBody").addEventListener("click", e => { const go = e.target.closest(".rgo"); if (go) openChart(go.dataset.sym); });
+$("reportBody").addEventListener("click", e => {
+  const co = e.target.closest("button[data-rptco]"); if (co) { if (typeof openCompany === "function") { if (typeof X !== "undefined") X.msg = ""; openCompany(co.dataset.rptco); } return; }   // 2026-12-31 23:10: 기업 정보
+  const go = e.target.closest(".rgo"); if (go) openChart(go.dataset.sym); });
 onShow.report = renderReport;
 document.addEventListener("books-ready", () => { loadReport(); });
 document.addEventListener("books-failed", () => { loadReport(); });
