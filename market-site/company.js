@@ -525,6 +525,70 @@ function etfConcSection(s, d) {
   return `<h3 class="etfh">쏠림 정도 <small>비중 큰 종목 몇 개에 몰려 있나${spc ? " · S&amp;P 500(SPY)와 견줌" : ""}</small></h3><dl class="rfacts cofacts etfcc">${cells}</dl>`
     + `<p class="foot">값 = 비중 큰 순서로 앞 n개 종목 비중을 더한 것입니다. 클수록 몇몇 회사 주가에 ETF 값이 크게 흔들립니다.${spc ? " 작은 글자 = 같은 칸의 SPY 값과 차이(이 ETF − SPY, %p), 5%p 이상 많으면 파랑 · 적으면 노랑." : ""}${cnt} 파일 값을 더했을 뿐 새 추정은 없습니다.</p>`;
 }
+// ── 최근 1년 분배금 합 · NAV 대비(2027-01-01 00:52 개발 작업, 목록 6 ETF 정보 · 로드맵 R) ──
+// "최근 분배금" 표는 줄만 있어 1년에 얼마를 받았는지, 시장 전체(SPY)보다 많은지 따로 셈해야 했다.
+// 기간 = 자료를 받은 날(ref) 1년 앞 날짜 다음 날 ~ ref. 받은 날 뒤의 배당락(발표된 예정)은 넣지 않고 따로 적는다.
+// 값 = 기간 안 주당 분배금 단순 합(세전, 재투자 무시). 비율 = 합 ÷ 같은 파일의 NAV × 100(NAV 기준일은 출처에 없음). 앞으로 받을 분배 추정 아님.
+// 자료: data/etf_dividends.json(Alpha Vantage DIVIDENDS, 2025-01-01 이후 다 받음)에 그 티커가 있으면 그것, 없으면 ETF 파일의 dividends(목록이 짧을 수 있음).
+// ETF 파일 목록이 기간 시작 전 기록을 하나도 갖고 있지 않으면 1년을 다 덮었는지 모르므로 full = false("적어도").
+function etfYearAgo(day) {   // "2026-12-18" → "2025-12-18"(2월 29일은 2월 28일)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "")) return null;
+  const y = +day.slice(0, 4) - 1, md = day.slice(5);
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  return y + "-" + (md === "02-29" && !leap ? "02-28" : md);
+}
+// list [{ex, amt}] · ref "YYYY-MM-DD" · coveredFrom(이 날짜부터는 빠짐없이 받았다는 날짜, 모르면 null)
+//  → null | {sum, n, from, ref, full, hits:[{ex, amt}], later:[{ex, amt}]}
+function etfDivYear(list, ref, coveredFrom) {
+  const from = etfYearAgo(ref); if (!from || !Array.isArray(list)) return null;
+  const ok = list.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.ex || "") && isFinite(x.amt) && +x.amt > 0).map(x => ({ ex: x.ex, amt: +x.amt }));
+  const hits = ok.filter(x => x.ex > from && x.ex <= ref).sort((a, b) => (a.ex < b.ex ? 1 : -1));
+  const later = ok.filter(x => x.ex > ref).sort((a, b) => (a.ex < b.ex ? -1 : 1));
+  const full = coveredFrom ? coveredFrom <= from : ok.some(x => x.ex <= from);
+  const sum = Math.round(hits.reduce((a, x) => a + x.amt, 0) * 1e6) / 1e6;
+  return { sum, n: hits.length, from, ref, full, hits, later };
+}
+// s · d(ETF 파일) · j(etf_dividends.json 또는 null) → null | {list, ref, coveredFrom, src}
+function etfDivSrc(s, d, j) {
+  const h = j && j.symbols && j.symbols[s] && Array.isArray(j.symbols[s].history) ? j.symbols[s] : null;
+  if (h && h.history.length) {
+    const m = /(\d{4}-\d{2}-\d{2})/.exec((j.basis || "") + " 2025-01-01");   // basis "2025-01-01 이후 배당락일만"
+    return { list: h.history.map(x => ({ ex: x.ex, amt: x.amount })), ref: String(h.fetched_kst || j.updated_at_kst || "").slice(0, 10), coveredFrom: m ? m[1] : null, src: (h.source || "Alpha Vantage DIVIDENDS") + " · " + (h.fetched_kst || "–") + " 한국시간 받음" };
+  }
+  if (!d || !Array.isArray(d.dividends)) return null;
+  return { list: d.dividends.map(x => ({ ex: x.ex, amt: x.amt })), ref: String(d.fetched_utc || "").slice(0, 10), coveredFrom: null, src: (d.source || "ETF 파일") + " · " + (d.fetched_utc || "–") + " UTC 받음" };
+}
+// 저장 일봉 메타(data/index.json)에 기간 안 분할이 적혀 있으면 그 날짜(금액이 분할 전후 섞임) — 없거나 모르면 ""
+function etfDivSplitIn(s, from, ref) {
+  const meta = typeof indexInfo !== "undefined" && indexInfo && Array.isArray(indexInfo.tickers) ? indexInfo.tickers.find(t => t.sym === s) : null;
+  const sp = meta && Array.isArray(meta.splits) ? meta.splits.find(x => x && x.date > from && x.date <= ref) : null;
+  return sp ? sp.date : "";
+}
+// r(etfDivYear) · nav → 비율(%, 소수 둘째) | null
+function etfDivPct(r, nav) { return r && r.n && nav > 0 ? Math.round(r.sum / nav * 10000) / 100 : null; }
+if (typeof module !== "undefined") Object.assign(module.exports, { etfYearAgo, etfDivYear, etfDivSrc, etfDivPct });
+function etfDivYearSection(s, d) {
+  const j = CO_SDIV.state === "ok" ? CO_SDIV.j : null;
+  if (CO_SDIV.state === "idle") coSdivLoad();
+  if (CO_SDIV.state === "loading") return `<h3 class="etfh">최근 1년 분배금</h3><p class="cosoon">분배금 기록을 읽는 중…</p>`;
+  const src = etfDivSrc(s, d, j); if (!src) return "";
+  const r = etfDivYear(src.list, src.ref, src.coveredFrom); if (!r) return "";
+  const head = `<h3 class="etfh">최근 1년 분배금 <small>${esc(r.from.slice(2))} 다음 날 ~ ${esc(r.ref.slice(2))}, 주당 · 세전</small></h3>`;
+  if (!r.n) return head + `<p class="cosoon">이 기간 배당락 기록이 ${r.full ? "없습니다" : "이 자료에 없습니다(목록이 짧아 1년을 다 덮었는지 모름)"}.</p><p class="foot">출처: ${esc(src.src)}.</p>`;
+  const spl = etfDivSplitIn(s, r.from, r.ref);
+  const pct = spl ? null : etfDivPct(r, d.nav);
+  let spTxt = "";
+  if (pct != null && s !== "SPY") {
+    const sp = ETF_STATE.d.SPY, ss = sp && typeof sp === "object" ? etfDivSrc("SPY", sp, j) : null, sr = ss ? etfDivYear(ss.list, ss.ref, ss.coveredFrom) : null, sp2 = sr && sr.full ? etfDivPct(sr, sp.nav) : null;
+    if (sp2 != null) spTxt = `<small class="etfsv">SPY ${etfPct(sp2)} · ${r.full ? "" : "적어도 "}${etfPp(Math.round((pct - sp2) * 100) / 100)}</small>`;
+  }
+  const at = r.full ? "" : "적어도 ";
+  const facts = `<dl class="rfacts cofacts etfcc"><div><dt>분배금 합</dt><dd><b class="num">${at}$${r.sum.toFixed(4)}</b><small class="etfsv">${r.n}번 · ${r.hits.map(x => `<span style="white-space:nowrap">${esc(x.ex.slice(2))}</span>`).join(" · ")}</small></dd></div>`
+    + `<div><dt>NAV 대비</dt><dd>${pct == null ? `<span class="cosoon">${spl ? esc(spl) + " 분할이 기간 안에 있어 내지 않음" : "NAV 가 없어 내지 않음"}</span>` : `<b class="num">${at}${etfPct(pct)}</b>${spTxt}`}</dd></div></dl>`;
+  const later = r.later.length ? ` 받은 날 뒤 배당락 예정 ${r.later.length}번(${r.later.map(x => esc(x.ex) + " $" + x.amt.toFixed(4)).join(" · ")})은 넣지 않았습니다.` : "";
+  return head + facts
+    + `<p class="foot">NAV 대비 = 분배금 합 ÷ NAV $${d.nav != null ? Number(d.nav).toFixed(2) : "–"}(이 ETF 파일 값, 기준일 출처에 없음) × 100. 지난 분배 기준이며 앞으로 받을 분배를 추정하지 않습니다.${r.full ? "" : " 분배 목록이 짧아 1년을 다 덮었는지 확인하지 못해 \"적어도\"로 적었습니다."}${later}${spTxt ? " 작은 글자 = SPY 의 같은 값과 차이(SPY 도 자기 받은 날 기준 1년)." : ""} 출처: ${esc(src.src)}.</p>`;
+}
 // 기업 정보 화면의 "ETF 구성" 칸(HTML 글자). ETF 가 아니고 자료도 없으면 비운다
 function etfSection(s, isEtf) {
   const d = ETF_STATE.d[s], listed = ETF_STATE.idxState === "ok" && ETF_STATE.idx.list.includes(s);
@@ -555,7 +619,7 @@ function etfSection(s, isEtf) {
     + `<p class="foot">위 ${top.length}개 비중 합 <b class="num">${etfPct(sum)}</b>${sumNote}${mixTxt ? " · 종류별: " + mixTxt : ""}. ${mix.swap ? "스왑은 운용사가 은행과 맺은 파생 계약으로, 기초 지수 수익을 받기로 한 몫입니다(주식을 직접 들고 있는 것이 아님). " : ""}${top.some(h => h.w < 0) ? "음수 비중은 레버리지를 위해 빌린 돈(현금 마이너스)입니다. " : ""}막대는 가장 큰 항목을 100% 로 둔 길이입니다.</p>`
     + etfConcSection(s, d)
     + etfOverlapSection(s, smap)
-    + etfSecSection(s, d) + etfCtySection(s, d) + divs + checks
+    + etfSecSection(s, d) + etfCtySection(s, d) + etfDivYearSection(s, d) + divs + checks
     + `<p class="foot">출처: ${esc(d.source || "–")} · ${esc(d.collected_at_kst || "–")} 한국시간에 받음. ${esc(d.asof_note || "")}. 운용사·출처가 바꾸면 값이 달라질 수 있으며, 구성 정보일 뿐 매수·매도 추천이 아닙니다.</p>`;
 }
 
