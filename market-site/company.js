@@ -525,6 +525,43 @@ function etfConcSection(s, d) {
   return `<h3 class="etfh">쏠림 정도 <small>비중 큰 종목 몇 개에 몰려 있나${spc ? " · S&amp;P 500(SPY)와 견줌" : ""}</small></h3><dl class="rfacts cofacts etfcc">${cells}</dl>`
     + `<p class="foot">값 = 비중 큰 순서로 앞 n개 종목 비중을 더한 것입니다. 클수록 몇몇 회사 주가에 ETF 값이 크게 흔들립니다.${spc ? " 작은 글자 = 같은 칸의 SPY 값과 차이(이 ETF − SPY, %p), 5%p 이상 많으면 파랑 · 적으면 노랑." : ""}${cnt} 파일 값을 더했을 뿐 새 추정은 없습니다.</p>`;
 }
+// ── 상위 보유 종목의 산업 나눔(2027-01-01 02:31 개발 작업, 목록 6 ETF 정보 · 로드맵 R) ──
+// "섹터 비중"은 출처(FMP)의 큰 묶음이라 SMH 처럼 "Technology 99.99%" 한 줄뿐인 ETF 는 반도체 설계 · 장비 · 소재 중 어디에 몰렸는지 알 수 없었다.
+// 계산만: 비중 큰 보유 항목 중 티커가 붙는 주식(etfHoldSyms)마다 시장 탐색 목록(data/universe.json)의 GICS 산업 이름으로 묶어 비중을 더한다.
+//   티커가 여럿 붙으면(같은 회사 주식 종류) 첫 티커의 산업을 쓴다(같은 회사라 산업이 같음). 티커를 못 붙이거나 산업이 비어 있으면 "산업 모름"에 더한다.
+//   스왑 · 현금 항목은 세지 않는다. 주식 항목이 하나도 없으면 null. 위 목록 밖 보유 항목은 알 수 없으므로 셈에 없다(합 = 위 목록 주식 비중 합).
+// top: [{name, w, sym?}] · map: etfSymMap · items: 목록 items → null | {rows:[{ind, sec, w, syms:[티커]}](비중 큰 순), unk:{w, n}, w(주식 비중 합), n(주식 항목 수)}
+function etfIndOf(top, map, items) {
+  if (!Array.isArray(top) || !map || !Array.isArray(items)) return null;
+  const bySym = new Map(items.map(v => [v.sym, v])), g = new Map();
+  let unkW = 0, unkN = 0, all = 0, n = 0;
+  top.forEach(h => {
+    if (!h || etfKind(h.name) !== "stock" || !(h.w > 0)) return;
+    n++; all += h.w;
+    const syms = etfHoldSyms(h, map), x = syms.length ? bySym.get(syms[0]) : null;
+    if (!x || !x.industry) { unkW += h.w; unkN++; return; }
+    if (!g.has(x.industry)) g.set(x.industry, { ind: x.industry, sec: x.sector || "", w: 0, syms: [] });
+    const r = g.get(x.industry); r.w += h.w; syms.forEach(t => { if (!r.syms.includes(t)) r.syms.push(t); });
+  });
+  if (!n) return null;
+  const r2 = v => Math.round(v * 100) / 100;
+  const rows = [...g.values()].map(r => ({ ...r, w: r2(r.w) })).sort((a, b) => b.w - a.w || a.ind.localeCompare(b.ind));
+  return { rows, unk: { w: r2(unkW), n: unkN }, w: r2(all), n };
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfIndOf });
+// "쏠림 정도" 아래 칸: 산업마다 비중 합(막대) + 그 산업의 티커 단추, 맨 아래 "산업 모름" 줄과 꼬리 글
+function etfIndSection(s, d, smap) {
+  const u = typeof X !== "undefined" && X && X.data ? X.data : null;
+  if (!d || !u) return "";
+  const m = etfIndOf(d.top, smap, u.items); if (!m || !m.rows.length) return "";
+  const ws = m.rows.map(r => r.w).concat(m.unk.w ? [m.unk.w] : []);
+  const secNm = c => (typeof sectorName === "function" && sectorName(c)) || c || "";
+  const rows = m.rows.map(r => `<li><span class="etfn"><b>${esc(r.ind)}</b><small class="etfsv">${esc(secNm(r.sec))} · ${r.syms.length}곳</small>${r.syms.map(t => `<button type="button" class="etftk" data-co-open="${esc(t)}">${esc(t)}</button>`).join("")}</span><span class="num">${etfPct(r.w)}</span><span class="sbar"><i style="width:${etfBarW(r.w, ws).toFixed(1)}%"></i></span></li>`).join("");
+  const unk = m.unk.n ? `<li><span class="etfn"><b>산업 모름</b><small class="etfsv">시장 탐색 목록에서 회사를 찾지 못함 · ${m.unk.n}곳</small></span><span class="num">${etfPct(m.unk.w)}</span><span class="sbar"><i style="width:${etfBarW(m.unk.w, ws).toFixed(1)}%;background:var(--soft)"></i></span></li>` : "";
+  const rest = d.holdings_count != null && d.holdings_count > (d.top || []).length;
+  return `<h3 class="etfh">상위 보유 종목의 산업 나눔 <small>위 주식 ${m.n}곳(비중 합 ${etfPct(m.w)}) · GICS 산업</small></h3><ul class="etflist etfind">${rows}${unk}</ul>`
+    + `<p class="foot">위 "비중 큰 보유 항목" 가운데 주식만 시장 탐색 목록의 산업 분류(GICS 하위 산업, 영문 그대로 · ${esc(u.sector_as_of || "–")} 무렵 저장본)로 묶어 비중을 더했습니다. 위 "섹터 비중"(출처 FMP 분류)보다 잘게 나눈 것이라 두 분류가 꼭 맞지는 않습니다. 해외 회사(미국 상장 예탁증서 등)처럼 목록에 없는 회사는 "산업 모름"에 넣었습니다.${rest ? ` 전체 ${d.holdings_count}개 중 위 ${(d.top || []).length}개만 알기 때문에 나머지 보유의 산업은 셈에 없습니다.` : ""} 스왑 · 현금 항목은 세지 않았습니다. 구성 정보일 뿐 매수 · 매도 추천이 아닙니다.</p>`;
+}
 // ── 최근 1년 분배금 합 · NAV 대비(2027-01-01 00:52 개발 작업, 목록 6 ETF 정보 · 로드맵 R) ──
 // "최근 분배금" 표는 줄만 있어 1년에 얼마를 받았는지, 시장 전체(SPY)보다 많은지 따로 셈해야 했다.
 // 기간 = 자료를 받은 날(ref) 1년 앞 날짜 다음 날 ~ ref. 받은 날 뒤의 배당락(발표된 예정)은 넣지 않고 따로 적는다.
@@ -712,6 +749,7 @@ function etfSection(s, isEtf) {
     + `<h3 class="etfh">비중 큰 보유 항목 <small>전체 ${d.holdings_count ?? "?"}개 중 ${top.length}개</small></h3>${etfWatchLine(d, smap, wsyms)}<ul class="etflist">${rows}</ul>`
     + `<p class="foot">위 ${top.length}개 비중 합 <b class="num">${etfPct(sum)}</b>${sumNote}${mixTxt ? " · 종류별: " + mixTxt : ""}. ${mix.swap ? "스왑은 운용사가 은행과 맺은 파생 계약으로, 기초 지수 수익을 받기로 한 몫입니다(주식을 직접 들고 있는 것이 아님). " : ""}${top.some(h => h.w < 0) ? "음수 비중은 레버리지를 위해 빌린 돈(현금 마이너스)입니다. " : ""}막대는 가장 큰 항목을 100% 로 둔 길이입니다.</p>`
     + etfConcSection(s, d)
+    + etfIndSection(s, d, smap)
     + etfMoveSection(s, d, smap)
     + etfOverlapSection(s, smap)
     + etfSecSection(s, d) + etfCtySection(s, d) + etfDivYearSection(s, d) + divs + checks
