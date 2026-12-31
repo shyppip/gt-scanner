@@ -461,6 +461,38 @@ function etfSecSection(s, d) {
   return `<h3 class="etfh">섹터 비중 <small>S&amp;P 500(SPY)와 견줌</small></h3><ul class="etflist">${rows}</ul>${only}`
     + `<p class="foot">줄마다 작은 글자 = 같은 섹터의 SPY 비중과 차이(이 ETF − SPY, %p). 5%p 이상 많으면 파랑 · 적으면 노랑. 두 값 모두 ${esc(d.source || "–")} 자료이며 이 ETF ${esc(d.fetched_utc || "–")} UTC · SPY ${esc(sp.fetched_utc || "–")} UTC 받은 값이라 날짜가 다를 수 있습니다. 섹터 이름은 출처 분류(FMP) 그대로입니다. 구성 차이일 뿐 어느 쪽이 낫다는 뜻이 아닙니다.</p>`;
 }
+// 2027-01-01 00:10 개발 작업(목록 6 ETF 정보 · 로드맵 R): "나라 비중"도 S&P 500(SPY) 나라 비중과 견주고 "미국 밖 비중"을 한 줄로.
+// list: 이 ETF 의 countries [{name, w(%)}] → null(값 없음) | {us, out, sum, exact}
+//   us = "United States" 비중(없으면 0), sum = 파일에 적힌 나라 비중 합(소수 둘째 자리),
+//   exact = sum 이 99~101% 안(파일이 나라 전체를 담음) → out = 100 − us, 아니면 out = 적힌 미국 밖 나라 합(실제는 이보다 클 수 있음)
+function etfCtyOut(list) {
+  if (!Array.isArray(list)) return null;
+  const xs = list.filter(x => x && x.name && isFinite(x.w));
+  if (!xs.length) return null;
+  const r2 = v => Math.round(v * 100) / 100;
+  const sum = r2(xs.reduce((a, x) => a + Number(x.w), 0));
+  const u = xs.find(x => String(x.name) === "United States"), us = u ? Number(u.w) : 0;
+  const exact = sum >= 99 && sum <= 101;
+  const out = exact ? r2(100 - us) : r2(xs.filter(x => x !== u).reduce((a, x) => a + Number(x.w), 0));
+  return { us, out, sum, exact };
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfCtyOut });
+// "나라 비중" 칸: 맨 위 "미국 밖 비중" 한 줄(SPY 값과 나란히) + SPY 자료가 있으면 줄마다 "SPY 0.27% · +4.35%p"(etfSecVsSpy 를 그대로 씀), 없으면(또는 SPY 자신) 예전 막대만
+function etfCtySection(s, d) {
+  const list = d && d.countries; if (!list || !list.length) return "";
+  const sp = ETF_STATE.d.SPY, spOk = s !== "SPY" && sp && typeof sp === "object";
+  const cmp = spOk ? etfSecVsSpy(list, sp.countries) : null;
+  const ws = list.map(y => y.w), mine = etfCtyOut(list), spo = spOk ? etfCtyOut(sp.countries) : null;
+  const outTxt = o => (o.exact ? "" : "≥ ") + etfPct(o.out);
+  const outLine = mine ? `<p class="cosoon etfcyo">미국 밖 비중 <b class="num">${outTxt(mine)}</b>${spo ? ` <small>SPY ${outTxt(spo)}${mine.exact && spo.exact ? " · " + etfPp(Math.round((mine.out - spo.out) * 100) / 100) : ""}</small>` : ""}</p>` : "";
+  const outNote = mine ? (mine.exact ? ` 미국 밖 비중 = 100% − 미국 비중(파일에 적힌 나라 합 ${etfPct(mine.sum)}).` : ` 파일에 적힌 나라 합이 ${etfPct(mine.sum)}라 미국 밖 비중은 적힌 나라만 더한 값이며 실제는 이보다 클 수 있어 "≥"로 적었습니다.`) : "";
+  if (!cmp) return `<h3 class="etfh">나라 비중</h3>${outLine}<ul class="etflist">${list.map(x => `<li><span class="etfn">${esc(x.name)}</span><span class="num">${etfPct(x.w)}</span><span class="sbar"><i style="width:${etfBarW(x.w, ws).toFixed(1)}%"></i></span></li>`).join("")}</ul>` + (outNote ? `<p class="foot">${outNote.trim()} 나라는 출처가 회사마다 붙인 나라(FMP) 그대로입니다.</p>` : "");
+  const tone = v => (v >= 5 ? " etfsvu" : v <= -5 ? " etfsvd" : "");
+  const rows = cmp.rows.map(x => `<li><span class="etfn">${esc(x.name)}<small class="etfsv${tone(x.diff)}">SPY ${etfPct(x.spy)} · ${etfPp(x.diff)}</small></span><span class="num">${etfPct(x.w)}</span><span class="sbar"><i style="width:${etfBarW(x.w, ws).toFixed(1)}%"></i></span></li>`).join("");
+  const only = cmp.only.length ? `<p class="cosoon etfsvo">이 ETF 목록에 없는 나라(SPY 비중): ${cmp.only.map(o => esc(o.name) + " " + etfPct(o.spy)).join(" · ")}</p>` : "";
+  return `<h3 class="etfh">나라 비중 <small>S&amp;P 500(SPY)와 견줌</small></h3>${outLine}<ul class="etflist">${rows}</ul>${only}`
+    + `<p class="foot">줄마다 작은 글자 = 같은 나라의 SPY 비중과 차이(이 ETF − SPY, %p). 5%p 이상 많으면 파랑 · 적으면 노랑.${outNote} 두 파일 모두 비중 큰 나라 몇 곳만 적혀 있어, 목록에 없는 나라는 0% 가 아니라 "적혀 있지 않음"일 수 있습니다. 두 값 모두 ${esc(d.source || "–")} 자료이며 이 ETF ${esc(d.fetched_utc || "–")} UTC · SPY ${esc(sp.fetched_utc || "–")} UTC 받은 값입니다. 나라는 출처가 회사마다 붙인 나라(FMP) 그대로입니다. 구성 차이일 뿐 어느 쪽이 낫다는 뜻이 아닙니다.</p>`;
+}
 // 기업 정보 화면의 "ETF 구성" 칸(HTML 글자). ETF 가 아니고 자료도 없으면 비운다
 function etfSection(s, isEtf) {
   const d = ETF_STATE.d[s], listed = ETF_STATE.idxState === "ok" && ETF_STATE.idx.list.includes(s);
@@ -490,7 +522,7 @@ function etfSection(s, isEtf) {
     + `<h3 class="etfh">비중 큰 보유 항목 <small>전체 ${d.holdings_count ?? "?"}개 중 ${top.length}개</small></h3>${etfWatchLine(d, smap, wsyms)}<ul class="etflist">${rows}</ul>`
     + `<p class="foot">위 ${top.length}개 비중 합 <b class="num">${etfPct(sum)}</b>${sumNote}${mixTxt ? " · 종류별: " + mixTxt : ""}. ${mix.swap ? "스왑은 운용사가 은행과 맺은 파생 계약으로, 기초 지수 수익을 받기로 한 몫입니다(주식을 직접 들고 있는 것이 아님). " : ""}${top.some(h => h.w < 0) ? "음수 비중은 레버리지를 위해 빌린 돈(현금 마이너스)입니다. " : ""}막대는 가장 큰 항목을 100% 로 둔 길이입니다.</p>`
     + etfOverlapSection(s, smap)
-    + etfSecSection(s, d) + bars(d.countries, "나라 비중") + divs + checks
+    + etfSecSection(s, d) + etfCtySection(s, d) + divs + checks
     + `<p class="foot">출처: ${esc(d.source || "–")} · ${esc(d.collected_at_kst || "–")} 한국시간에 받음. ${esc(d.asof_note || "")}. 운용사·출처가 바꾸면 값이 달라질 수 있으며, 구성 정보일 뿐 매수·매도 추천이 아닙니다.</p>`;
 }
 
@@ -821,6 +853,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".copeers.etfheld button{grid-template-columns:minmax(0,1fr) auto auto;min-height:44px}.copeers.etfheld .etfrk{font-size:12px;color:var(--soft);white-space:nowrap}.copeers.etfheld .etfovl{margin:2px 10px 8px;font-size:12px;line-height:1.5;color:var(--soft);overflow-wrap:anywhere}"
     // 2026-12-31 23:52 섹터 비중 SPY 견줌(etfSecSection)
     + ".etflist .etfn small.etfsv{display:block;width:100%;font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etflist .etfn small.etfsvu{color:var(--ma20)}.etflist .etfn small.etfsvd{color:var(--ma5)}.cosoon.etfsvo{font-size:12.5px;color:var(--soft);padding:10px 14px}"
+    // 2027-01-01 00:10 나라 비중 미국 밖 한 줄(etfCtySection)
+    + ".cosoon.etfcyo{font-size:13.5px;padding:10px 14px}.cosoon.etfcyo small{color:var(--soft);font-size:12px;margin-left:4px}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
