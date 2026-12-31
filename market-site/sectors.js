@@ -53,7 +53,25 @@ function sectorReturn(items, snapItems, key) {
     const w = x.cap_b > 0 ? x.cap_b : 0; wsum += w; wv += w * v;
   });
   if (!n) return null;
-  return { n, miss, median: medianOf(vals), wavg: wsum ? wv / wsum : null, up, down };
+  const iq = vals.length >= SEC_IQR_MIN;   // 2026-12-31 17:10: 가운데 절반 범위(secQuantile)
+  return { n, miss, median: medianOf(vals), wavg: wsum ? wv / wsum : null, up, down, q1: iq ? secQuantile(vals, 0.25) : null, q3: iq ? secQuantile(vals, 0.75) : null };
+}
+// ── 섹터 · 테마 안 흩어짐: 가운데 절반 범위 (2026-12-31 17:10 개발 작업 추가, 후보 7 섹터 · 테마 비교) ──
+// sectorReturn 이 센 회사 등락률(같은 회사 한 번씩 · check 뺌)의 아래 사분위(25%) ~ 위 사분위(75%). 선형 보간(엑셀 QUARTILE.INC · R type 7 과 같음),
+// p = 0.5 이면 medianOf 와 같은 값. 회사가 SEC_IQR_MIN(8) 개 미만이면 범위를 보이지 않는다(q1 · q3 = null). 폭이 좁으면 함께 움직였고 넓으면 회사마다 갈렸다는 뜻 — 지난 등락의 흩어짐일 뿐 앞으로의 범위가 아니다.
+const SEC_IQR_MIN = 8;
+const SEC_IQR_NOTE = " '가운데 절반'은 회사 등락률을 작은 것부터 늘어놓았을 때 아래 25% ~ 위 25% 자리 사이(사분위 범위)로, 폭이 좁으면 회사들이 함께 움직였고 넓으면 회사마다 갈렸다는 뜻입니다(회사 8곳 미만이면 적지 않음).";
+function secQuantile(nums, p) {
+  const a = nums.filter(v => v != null && isFinite(v)).sort((x, y) => x - y);
+  if (!a.length) return null;
+  const h = (a.length - 1) * p, lo = Math.floor(h), hi = Math.ceil(h);
+  return a[lo] + (a[hi] - a[lo]) * (h - lo);
+}
+// "가운데 절반 −8.1 ~ +2.3% (폭 10.4%p)" | "" — 카드 글
+function secIqrText(q) {
+  if (!q || q.q1 == null || q.q3 == null) return "";
+  const f = v => (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v).toFixed(1);
+  return "가운데 절반 " + f(q.q1) + " ~ " + f(q.q3) + "% (폭 " + (q.q3 - q.q1).toFixed(1) + "%p)";
 }
 // 섹터 통계 줄마다 ret = { r5, r21 } 을 붙이고, 전체(수집된 주식 모두) 값도 돌려준다
 function sectorReturnsAll(items, snapItems) {
@@ -216,7 +234,7 @@ function sortThemes(rows, by) {
   if (by === "cap") return rows.slice().sort((a, b) => b.cap - a.cap || a.order - b.order);
   return rows.slice().sort((a, b) => a.order - b.order);
 }
-if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, themeVolumeAll, SEC_VOL_HOT, sectorDvTop, SEC_DV_TOP };
+if (typeof module !== "undefined") module.exports = { uniqueCompanies, medianOf, sectorStats, sortSectors, sectorReturn, sectorReturnsAll, cleanThemes, themeStats, sortThemes, themeLeftover, flowShare, flowSort, sectorVolume, sectorVolumeAll, themeVolumeAll, SEC_VOL_HOT, sectorDvTop, SEC_DV_TOP, SEC_IQR_MIN, SEC_IQR_NOTE, secQuantile, secIqrText };
 const SEC_RET_SORTS = [["r5w", "5거래일 수익률(시가총액 가중) 높은 순"], ["r5w-asc", "5거래일 수익률(시가총액 가중) 낮은 순"], ["r21w", "21거래일 수익률(시가총액 가중) 높은 순"], ["r21w-asc", "21거래일 수익률(시가총액 가중) 낮은 순"],
   ["up3p", "모두 오른 종목 비율 큰 순"], ["dn3p", "모두 내린 종목 비율 큰 순"], ["dvsh", "거래대금 비중 큰 순(하루)"], ["vrmed", "거래량 배수(가운데 값) 큰 순"]];
 
@@ -244,7 +262,7 @@ function sectorCard(r, maxCap) {
   const top = r.top.map(x => `<span><b>${esc(x.sym)}</b> ${capText(x.cap_b)}</span>`).join("");
   const pc = v => (v == null ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%"), tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
   const retLine = (lab, q) => !q ? `<span>${lab} <b>값 없음</b></span>`
-    : `<span>${lab} <b class="num ${tone(q.wavg)}">${pc(q.wavg)}</b> <small>가중</small> · <b class="num ${tone(q.median)}">${pc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}${q.miss ? " · 값 없음 " + q.miss : ""}</small></span>`;
+    : `<span>${lab} <b class="num ${tone(q.wavg)}">${pc(q.wavg)}</b> <small>가중</small> · <b class="num ${tone(q.median)}">${pc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}${q.miss ? " · 값 없음 " + q.miss : ""}${secIqrText(q) ? " · " + secIqrText(q) : ""}</small></span>`;
   const ret = r.ret ? `<div class="sret">${retLine("5거래일", r.ret.r5)}${retLine("21거래일", r.ret.r21)}</div>` : "";
   const maxInd = r.inds.length ? r.inds[0].cap : 0;
   const inds = !opened ? "" : `<ul class="sinds">` + r.inds.map(v =>
@@ -283,7 +301,7 @@ function paintSectors() {
   $("sFoot").textContent = "막대는 섹터별 시가총액 합의 크기를 견준 것이고, %는 수집된 종목 전체 합에서 차지하는 비율입니다. 주식 종류가 둘인 회사(GOOGL·GOOG 등)는 합계에서 한 번만 셉니다. "
     + "저장된 값으로 크기를 견준 것일 뿐 유망도나 추천 순위가 아니며, 수집된 주식 " + stocks.length + "개 밖의 종목은 들어 있지 않습니다." + (nEtf ? " ETF " + nEtf + "개는 섹터 분류가 없어 이 비교에서 뺐습니다." : "")
     + (rets ? " 기간 수익률: " + X.snap.as_of + " 종가를 5거래일·21거래일 전 종가와 견준 값(분할 조정, 배당 미반영)이며 출처는 시세 요약(" + (X.snap.source || "Alpaca") + ")입니다. "
-      + "'가중'은 회사마다 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값입니다. 주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_FLOW_NOTE + (vAll ? SEC_VOL_NOTE : "")
+      + "'가중'은 회사마다 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값입니다. 주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_IQR_NOTE + SEC_FLOW_NOTE + (vAll ? SEC_VOL_NOTE : "")
       : (X.snapState === "failed" ? " 시세 요약 파일을 읽지 못해 섹터별 기간 수익률은 보이지 않습니다." : " 섹터별 기간 수익률은 시세 요약을 읽으면 함께 보입니다."));
   if (THEME.view !== "theme" && typeof secExpPaint === "function") secExpPaint("sector", rows, { all: rets ? rets.all : null, stocks: stocks.length, left: 0 });   // 비교 표 내보내기(secexport.js)
   paintThemes();   // 섹터별 / 테마별 전환(아래 "테마별 묶음 화면")
@@ -356,7 +374,7 @@ function themeCard(r, snapItems, inWatch) {
   const pc = v => (v == null ? "–" : (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v).toFixed(1) + "%"), tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
   const pp = v => (v == null ? "–" : (v < 0 ? "\u2212" : v > 0 ? "+" : "") + Math.abs(v).toFixed(1) + "%p");
   const retLine = (lab, q) => !q ? `<span>${lab} <b>값 없음</b></span>`
-    : `<span>${lab} <b class="num ${tone(q.wavg)}">${pc(q.wavg)}</b> <small>가중</small> · <b class="num ${tone(q.median)}">${pc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}${q.miss ? " · 값 없음 " + q.miss : ""}</small></span>`;
+    : `<span>${lab} <b class="num ${tone(q.wavg)}">${pc(q.wavg)}</b> <small>가중</small> · <b class="num ${tone(q.median)}">${pc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}${q.miss ? " · 값 없음 " + q.miss : ""}${secIqrText(q) ? " · " + secIqrText(q) : ""}</small></span>`;
   const ret = r.ret ? `<div class="sret">${retLine("5거래일", r.ret.r5)}${retLine("21거래일", r.ret.r21)}
       <span>수집 주식 전체 대비 <small>5거래일</small> <b class="num ${tone(r.rel.r5)}">${pp(r.rel.r5)}</b> · <small>21거래일</small> <b class="num ${tone(r.rel.r21)}">${pp(r.rel.r21)}</b></span></div>` : "";
   const inds = r.inds.map(v => `<span>${esc(v.id)} <b>${v.n}</b></span>`).join("");
@@ -433,7 +451,7 @@ function paintThemes() {
   foot.textContent = (typeof m.basis === "string" ? m.basis + " " : "") + (typeof m.note === "string" ? m.note + " " : "")
     + (st.all ? "기간 수익률: " + X.snap.as_of + " 종가를 5거래일·21거래일 전 종가와 견준 값(분할 조정, 배당 미반영), 출처는 시세 요약(" + (X.snap.source || "Alpaca") + "). "
       + "'가중'은 회사 시가총액(시장 탐색 목록의 값, 기준일 " + asOfText(X.data) + ")으로 무게를 준 평균, '가운데'는 회사들의 가운데 값, '전체 대비'는 테마의 가중 수익률에서 수집 주식 전체의 가중 수익률을 뺀 값(%p)입니다. "
-      + "주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_FLOW_NOTE + (tvAll ? SEC_VOL_NOTE.replace("이 섹터가", "이 테마가") + " 테마의 비중은 수집 주식 전체 거래대금 · 시가총액에서 차지하는 비율입니다." : "")
+      + "주식 종류가 둘인 회사는 한 번만 세고, 40% 넘게 움직여 확인 중인 종목은 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않습니다." + SEC_IQR_NOTE + SEC_FLOW_NOTE + (tvAll ? SEC_VOL_NOTE.replace("이 섹터가", "이 테마가") + " 테마의 비중은 수집 주식 전체 거래대금 · 시가총액에서 차지하는 비율입니다." : "")
       : (X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 기간 수익률은 보이지 않습니다." : "기간 수익률은 시세 요약을 읽으면 함께 보입니다."))
     + " 종목을 누르면 기업 정보 화면이 열립니다. '종목 목록에서 보기'를 누르면 그 테마의 산업으로 거른 종목 목록(정렬·시가총액 구간·관심종목에 추가)이 열립니다.";
 }
