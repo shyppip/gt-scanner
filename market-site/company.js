@@ -695,7 +695,7 @@ function etfSection(s, isEtf) {
   const lev = d.leverage && d.leverage !== 1;
   const kindTxt = lev ? `<b>하루 ${d.leverage}배 레버리지</b>` : "지수 추종";
   const shape = `<p class="cosoon etfnote${lev ? " warn" : ""}">${kindTxt} · 따라가는 대상: ${esc(d.target || "–")}<br><span>${esc(d.target_note || "")}</span></p>`;
-  const facts = `<dl class="rfacts cofacts">${fact("운용사", esc(d.provider || "–"))}${fact("운용자산", `<b class="num">${etfUsd(d.aum)}</b>`)}${fact("총보수(1년)", `<span class="num">${etfPct(d.expense_ratio)}</span> <small>운용자산 대비 해마다 빠지는 비용</small>`)}${fact("보유 항목 수", `<span class="num">${d.holdings_count ?? "–"}</span>개`)}${fact("상장일", `<span class="num">${esc(d.inception || "–")}</span>`)}${fact("거래소", esc(d.exchange || "–"))}${fact("NAV(순자산가치)", `<span class="num">$${d.nav != null ? d.nav.toFixed(2) : "–"}</span> <small>${esc(d.nav_note || "")}</small>`)}</dl>`;
+  const facts = `<dl class="rfacts cofacts">${fact("운용사", esc(d.provider || "–"))}${fact("운용자산", `<b class="num">${etfUsd(d.aum)}</b>${etfAumNote(s, d)}`)}${fact("총보수(1년)", `<span class="num">${etfPct(d.expense_ratio)}</span> <small>운용자산 대비 해마다 빠지는 비용</small>`)}${fact("보유 항목 수", `<span class="num">${d.holdings_count ?? "–"}</span>개`)}${fact("상장일", `<span class="num">${esc(d.inception || "–")}</span>`)}${fact("거래소", esc(d.exchange || "–"))}${fact("NAV<br><small>순자산가치</small>", `<span class="num">$${d.nav != null ? d.nav.toFixed(2) : "–"}</span> <small>${esc(d.nav_note || "")}</small>`)}</dl>`;
   const top = d.top || [], ws = top.map(h => h.w), sum = etfTopSum(top, 10), mix = etfMix(top);
   const kname = { swap: "스왑", cash: "현금·단기채", stock: "주식" };
   const smap = X && X.data ? etfSymMap(X.data.items) : null, wsyms = typeof watchItems === "function" ? watchItems(order, W.docs).map(v => v.sym) : [], wset = new Set(wsyms);
@@ -715,8 +715,26 @@ function etfSection(s, isEtf) {
     + etfMoveSection(s, d, smap)
     + etfOverlapSection(s, smap)
     + etfSecSection(s, d) + etfCtySection(s, d) + etfDivYearSection(s, d) + divs + checks
-    + `<p class="foot">출처: ${esc(d.source || "–")} · ${esc(d.collected_at_kst || "–")} 한국시간에 받음. ${esc(d.asof_note || "")}. 운용사·출처가 바꾸면 값이 달라질 수 있으며, 구성 정보일 뿐 매수·매도 추천이 아닙니다.</p>`;
+    + `<p class="foot">출처: ${esc(d.source || "–")} · ${esc(d.collected_at_kst || "–")} 한국시간에 받음. ${esc(d.asof_note || "")}.${etfAumNote(s, d) ? " 운용자산이 위 기본 정보와 다른 것은 두 출처가 값을 잰 날짜(어느 쪽도 기준일을 적지 않음)와 집계 방식이 다르기 때문으로 추정되며, 어느 값이 맞는지는 여기서 정하지 않습니다." : ""} 운용사·출처가 바꾸면 값이 달라질 수 있으며, 구성 정보일 뿐 매수·매도 추천이 아닙니다.</p>`;
 }
+
+// 운용자산 두 출처 맞대기: ETF 구성 파일(aum, 달러) ↔ 시장 탐색 목록(cap_b, 10억 달러 단위, etfdb 저장본).
+// 어느 쪽이 맞다고 고르지 않고 차이만 보인다(고정 규칙 4절). pct = (구성 파일 − 목록) ÷ 목록 × 100, 소수 첫째 자리.
+function etfAumCmp(aum, capB) {
+  if (aum == null || capB == null || !isFinite(aum) || !isFinite(capB) || aum <= 0 || capB <= 0) return null;
+  const other = capB * 1e9, diff = aum - other, pct = Math.round(diff / other * 1000) / 10;
+  return { other, diff, pct, near: Math.abs(pct) < 1 };
+}
+// ETF 구성 칸 "운용자산" 값 아래에 붙는 작은 글(목록 값이 없으면 "")
+function etfAumNote(s, d) {
+  const u = typeof X !== "undefined" && X && X.data ? X.data : null, x = u && Array.isArray(u.items) ? u.items.find(v => v.sym === s) : null;
+  const c = x ? etfAumCmp(d.aum, x.cap_b) : null;
+  if (!c) return "";
+  const src = (u.etf_source || "시장 탐색 목록").split(" ")[0] + (u.etf_seen_utc ? " " + u.etf_seen_utc.slice(5, 10).replace("-", "/") + " 저장본" : "");
+  const gap = c.near ? "거의 같음(1% 안)" : (c.pct > 0 ? "+" : "\u2212") + Math.abs(c.pct).toFixed(1) + "% 차이";
+  return `<br><small class="etfaum${c.near ? "" : " far"}">위 기본 정보(${esc(src)}) ${etfUsd(c.other)} · ${gap}</small>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfAumCmp });
 
 // 본사·설립 연도 등 기본 자료 파일을 한 번만 읽는다
 async function loadCompanyBasic() {
@@ -1047,7 +1065,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".etflist .etfn small.etfsv{display:block;width:100%;font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etflist .etfn small.etfsvu{color:var(--ma20)}.etflist .etfn small.etfsvd{color:var(--ma5)}.cosoon.etfsvo{font-size:12.5px;color:var(--soft);padding:10px 14px}"
     // 2027-01-01 00:10 나라 비중 미국 밖 한 줄(etfCtySection)
     + ".cosoon.etfcyo{font-size:13.5px;padding:10px 14px}.cosoon.etfcyo small{color:var(--soft);font-size:12px;margin-left:4px}"
-    + ".etfcc dd{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.etfcc dd small.etfsv{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etfcc dd small.etfsvu{color:var(--ma20)}.etfcc dd small.etfsvd{color:var(--ma5)}.tbl.fintbl.etfmv th:first-child,.tbl.fintbl.etfmv td:first-child{width:31%}.etfmv td .etftk{margin:0}"
+    + ".etfcc dd{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.etfcc dd small.etfsv{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.etfcc dd small.etfsvu{color:var(--ma20)}.etfcc dd small.etfsvd{color:var(--ma5)}.tbl.fintbl.etfmv th:first-child,.tbl.fintbl.etfmv td:first-child{width:31%}.etfmv td .etftk{margin:0}.cofacts small.etfaum{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}.cofacts small.etfaum.far{color:var(--ma5)}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
