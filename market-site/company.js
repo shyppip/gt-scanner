@@ -1165,6 +1165,53 @@ function coSecDistSection(s, px, items, indList) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coDistQ, coSecDistOf, coDistSvg });
 
+// 2027-01-01 04:50 같은 종류 ETF 들 사이에서 어디쯤인가(목록 6 ETF 정보 · 로드맵 R) — ETF 정보에는 "종류"(펀드 이름 기준) 글만 있고,
+// 같은 종류 ETF 들이 요즘 얼마나 오르내렸고 이 ETF 가 그 무리 안쪽인지 끝 쪽인지는 시장 탐색 "ETF 종류별" 카드를 따로 봐야 했다.
+// 묶음 = explore.js etfCat(x).id 가 같은 ETF(펀드 이름의 낱말 · 운용사 공식 분류 아님, 새 규칙 없음). 파랑 = 세부 구분(etfCat detail)이 이 ETF 와 같고 비어 있지 않은 ETF.
+// ETF 는 펀드 하나하나가 따로이므로 이름으로 묶지 않는다(같은 지수 ETF 도 각각 셈). check · 값 없음 뺌 · CO_PMV_MIN 곳 미만 null · 사분위는 coDistQ(CO_DIST_IQ_MIN 곳 미만 q1 · q3 null).
+// coKindDistOf(items, sym, snap) → null | {id, label, detail, n, k:{chg|r5|r21: null | {n, pts, lo, hi, q1, med, q3, me}}}  (pts 모양은 coSecDistOf 와 같아 coDistSvg 를 그대로 씀)
+function coKindDistOf(items, sym, snap) {
+  if (!Array.isArray(items) || !snap || typeof etfCat !== "function") return null;
+  const meX = items.find(v => v && v.sym === sym && v.type === "etf"); if (!meX) return null;
+  const c0 = etfCat(meX); if (!c0) return null;
+  const list = items.filter(v => v && v.type === "etf").map(v => ({ x: v, c: etfCat(v) })).filter(o => o.c && o.c.id === c0.id);
+  const out = { id: c0.id, label: c0.label, detail: c0.detail || "", n: list.length, k: {} };
+  let any = false;
+  CO_PMV_K.forEach(([k]) => {
+    const pts = list.map(o => ({ sym: o.x.sym, v: snap[o.x.sym] && !snap[o.x.sym].check ? snap[o.x.sym][k] : null, ind: !!c0.detail && o.c.detail === c0.detail && o.x.sym !== sym, me: o.x.sym === sym }))
+      .filter(o => o.v != null && isFinite(o.v)).sort((p, q) => p.v - q.v || (p.sym < q.sym ? -1 : 1));
+    if (pts.length < CO_PMV_MIN) { out.k[k] = null; return; }
+    const a = pts.map(o => o.v), iq = a.length >= CO_DIST_IQ_MIN, meO = pts.find(o => o.me);
+    const lowN = meO ? pts.filter(o => o.v < meO.v).length : null, highN = meO ? pts.filter(o => o.v > meO.v).length : null;
+    out.k[k] = { n: pts.length, pts, lo: a[0], hi: a[a.length - 1], med: coPmvR2(coDistQ(a, 0.5)),
+      q1: iq ? coPmvR2(coDistQ(a, 0.25)) : null, q3: iq ? coPmvR2(coDistQ(a, 0.75)) : null, me: meO ? meO.v : null, lowN, highN };
+    any = true;
+  });
+  return any ? out : null;
+}
+function coKindDistSection(s, isEtf) {
+  if (!isEtf || typeof X === "undefined" || !X.data || !Array.isArray(X.data.items)) return "";
+  if (!(X.snapState === "ok" && X.snap && X.snap.items)) return "";   // 시세 요약 안내는 위 "같은 지수 ETF 견주기" · 시장 탐색이 이미 보임
+  const o = coKindDistOf(X.data.items, s, X.snap.items);
+  if (!o) return "";
+  const f1 = v => { const r = Math.round(v * 10) / 10; return (r < 0 ? "\u2212" : r > 0 ? "+" : "\u00b1") + Math.abs(r).toFixed(1) + "%"; };   // 반올림 뒤 0 이면 ±
+  const hasInd = CO_PMV_K.some(([k]) => o.k[k] && o.k[k].pts.some(p => p.ind));
+  const rows = CO_PMV_K.map(([k, nm]) => {
+    const r = o.k[k];
+    if (!r) return `<div class="codrow"><p class="codcap"><b>${nm}</b> <span class="conone">센 ETF ${CO_PMV_MIN}개 미만</span></p></div>`;
+    const cap = `<b>${nm}</b> ${r.n}개 · 가운데 ${f1(r.med)}` + (r.q1 != null ? ` · 가운데 절반 ${f1(r.q1)} ~ ${f1(r.q3)}` : "")
+      + (r.me != null ? ` · <span class="codme">${esc(s)} ${f1(r.me)}</span> <small>(더 낮은 ${r.lowN}개 · 더 높은 ${r.highN}개)</small>` : ` · <span class="conone">${esc(s)} 값 없음</span>`);
+    const lab = `${nm} 등락률 흩어짐: 낮음 ${f1(r.lo)}, 가운데 ${f1(r.med)}, 높음 ${f1(r.hi)}` + (r.me != null ? `, ${s} ${f1(r.me)}` : "");
+    return `<div class="codrow" role="img" aria-label="${esc(lab)}"><p class="codcap">${cap}</p>${coDistSvg(r)}<p class="codax"><span>${f1(Math.min(r.lo, 0))}</span><span>${f1(Math.max(r.hi, 0))}</span></p></div>`;
+  }).join("");
+  const key = `<p class="codkey"><span><i class="kme"></i>${esc(s)}</span>${hasInd ? `<span><i class="kind"></i>같은 세부 구분(${esc(o.detail)})</span>` : ""}<span><i class="koth"></i>같은 종류의 다른 ETF</span><span><i class="kmed"></i>가운데 값</span><span><i class="kiq"></i>가운데 절반</span></p>`;
+  const lev = o.id === "lev" ? " 레버리지 · 인버스 ETF 는 배수와 방향(오름 · 내림에 거는 것)이 서로 달라 한 줄에 놓으면 크게 갈라집니다 — 흩어짐만 참고하세요." : "";
+  return `<h2 class="dsh">같은 종류 ETF 들 사이에서 어디쯤인가 <small>${esc(o.label)} · ${o.n}개 · ${esc(X.snap.as_of.slice(5).replace("-", "/"))} 종가</small></h2>`
+    + `<div class="codist cokd">${key}${rows}</div>`
+    + `<p class="foot">시장 탐색 목록의 ETF 가운데 펀드 정식 이름의 낱말로 같은 종류("${esc(o.label)}", 운용사 · 거래소 공식 분류 아님)로 나뉜 ETF 들의 전일 · 5거래일 · 21거래일 등락률(시세 요약 저장본, 분배금 미반영 · 따로 확인이 필요한 종목 · 값 없는 종목 뺌)을 한 줄에 늘어놓은 그림입니다. 세로 금 하나가 ETF 하나이고 왼쪽일수록 낮습니다. 같은 지수를 따르는 ETF 도 각각 셉니다. 점선은 0%, 굵은 흰 선은 가운데 값, 회색 띠는 가운데 절반(아래 25% ~ 위 25% 자리, ${CO_DIST_IQ_MIN}개 미만이면 없음), 양 끝 글은 가장 낮은 · 높은 값(0% 가 밖이면 0%)입니다.${lev} 지난 등락의 흩어짐일 뿐 앞으로의 움직임이나 매수 · 매도 추천이 아니며 순위도 아닙니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coKindDistOf });
+
 // 2027-01-01 04:10 주식 거래 활발도 견줌(목록 3 종목 비교 · 로드맵 O) — 기업 정보에는 등락만 있고 그날 얼마나 사고팔렸는지(평소보다 많았나, 회사 크기에 비해 많나)는 시장 탐색 목록을 따로 봐야 했다.
 // 값 = 시세 요약 X.snap 의 dv_m(그날 거래대금, 종가 × 거래량 근사, 백만 달러) · vr(그날 거래량 ÷ 직전 20거래일 평균) 과
 // 시가총액 대비 거래대금 % = dv_m ÷ (cap_b × 1000) × 100(cap_b 는 시장 탐색 목록의 시가총액, 십억 달러 — 기준일이 시세 요약과 다름, 어림).
@@ -1339,6 +1386,7 @@ function paintCompany() {
     <dl class="rfacts cofacts">${facts}</dl>
     <p class="foot">${basicFoot}</p>
     ${(() => { try { return coSameSection(s, isEtf); } catch (e) { return ""; } })()}
+    ${(() => { try { return coKindDistSection(s, isEtf); } catch (e) { return ""; } })()}
     ${intro}
     <h2 class="dsh">저장된 시세</h2>
     ${price}
