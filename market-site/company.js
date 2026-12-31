@@ -1275,6 +1275,54 @@ function coLiqSection(s, px, items, indList) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coLiqVal, coLiqOf, coLiqTxt });
 
+// 2027-01-01 05:10 같은 종류 ETF 들 사이 거래 활발도(목록 6 ETF 정보 · 로드맵 R) — 01:52 "거래 활발도"는 ETF 파일이 있는 6개만, SPY 하고만 견줘,
+// 시장 탐색 목록의 다른 ETF(100개)는 같은 종류 ETF 들보다 많이 · 적게 사고팔렸는지 알 수 없었다.
+// 묶음 = 04:50 coKindDistOf 와 같음(explore.js etfCat(x).id 같음, ETF 는 하나하나 따로 셈 — 이름으로 묶지 않음), 세부 구분 = etfCat detail 이 비지 않고 같음.
+// 값 = coLiqVal 그대로(dv = dv_m × 1e6 달러 · vr = 시세 요약 vr · turn = dv_m ÷ (cap_b × 1000) × 100 — ETF 의 cap_b 는 목록의 운용자산, 기준일 다름 · 어림).
+// 가운데 값 = 정렬 뒤 가운데(짝수면 두 값 평균, coLiqOf 와 같음) → coLiqRound. check · 값 없음 뺌 · CO_PMV_MIN 개 미만이면 null.
+// coKindLiqOf(items, sym, snap) → null | {id, label, detail, n, nd, k:{dv|vr|turn: null | {n, med, me, above, below, d: null | {n, med}}}}
+function coKindLiqMed(k, a) { const b = a.slice().sort((p, q) => p - q), m = b.length >> 1; return coLiqRound(k, b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2); }
+function coKindLiqOf(items, sym, snap) {
+  if (!Array.isArray(items) || !snap || typeof etfCat !== "function") return null;
+  const meX = items.find(v => v && v.sym === sym && v.type === "etf"); if (!meX) return null;
+  const c0 = etfCat(meX); if (!c0) return null;
+  const list = items.filter(v => v && v.type === "etf").map(v => ({ x: v, c: etfCat(v) })).filter(o => o.c && o.c.id === c0.id);
+  const dl = c0.detail ? list.filter(o => o.c.detail === c0.detail) : [];
+  const out = { id: c0.id, label: c0.label, detail: c0.detail || "", n: list.length, nd: dl.length, k: {} };
+  let any = false;
+  CO_LIQ_K.forEach(([k]) => {
+    const vals = list.map(o => ({ sym: o.x.sym, v: coLiqVal(snap[o.x.sym], o.x, k) })).filter(o => o.v != null);
+    if (vals.length < CO_PMV_MIN) { out.k[k] = null; return; }
+    const meO = vals.find(o => o.sym === sym), me = meO ? meO.v : null, others = vals.filter(o => o.sym !== sym);
+    const dv = dl.map(o => coLiqVal(snap[o.x.sym], o.x, k)).filter(v => v != null);
+    out.k[k] = { n: vals.length, med: coKindLiqMed(k, vals.map(o => o.v)), me,
+      above: me == null ? null : others.filter(o => o.v > me).length, below: me == null ? null : others.filter(o => o.v < me).length,
+      d: dv.length >= CO_PMV_MIN ? { n: dv.length, med: coKindLiqMed(k, dv) } : null };
+    any = true;
+  });
+  return any ? out : null;
+}
+function coKindLiqSection(s, isEtf) {
+  if (!isEtf || typeof X === "undefined" || !X.data || !Array.isArray(X.data.items)) return "";
+  if (!(X.snapState === "ok" && X.snap && X.snap.items)) return "";
+  const o = coKindLiqOf(X.data.items, s, X.snap.items);
+  if (!o || CO_LIQ_K.every(([k]) => !o.k[k] || o.k[k].me == null)) return "";
+  const hasD = CO_LIQ_K.some(([k]) => o.k[k] && o.k[k].d);
+  const nmOf = (k, nm) => (k === "turn" ? "운용자산 대비 거래대금" : nm);
+  const rows = CO_LIQ_K.map(([k, nm]) => {
+    const r = o.k[k];
+    if (!r) return `<tr><td>${nmOf(k, nm)}</td><td>–</td><td><span class="conone">센 ETF ${CO_PMV_MIN}개 미만</span></td>${hasD ? "<td>–</td>" : ""}</tr>`;
+    const kc = `${coLiqTxt(k, r.med)}<small>${r.n}개</small>${r.me == null ? "" : "<small>큰 " + r.above + " · 작은 " + r.below + "</small>"}`;
+    const dc = !hasD ? "" : `<td>${r.d ? coLiqTxt(k, r.d.med) + "<small>" + r.d.n + "개</small>" : `<span class="conone">${CO_PMV_MIN}개 미만</span>`}</td>`;
+    return `<tr><td>${nmOf(k, nm)}</td><td>${coLiqTxt(k, r.me)}</td><td>${kc}</td>${dc}</tr>`;
+  }).join("");
+  const day = X.snap.as_of.slice(5).replace("-", "/");
+  return `<h3 class="etfh cokliqh">같은 종류 ETF 들과 거래 활발도 견줌 <small>${esc(o.label)} · ${o.n}개${hasD ? " · 세부 구분 " + esc(o.detail) + " " + o.nd + "개" : ""} · ${esc(day)} 종가</small></h3>`
+    + `<div class="tbl fintbl copmv cosmv coliq cokliq"><table aria-label="같은 종류 ETF 거래 활발도 견줌"><thead><tr><th>항목</th><th>${esc(s)}</th><th>같은 종류 가운데</th>${hasD ? `<th>세부 구분 가운데</th>` : ""}</tr></thead><tbody class="num">${rows}</tbody></table></div>`
+    + `<p class="foot">묶음은 위 "같은 종류 ETF 들 사이에서 어디쯤인가"와 같습니다(펀드 정식 이름의 낱말 기준, 운용사 · 거래소 공식 분류 아님, 같은 지수 ETF 도 각각 셈). 그날 거래대금 = 시세 요약의 ${esc(X.snap.as_of)} 종가 × 거래량(근사). 평소 대비 거래량 = 그날 거래량 ÷ 직전 20거래일 평균. 운용자산 대비 거래대금 = 그날 거래대금 ÷ 시장 탐색 목록의 운용자산 × 100 — 운용자산은 목록을 만든 날 값이라 날짜가 달라 어림입니다. "큰 · 작은"은 같은 종류에서 이 ETF 보다 값이 큰 · 작은 ETF 수입니다. 세부 구분 = 같은 종류 안에서 이름으로 더 나눈 무리(이 ETF 포함, 3개 이상일 때만)(따로 확인이 필요한 종목 · 값 없는 종목 뺌). 출처 ${esc(X.snap.source || "Alpaca")}. 호가 차이(스프레드)는 이 화면에 없습니다. 지난 거래 기록을 견준 것일 뿐 매수 · 매도 신호나 순위가 아닙니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coKindLiqMed, coKindLiqOf });
+
 function paintCompany() {
   const box = $("xCoView"); if (!box || !CO.sym) return;
   const s = CO.sym, u = X.data, ow = typeof clsOwnOf === "function" ? clsOwnOf(u, s) : null, x = u ? u.items.find(v => v.sym === s) : null, b = books[s];
@@ -1387,6 +1435,7 @@ function paintCompany() {
     <p class="foot">${basicFoot}</p>
     ${(() => { try { return coSameSection(s, isEtf); } catch (e) { return ""; } })()}
     ${(() => { try { return coKindDistSection(s, isEtf); } catch (e) { return ""; } })()}
+    ${(() => { try { return coKindLiqSection(s, isEtf); } catch (e) { return ""; } })()}
     ${intro}
     <h2 class="dsh">저장된 시세</h2>
     ${price}
