@@ -76,17 +76,35 @@
     const up = g.filter(r => r.y === 1).length / n, no = odSpaced(g, h), kNo = no.filter(odHitOf).length;
     return { n, hit: g.filter(odHitOf).length / n, base: Math.max(up, 1 - up), nNo: no.length, hitNo: no.length ? kNo / no.length : null, few: no.length < 10 };
   }
-  // 국면 나누기(앞을 보지 않음): ① 시장 — 그날 QQQ 종가가 그날까지의 200일 평균 위/아래(SPY 자료가 없어 QQQ 를 씀)
+  // 국면 나누기(앞을 보지 않음): ① 시장 — 그날 SPY(없으면 QQQ, 고정 규칙 7-8) 종가가 그날까지의 200일 평균 위/아래
+  //   (2026-12-31 12:10 개발 작업: 예전엔 SPY 자료가 없어 QQQ 만 썼음 → 저장 일봉에 SPY 가 생겨 SPY 우선, 쓴 종목은 reg.mSym)
+  // ①-2 시장 흔들림(2026-12-31 12:10 개발 작업, 고정 규칙 7-8) — 그날 시장 종목(SPY/QQQ)의 20일 실현변동성이 그날 이전 날들의 20일 변동성 가운데 값보다 높은지(이전 값 60개 이상일 때만)
   // ② 변동성 — 그 종목의 그날 20일 실현변동성이 그날 이전 날들의 20일 변동성 가운데 값보다 높은지/낮은지(이전 값 60개 이상일 때만)
-  function odRegime(rows, res, h, mktRows) {
+  // 일봉 rows([{d,c}], 오래된 날이 앞) → {날짜: true(그날 20일 변동성 > 그 이전 날들 20일 변동성 가운데 값) | false}. 이전 값 60개 미만인 날은 넣지 않음. 앞날 자료는 쓰지 않는다
+  function odMktVolHi(mr) {
+    if (!Array.isArray(mr) || mr.length < 81) return null;
+    const out = {}, prev = [];
+    for (let i = 20; i < mr.length; i++) {
+      let s = 0, s2 = 0, ok = true;
+      for (let k = i - 19; k <= i; k++) { if (!(mr[k].c > 0 && mr[k - 1].c > 0)) { ok = false; break; } const l = Math.log(mr[k].c / mr[k - 1].c); s += l; s2 += l * l; }
+      if (!ok) continue;
+      const m = s / 20, v = Math.sqrt(Math.max(0, (s2 - 20 * m * m) / 19) * 252);
+      if (prev.length >= 60) { const q = prev.slice().sort((a, b) => a - b), md = q.length % 2 ? q[(q.length - 1) / 2] : (q[q.length / 2 - 1] + q[q.length / 2]) / 2; out[mr[i].d] = v > md; }
+      prev.push(v);
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  function odRegime(rows, res, h, mktRows, mSym) {
     if (!res || !res.length) return null;
     const c = rows.map(x => x.c), rv = c.map((_, i) => { if (i < 20) return null; let s = 0, s2 = 0; for (let k = i - 19; k <= i; k++) { const l = Math.log(c[k] / c[k - 1]); s += l; s2 += l * l; } const m = s / 20; return Math.sqrt(Math.max(0, (s2 - 20 * m * m) / 19) * 252); });
     const volHi = t => { const prev = rv.slice(0, t).filter(v => v != null); if (prev.length < 60 || rv[t] == null) return null; const s = prev.sort((a, b) => a - b), md = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; return rv[t] > md; };
     let mkt = null;
     if (Array.isArray(mktRows) && mktRows.length > 200) { mkt = {}; let sum = 0; mktRows.forEach((r, i) => { sum += r.c; if (i >= 200) sum -= mktRows[i - 200].c; if (i >= 199) mkt[r.d] = r.c > sum / 200; }); }
-    const tag = res.map(r => ({ r, m: mkt && rows[r.t] && rows[r.t].d in mkt ? mkt[rows[r.t].d] : null, v: volHi(r.t) }));
+    const mv = odMktVolHi(mktRows);
+    const tag = res.map(r => { const d = rows[r.t] ? rows[r.t].d : null; return { r, m: mkt && d in mkt ? mkt[d] : null, v: volHi(r.t), mv: mv && d in mv ? mv[d] : null }; });
     const pick = f => tag.filter(f).map(x => x.r);
-    return { hasMkt: !!mkt, mUp: odCell(pick(x => x.m === true), h), mDn: odCell(pick(x => x.m === false), h), mNa: tag.filter(x => x.m == null).length,
+    return { mSym: mSym || "QQQ", hasMv: !!mv, mvHi: odCell(pick(x => x.mv === true), h), mvLo: odCell(pick(x => x.mv === false), h), mvNa: tag.filter(x => x.mv == null).length,
+      hasMkt: !!mkt, mUp: odCell(pick(x => x.m === true), h), mDn: odCell(pick(x => x.m === false), h), mNa: tag.filter(x => x.m == null).length,
       vHi: odCell(pick(x => x.v === true), h), vLo: odCell(pick(x => x.v === false), h), vNa: tag.filter(x => x.v == null).length };
   }
   // ── 앞 구간·뒤 구간 따로 보기 (2026-12-19 개발 작업, 고정 규칙 7-2·7-3·7-5) ──
@@ -557,10 +575,36 @@
   // "검증 더 보기" — 블록 부트스트랩 구간·보정표·국면별 결과(접어 둠). 계산이 무거워 종목·기간별로 한 번만 한다
   const WX = {};
   // 같은 종목·기간이면 한 번만 계산(검증 더 보기 · 판정 줄 · 신호 모아보기가 함께 씀)
+  // SPY 는 관심종목 목록(index.json)에 없을 수 있어 저장 일봉 data/SPY.csv 를 따로 한 번만 읽는다(lens.js 저장 모드와 같은 파일).
+  // "date,open,high,low,close,volume"(새 날이 위) → [{d, c}] 오래된 날이 앞. 날짜 · 종가가 이상한 줄은 건너뜀
+  function odSpyCsv(text) {
+    const out = [];
+    String(text == null ? "" : text).split(/\r?\n/).forEach((ln, i) => { const f = ln.split(","); if (!i || f.length < 5 || !/^\d{4}-\d{2}-\d{2}$/.test(f[0])) return; const c = +f[4]; if (isFinite(c) && c > 0) out.push({ d: f[0], c }); });
+    return out.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+  }
+  const ODM = { spy: null, st: "" };   // st: "" 안 읽음 · "loading" · "ok" · "failed"
+  function odSpyLoad() {
+    if (ODM.st || typeof fetch !== "function") return; ODM.st = "loading";
+    fetch("data/SPY.csv", { cache: "no-store" }).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }).then(tx => {
+      const r = odSpyCsv(tx); ODM.spy = r.length > 200 ? r : null; ODM.st = ODM.spy ? "ok" : "failed";
+      if (!ODM.spy) return;
+      Object.keys(WX).forEach(k => { delete WX[k]; });   // QQQ 로 센 국면 결과를 버리고 SPY 로 다시 센다
+      const box = typeof document !== "undefined" ? document.getElementById("odds") : null, open = box && [...box.querySelectorAll("details")].some(d => d.open);
+      if (box && !open) try { paint(); } catch (e) {}   // 펼쳐 둔 칸이 닫히지 않게, 펼친 것이 없을 때만 다시 그림
+    }).catch(() => { ODM.st = "failed"; });
+  }
+  // 시장 국면 기준 종목: SPY(200일 넘게 있으면) → 없으면 QQQ(고정 규칙 7-8). 보고 있는 종목이 그 종목이면 지금 rows 를 씀
+  function odMktPick(rows) {
+    const bk = typeof books !== "undefined" ? books : {};
+    odSpyLoad();
+    for (const s of ["SPY", "QQQ"]) { const r = state.sym === s ? rows : bk[s] && bk[s].rows ? bk[s].rows : s === "SPY" ? ODM.spy : null; if (Array.isArray(r) && r.length > 200) return { sym: s, rows: r }; }
+    const q = state.sym === "QQQ" ? rows : bk.QQQ ? bk.QQQ.rows : null;
+    return { sym: "QQQ", rows: q };
+  }
   function wxOf(rows, w, h) {
     const k = state.sym + ":" + h + ":" + rows.length;
-    if (!(k in WX)) { const q = typeof books !== "undefined" && books.QQQ ? books.QQQ.rows : null;
-      WX[k] = { boot: odBoot(w.res, h), cal: odCalib(w.res), reg: odRegime(rows, w.res, h, state.sym === "QQQ" ? rows : q), sp: odSplit(w.res, h) };
+    if (!(k in WX)) { const mk = odMktPick(rows);
+      WX[k] = { boot: odBoot(w.res, h), cal: odCalib(w.res), reg: odRegime(rows, w.res, h, mk.rows, mk.sym), sp: odSplit(w.res, h) };
       WX[k].gr = odGrade(w, WX[k].boot, WX[k].sp); }
     return WX[k];
   }
@@ -581,8 +625,8 @@
     if (X.reg) { const R = X.reg, row = (name, c) => `<tr><td style="${td};text-align:left;color:var(--soft)">${name}</td><td class="num" style="${td}">${c.n}</td><td class="num" style="${td}">${c.n ? P(c.hit) : "–"}</td><td class="num" style="${td}">${c.n ? P(c.base) : "–"}</td><td class="num" style="${td}">${c.nNo ? (c.few ? `<span style="color:var(--ma5);white-space:nowrap">부족 ${c.nNo}번</span>` : P(c.hitNo) + " (" + c.nNo + ")") : "–"}</td></tr>`;
       parts.push(`<p class="osub" style="margin:4px 0 0"><b style="color:var(--ink)">시장 국면별</b> — 그날까지의 자료로만 국면을 나눔</p>
 <table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="${th};text-align:left">국면</th><th style="${th}">횟수</th><th style="${th}">적중</th><th style="${th}">기준선</th><th style="${th}">안 겹침</th></tr></thead><tbody>
-${R.hasMkt ? row("QQQ 200일선 위", R.mUp) + row("QQQ 200일선 아래", R.mDn) : ""}${row("변동성 높음", R.vHi)}${row("변동성 낮음", R.vLo)}</tbody></table>
-<p class="onote">${R.hasMkt ? `시장 국면은 SPY 자료가 없어 QQQ(나스닥 100) 200일 평균으로 나눴어요${R.mNa ? ` · 200일이 쌓이기 전 ${R.mNa}번은 빠짐` : ""}. ` : "QQQ 시세가 없어 시장 국면은 나누지 못했어요. "}변동성 높음/낮음 = 그날의 20일 실제 변동성이 그 이전 날들의 가운데 값보다 높은지${R.vNa ? ` · 이전 값이 모자란 ${R.vNa}번은 빠짐` : ""}. 기준선 = 그 국면에서 늘 많이 나온 쪽만 골랐을 때. 안 겹침 = ${h}일 이상 떨어진 날만 센 적중률(괄호는 횟수, 10번 미만이면 "부족 N번" = 표본 부족).</p>`); }
+${R.hasMkt ? row(R.mSym + " 200일선 위", R.mUp) + row(R.mSym + " 200일선 아래", R.mDn) : ""}${R.hasMv ? row(R.mSym + " 흔들림 큼", R.mvHi) + row(R.mSym + " 흔들림 작음", R.mvLo) : ""}${row("이 종목 변동성 높음", R.vHi)}${row("이 종목 변동성 낮음", R.vLo)}</tbody></table>
+<p class="onote">${R.hasMkt ? `시장 국면 = 그날 ${R.mSym === "SPY" ? "SPY(S&P 500 추종 ETF)" : "QQQ(나스닥 100 추종 ETF — SPY 저장 일봉(data/SPY.csv)을 쓰지 못해 대신 씀)"} 종가가 그날까지의 200거래일 평균 위인지${R.mNa ? ` · 200일이 쌓이기 전 ${R.mNa}번은 빠짐` : ""}. ` : "SPY · QQQ 저장 일봉이 200일이 안 되어 시장 국면은 나누지 못했어요. "}${R.hasMv ? `${R.mSym} 흔들림 큼/작음 = 그날 ${R.mSym} 20일 실제 변동성이 그 이전 날들의 가운데 값보다 높은지${R.mvNa ? ` · 이전 값이 모자란 ${R.mvNa}번은 빠짐` : ""}(시장 전체가 출렁인 때와 잠잠한 때). ` : ""}이 종목 변동성 높음/낮음 = 그날 이 종목의 20일 실제 변동성이 그 이전 날들의 가운데 값보다 높은지${R.vNa ? ` · 이전 값이 모자란 ${R.vNa}번은 빠짐` : ""}. 기준선 = 그 국면에서 늘 많이 나온 쪽만 골랐을 때. 안 겹침 = ${h}일 이상 떨어진 날만 센 적중률(괄호는 횟수, 10번 미만이면 "부족 N번" = 표본 부족).</p>`); }
     // 앞 구간·뒤 구간 따로(고정 규칙 7-2). 숫자와 저장된 날짜(YYYY-MM-DD)만 넣는다
     if (X.sp && X.sp.verdict !== "few") { const S = X.sp, dd = t => rows[t] ? rows[t].d.slice(2).replace(/-/g, "/") : "–", sg = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(3);
       const no = c => c.nNo ? (c.ciLo == null ? `<span style="color:var(--ma5);white-space:nowrap">부족 ${c.nNo}번</span>` : `${P(c.hitNo)} <span style="white-space:nowrap">(${P(c.ciLo)}~${P(c.ciHi)})</span>`) : "–";
