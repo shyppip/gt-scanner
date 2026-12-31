@@ -241,6 +241,39 @@ function ekDvTopCells(top) {
   const a = []; for (let i = 0; i < 3; i++) { const v = top && top[i]; a.push(v ? v.sym : null, v ? ekxR2(v.dv) : null, v && v.pct != null ? ekxR2(v.pct) : null); } return a;
 }
 
+// ── 종류 안에서 많이 오른 · 내린 ETF (2026-12-31 20:31 개발 작업, 후보 7 · 로드맵 S — 섹터 · 테마 카드 "많이 오른 · 내린 회사"(sectors.js 19:50)의 ETF 종류 짝) ──
+// 시세 요약(market_snapshot.json)의 r5 · r21 로 종류 안 ETF(40% 넘게 움직여 확인 중(check)인 ETF · 값 없는 ETF 뺌)를 등락률 순으로 늘어놓아
+// 오른 ETF 위 EK_MV_TOP(3)개, 내린 ETF 아래 3개를 고른다. 0% 는 어느 쪽에도 넣지 않는다. 같은 값이면 티커 알파벳 순.
+// '같은 지수 ETF 한 번만 세기'가 켜져 있으면 묶음(r.dups)의 대표 ETF 만 남긴다(SPY · VOO · IVV 가 한 줄에 거의 같은 값으로 겹치지 않게).
+// 레버리지 · 인버스 종류도 ETF 하나씩의 등락률이라 그대로 적는다(평균은 내지 않음). 지난 등락을 옮긴 것일 뿐 추천 · 순위 · 앞으로의 움직임이 아니다.
+const EK_MV_TOP = 3;
+function ekMoveTop(members, snapItems, key, skip, k) {
+  if (!snapItems) return null;
+  const got = [], kk = k == null ? EK_MV_TOP : k, no = skip || {};
+  (members || []).forEach(x => { if (!x || no[x.sym]) return; const q = snapItems[x.sym], v = q && !q.check ? q[key] : null; if (v == null || !isFinite(v)) return; got.push({ sym: x.sym, v: +v }); });
+  if (!got.length) return null;
+  const by = (a, b) => (a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : 0);
+  const up = got.filter(x => x.v > 0).sort((a, b) => b.v - a.v || by(a, b)).slice(0, kk);
+  const dn = got.filter(x => x.v < 0).sort((a, b) => a.v - b.v || by(a, b)).slice(0, kk);
+  return { up, dn, n: got.length };
+}
+// r: ekStats 의 한 줄(members · dups) → {r5, r21} | null
+function ekMovesOf(r, snapItems) {
+  if (!r || !snapItems) return null;
+  const skip = {}; (r.dups || []).forEach(g => (g.syms || []).slice(1).forEach(s => { skip[s] = 1; }));
+  const a = ekMoveTop(r.members, snapItems, "r5", skip), b = ekMoveTop(r.members, snapItems, "r21", skip);
+  return a || b ? { r5: a, r21: b } : null;
+}
+function ekMoveLine(mv, day) {
+  if (!mv || (!mv.r5 && !mv.r21)) return "";
+  const pc = v => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%";
+  const part = (lab, xs, cls) => !xs || !xs.length ? `<span class="smvr"><small>${lab}</small> 없음</span>`
+    : `<span class="smvr"><small>${lab}</small> ` + xs.map(x => `<b>${esc(x.sym)}</b> <b class="num ${cls}">${pc(x.v)}</b>`).join(" · ") + `</span>`;
+  const per = (lab, m) => !m ? "" : part(lab + " 오름", m.up, "up") + part(lab + " 내림", m.dn, "down");
+  return `<div class="stop smv ekmv"><small>많이 오른 · 내린 ETF${day ? " (" + esc(day) + " 종가 기준)" : ""}</small>${per("5거래일", mv.r5)}${per("21거래일", mv.r21)}</div>`;
+}
+const EK_MV_NOTE = " '많이 오른 · 내린 ETF'는 그 종류 ETF(확인 중인 ETF 뺌, '같은 지수 ETF 한 번만 세기'가 켜져 있으면 묶음의 대표만)를 5거래일 · 21거래일 등락률 순으로 늘어놓아 오른 ETF 위 3개, 내린 ETF 아래 3개를 적은 것으로(0%는 넣지 않음), 지난 등락을 옮긴 것일 뿐 추천이나 앞으로의 움직임이 아닙니다.";
+
 // ── 펼친 ETF 줄 정렬 (2026-12-29 17:50 개발 작업, 17:31 ★ 메모의 남은 후보) ──
 // 새 계산은 없다 — ekEtfVol(17:31) · 시세 요약의 r5 · r21 을 크기 순으로 늘어놓을 뿐이다. 값이 없는 ETF 는 맨 뒤(원래 순서 그대로).
 const EK_MSORTS = [["aum", "운용자산 큰 순", 0], ["dv", "거래대금 큰 순(하루)", 1], ["turn", "회전율 큰 순(하루)", 1], ["vr", "거래량 배수 큰 순", 1], ["r5", "5거래일 높은 순", 0], ["r21", "21거래일 높은 순", 0]];
@@ -285,7 +318,7 @@ function ekCard(r, snapOk, ref) {
   }).join("") + `</ul>`;
   return `<li class="scard">
     <div class="shead"><b>${esc(r.label)}</b><span class="num"><b>${capText(r.aum)}</b><small>ETF ${r.n}개</small></span></div>
-    ${ret}${snapOk && r.vol !== undefined ? ekVolLine(r.vol, X.snap && X.snap.as_of ? X.snap.as_of.slice(5).replace("-", "/") : "") + ekDvTopLine(r) : ""}${dup}${ekfLine(r)}
+    ${ret}${snapOk && r.vol !== undefined ? ekVolLine(r.vol, X.snap && X.snap.as_of ? X.snap.as_of.slice(5).replace("-", "/") : "") + ekDvTopLine(r) : ""}${snapOk && r.mv ? ekMoveLine(r.mv, X.snap && X.snap.as_of ? X.snap.as_of.slice(5).replace("-", "/") : "") : ""}${dup}${ekfLine(r)}
     <div class="stop"><small>세부 구분 (펀드 이름 기준 · 숫자는 ETF 수)</small>${det}</div>
     <div class="stop"><small>운용자산이 큰 ETF</small>${top}</div>
     <div class="xacts"><button type="button" class="wbtn" data-ekopen="${id}" aria-expanded="${opened}">${opened ? "ETF 접기" : "ETF 펼치기 (" + r.n + ")"}</button>
@@ -333,6 +366,7 @@ function ekPaint(on) {
   const st = ekStats(X.data.items, snapOk ? X.snap.items : null, { dedupe: !!(snapOk && EK.dedupe) });
   let vAll = null; try { vAll = snapOk ? ekVolAll(st.rows, X.snap.items) : null; } catch (e) { vAll = null; }   // 거래대금 줄(17:10) — 실패해도 카드는 그대로
   if (!vAll) st.rows.forEach(r => { delete r.vol; });
+  st.rows.forEach(r => { try { r.mv = snapOk ? ekMovesOf(r, X.snap.items) : null; } catch (e) { r.mv = null; } });   // 많이 오른 · 내린 ETF(20:31) — 실패해도 카드는 그대로
   const dd = document.getElementById("ekDedupe"); if (dd) { dd.checked = !!EK.dedupe; dd.closest("label").hidden = !snapOk; }   // 시세 요약이 없으면 수익률이 없어 뜻이 없음
   const nDup = st.rows.reduce((s, r) => s + (r.dups ? r.dups.length : 0), 0);
   const sel = document.getElementById("ekSort"), opts = EK_SORTS.filter(o => snapOk ? (vAll || !/^(dvsh|vrmed)$/.test(o[0])) : !EK_SNAP_SORTS[o[0]]);
@@ -352,7 +386,7 @@ function ekPaint(on) {
   foot.textContent = "ETF 종류는 운용사 · 거래소의 공식 분류가 아니라 출처(" + (D.etf_source || "etfdb") + ")에 적힌 펀드 정식 이름에 든 낱말로 나눈 것입니다(이름으로 못 나누면 '이름으로 못 나눔'). "
     + "운용자산은 같은 출처의 " + (D.etf_seen_utc ? D.etf_seen_utc + " UTC " : "") + "저장본 값이며 기준일은 출처에 적혀 있지 않습니다. 운용자산 100위 밖의 ETF(SOXL 등)는 들어 있지 않습니다. "
     + (snapOk ? "기간 수익률: " + X.snap.as_of + " 종가를 5거래일 · 21거래일 전 종가와 견준 값(분할 조정, 분배금 미반영), 출처는 시세 요약(" + (X.snap.source || "Alpaca") + "). "
-      + "'가중'은 ETF 마다 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균에서 SPY 의 같은 기간 등락률을 뺀 값(%p)입니다. " + (EK.dedupe ? EKD_NOTE_ON : EKD_NOTE_OFF) + (st.rows.some(r => r.ret && (ekIqrText(r.ret.r5) || ekIqrText(r.ret.r21))) ? EK_IQR_NOTE : "") + (vAll ? EK_VOL_NOTE + EK_DVTOP_NOTE : "") + " "
+      + "'가중'은 ETF 마다 운용자산으로 무게를 준 평균, '가운데'는 ETF 들의 가운데 값, 'SPY 대비'는 가중 평균에서 SPY 의 같은 기간 등락률을 뺀 값(%p)입니다. " + (EK.dedupe ? EKD_NOTE_ON : EKD_NOTE_OFF) + (st.rows.some(r => r.ret && (ekIqrText(r.ret.r5) || ekIqrText(r.ret.r21))) ? EK_IQR_NOTE : "") + (vAll ? EK_VOL_NOTE + EK_DVTOP_NOTE : "") + (st.rows.some(r => r.mv) ? EK_MV_NOTE : "") + " "
       + "레버리지 · 인버스는 평균을 내지 않습니다. 40% 넘게 움직여 확인 중인 ETF 는 뺍니다. 과거 등락의 집계일 뿐 앞으로의 움직임을 말해 주지 않으며 매수 · 매도 추천이 아닙니다."
       : (X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 기간 수익률은 보이지 않습니다." : "기간 수익률은 시세 요약을 읽으면 함께 보입니다."))
     + (EKF.state === "ok" ? " 총보수(1년): 확인된 출처 값만 — 같은 지수 묶음 15개는 data/etf_fees.json(Bigdata.com ETF 요약, 원자료 FMP, 2026-12-26 UTC 받음), 그 밖은 ETF 구성 칸 파일(같은 출처, 2026-12-19 UTC 받음). 기준일은 출처에 없고, 운용사 공식 공시와 대조하지 않았습니다. 수집하지 않은 ETF 가 많아 종류별 평균은 내지 않습니다. 총보수는 등락률에 이미 들어 있습니다(따로 빼지 않음)."
@@ -502,4 +536,4 @@ if (typeof document !== "undefined") (() => {
     box.hidden = !rows.length; fill();
   };
 })();
-if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells, ekIqr, ekIqrText, EK_IQR_MIN, ekxIqrCells, ekxIqrLine, EKX_IQR_HEAD, EK_IQR_SORTS, ekIqrWidth, ekIqrSortOf };
+if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells, ekIqr, ekIqrText, EK_IQR_MIN, ekxIqrCells, ekxIqrLine, EKX_IQR_HEAD, EK_IQR_SORTS, ekIqrWidth, ekIqrSortOf, ekMoveTop, ekMovesOf, ekMoveLine, EK_MV_TOP, EK_MV_NOTE };
