@@ -32,6 +32,22 @@ function watchItems(baseOrder, docs) {
 // ── 정렬·찾기 (2026-12-19 개발 작업. 계산만 하는 함수 — 테스트에서 따로 돌린다) ──
 // 보이는 순서만 바꾼다. 저장된 "내 순서"(pos)는 건드리지 않는다.
 const WATCH_SORTS = [["manual", "내 순서"], ["now-desc", "지금 등락률 높은 순"], ["now-asc", "지금 등락률 낮은 순"], ["pct-desc", "종가 등락률 높은 순"], ["pct-asc", "종가 등락률 낮은 순"], ["r5-desc", "5거래일 등락률 높은 순"], ["r5-asc", "5거래일 등락률 낮은 순"], ["r21-desc", "1개월(21거래일) 등락률 높은 순"], ["r21-asc", "1개월(21거래일) 등락률 낮은 순"], ["r63-desc", "3개월(63거래일) 등락률 높은 순"], ["r63-asc", "3개월(63거래일) 등락률 낮은 순"], ["r252-desc", "1년(252거래일) 등락률 높은 순"], ["r252-asc", "1년(252거래일) 등락률 낮은 순"], ["ytd-desc", "올해 들어 등락률 높은 순"], ["ytd-asc", "올해 들어 등락률 낮은 순"], ["dd-asc", "종가 고점에서 많이 떨어진 순"], ["dd-desc", "종가 고점에 가까운 순"], ["vol-desc", "거래량 평소보다 많은 순"], ["vol-asc", "거래량 평소보다 적은 순"], ["pl-near", "내 가격선 가까운 순"], ["rng-asc", "1년 범위 위치 낮은 순"], ["rng-desc", "1년 범위 위치 높은 순"], ["mv-desc", "평소보다 크게 움직인 순"], ["mv-asc", "평소보다 조용한 순"], ["sym", "티커 ABC 순"], ["name", "회사 이름 ABC 순"]];
+// 정렬 상자 안 묶음(optgroup): 26개를 종류별로 나눠 휴대폰 고르기 창에서 찾기 쉽게. 값(저장 키 watch-sort)은 그대로
+// 목록에 없는 정렬이 WATCH_SORTS 에 생기면 맨 아래 "그 밖" 묶음에 자동으로 들어간다(watchSortGroups)
+const WATCH_SORT_GROUPS = [["기본", ["manual"]], ["등락률", ["now-desc", "now-asc", "pct-desc", "pct-asc", "r5-desc", "r5-asc", "r21-desc", "r21-asc", "r63-desc", "r63-asc", "r252-desc", "r252-asc", "ytd-desc", "ytd-asc"]], ["고점 · 범위 · 가격선", ["dd-asc", "dd-desc", "rng-asc", "rng-desc", "pl-near"]], ["거래량 · 움직임", ["vol-desc", "vol-asc", "mv-desc", "mv-asc"]], ["이름", ["sym", "name"]]];
+// → [[묶음 이름, [[값, 보이는 이름], …]], …] — WATCH_SORTS 의 모든 값이 꼭 한 번씩, 없는 값 · 겹친 값은 빼고
+function watchSortGroups(sorts, groups) {
+  const lab = {}; (sorts || []).forEach(o => { lab[o[0]] = o[1]; });
+  const used = {}, out = [];
+  (groups || []).forEach(g => {
+    const items = [];
+    (g[1] || []).forEach(v => { if (Object.prototype.hasOwnProperty.call(lab, v) && !used[v]) { used[v] = 1; items.push([v, lab[v]]); } });
+    if (items.length) out.push([g[0], items]);
+  });
+  const rest = (sorts || []).filter(o => !used[o[0]]).map(o => [o[0], o[1]]);
+  if (rest.length) out.push(["그 밖", rest]);
+  return out;
+}
 // "내 가격선 가까운 순"(2026-12-20 03:12 개발 작업, 02:51 회차 남은 일 ②): 기준가(지금 가격 → 없으면 마지막 종가)에서 가장 가까운 내 가격선까지 거리(절댓값 %)가 작은 순.
 // 거리 값은 pricelines.js 의 window.watchPlDist(sym) 가 준다(선이 없으면 null → 맨 뒤). 보이는 순서만 바꾸고 저장된 내 순서는 그대로.
 const watchSortIsPl = mode => mode === "pl-near";
@@ -604,7 +620,11 @@ function watchToolsInit() {
   find.appendChild(lab); find.appendChild(inp);
   const bar = mk("div", "xsort"), note = mk("span"); note.id = "watchViewNote"; note.setAttribute("role", "status");
   const sl = mk("label", "", "정렬 "); sl.htmlFor = "watchSortSel"; const sel = mk("select"); sel.id = "watchSortSel";
-  WATCH_SORTS.forEach(o => { const op = mk("option", "", o[1]); op.value = o[0]; sel.appendChild(op); });
+  watchSortGroups(WATCH_SORTS, WATCH_SORT_GROUPS).forEach(g => {
+    const og = document.createElement("optgroup"); og.label = g[0];
+    g[1].forEach(o => { const op = mk("option", "", o[1]); op.value = o[0]; og.appendChild(op); });
+    sel.appendChild(og);
+  });
   sl.appendChild(sel); bar.appendChild(note); bar.appendChild(sl);
   ul.parentNode.insertBefore(find, ul); ul.parentNode.insertBefore(bar, ul);
   try { const saved = localStorage.getItem("watch-sort"); if (WATCH_SORTS.some(o => o[0] === saved)) W.sort = saved; } catch (e) {}
