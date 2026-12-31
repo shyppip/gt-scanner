@@ -31,10 +31,10 @@ function watchItems(baseOrder, docs) {
 }
 // ── 정렬·찾기 (2026-12-19 개발 작업. 계산만 하는 함수 — 테스트에서 따로 돌린다) ──
 // 보이는 순서만 바꾼다. 저장된 "내 순서"(pos)는 건드리지 않는다.
-const WATCH_SORTS = [["manual", "내 순서"], ["now-desc", "지금 등락률 높은 순"], ["now-asc", "지금 등락률 낮은 순"], ["pct-desc", "종가 등락률 높은 순"], ["pct-asc", "종가 등락률 낮은 순"], ["r5-desc", "5거래일 등락률 높은 순"], ["r5-asc", "5거래일 등락률 낮은 순"], ["r21-desc", "1개월(21거래일) 등락률 높은 순"], ["r21-asc", "1개월(21거래일) 등락률 낮은 순"], ["r63-desc", "3개월(63거래일) 등락률 높은 순"], ["r63-asc", "3개월(63거래일) 등락률 낮은 순"], ["r252-desc", "1년(252거래일) 등락률 높은 순"], ["r252-asc", "1년(252거래일) 등락률 낮은 순"], ["ytd-desc", "올해 들어 등락률 높은 순"], ["ytd-asc", "올해 들어 등락률 낮은 순"], ["dd-asc", "종가 고점에서 많이 떨어진 순"], ["dd-desc", "종가 고점에 가까운 순"], ["vol-desc", "거래량 평소보다 많은 순"], ["vol-asc", "거래량 평소보다 적은 순"], ["pl-near", "내 가격선 가까운 순"], ["rng-asc", "1년 범위 위치 낮은 순"], ["rng-desc", "1년 범위 위치 높은 순"], ["mv-desc", "평소보다 크게 움직인 순"], ["mv-asc", "평소보다 조용한 순"], ["sym", "티커 ABC 순"], ["name", "회사 이름 ABC 순"]];
+const WATCH_SORTS = [["manual", "내 순서"], ["now-desc", "지금 등락률 높은 순"], ["now-asc", "지금 등락률 낮은 순"], ["pct-desc", "종가 등락률 높은 순"], ["pct-asc", "종가 등락률 낮은 순"], ["r5-desc", "5거래일 등락률 높은 순"], ["r5-asc", "5거래일 등락률 낮은 순"], ["r21-desc", "1개월(21거래일) 등락률 높은 순"], ["r21-asc", "1개월(21거래일) 등락률 낮은 순"], ["r63-desc", "3개월(63거래일) 등락률 높은 순"], ["r63-asc", "3개월(63거래일) 등락률 낮은 순"], ["r252-desc", "1년(252거래일) 등락률 높은 순"], ["r252-asc", "1년(252거래일) 등락률 낮은 순"], ["ytd-desc", "올해 들어 등락률 높은 순"], ["ytd-asc", "올해 들어 등락률 낮은 순"], ["dd-asc", "종가 고점에서 많이 떨어진 순"], ["dd-desc", "종가 고점에 가까운 순"], ["vol-desc", "거래량 평소보다 많은 순"], ["vol-asc", "거래량 평소보다 적은 순"], ["beta-desc", "QQQ 대비 베타 큰 순(60거래일)"], ["beta-asc", "QQQ 대비 베타 작은 순(60거래일)"], ["pl-near", "내 가격선 가까운 순"], ["rng-asc", "1년 범위 위치 낮은 순"], ["rng-desc", "1년 범위 위치 높은 순"], ["mv-desc", "평소보다 크게 움직인 순"], ["mv-asc", "평소보다 조용한 순"], ["sym", "티커 ABC 순"], ["name", "회사 이름 ABC 순"]];
 // 정렬 상자 안 묶음(optgroup): 26개를 종류별로 나눠 휴대폰 고르기 창에서 찾기 쉽게. 값(저장 키 watch-sort)은 그대로
 // 목록에 없는 정렬이 WATCH_SORTS 에 생기면 맨 아래 "그 밖" 묶음에 자동으로 들어간다(watchSortGroups)
-const WATCH_SORT_GROUPS = [["기본", ["manual"]], ["등락률", ["now-desc", "now-asc", "pct-desc", "pct-asc", "r5-desc", "r5-asc", "r21-desc", "r21-asc", "r63-desc", "r63-asc", "r252-desc", "r252-asc", "ytd-desc", "ytd-asc"]], ["고점 · 범위 · 가격선", ["dd-asc", "dd-desc", "rng-asc", "rng-desc", "pl-near"]], ["거래량 · 움직임", ["vol-desc", "vol-asc", "mv-desc", "mv-asc"]], ["이름", ["sym", "name"]]];
+const WATCH_SORT_GROUPS = [["기본", ["manual"]], ["등락률", ["now-desc", "now-asc", "pct-desc", "pct-asc", "r5-desc", "r5-asc", "r21-desc", "r21-asc", "r63-desc", "r63-asc", "r252-desc", "r252-asc", "ytd-desc", "ytd-asc"]], ["고점 · 범위 · 가격선", ["dd-asc", "dd-desc", "rng-asc", "rng-desc", "pl-near"]], ["거래량 · 움직임", ["vol-desc", "vol-asc", "beta-desc", "beta-asc", "mv-desc", "mv-asc"]], ["이름", ["sym", "name"]]];
 // → [[묶음 이름, [[값, 보이는 이름], …]], …] — WATCH_SORTS 의 모든 값이 꼭 한 번씩, 없는 값 · 겹친 값은 빼고
 function watchSortGroups(sorts, groups) {
   const lab = {}; (sorts || []).forEach(o => { lab[o[0]] = o[1]; });
@@ -183,6 +183,39 @@ function watchVolTag(rows, on) {
   const o = watchVolObj(rows), md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
   if (!o || !isFinite(o.times)) return `<span class="wper" title="저장된 일봉이 21거래일보다 짧거나 거래량이 없어 셀 수 없음">거래량 평소의 <b>–</b></span>`;
   return `<span class="wper" title="${md(o.to)} 거래량 ÷ 그 앞 20거래일 평균 거래량 (정렬에 쓴 값 · 지금 장중 거래량 아님)">${md(o.to)} 거래량 평소의 <b class="${o.times >= 2 ? "up" : ""}">${o.times.toFixed(1)}배</b></span>`;
+}
+// "QQQ 대비 베타" 정렬(2026-12-31 10:10 개발 작업, 후보 11 · 3): 셈은 betaroll.js 차트 탭 "QQQ 와 함께 움직인 정도" 칸 60일 창의 지금 값과 같다 —
+//   저장된 확정 일봉 가운데 이 종목과 QQQ 가 함께 가진 날짜의 하루 등락(btrPair)으로, 마지막 60개 하루 등락의 기울기(btrStat 의 beta = 공분산 ÷ QQQ 분산).
+//   1 = QQQ 와 비슷한 폭, 2 = QQQ 가 1% 움직일 때 평균 2% 쯤(지난 60거래일 기록), 0 근처 = QQQ 와 따로 움직임. 지난 기록이지 앞날이 아니다. 순위·점수·예측 아님.
+//   함께 가진 하루 등락이 60개보다 적거나 QQQ 일봉이 없으면 null(맨 뒤). 실시간 줄(live)은 btrRows 가 뺀다. 배당 미반영.
+//   "beta-desc" = 베타 큰 순(QQQ 보다 크게 움직인 쪽 먼저), "beta-asc" = 작은 순.
+const WATCH_BETA_N = 60, WATCH_BETA_REF = "QQQ";
+const watchSortIsBeta = mode => mode === "beta-desc" || mode === "beta-asc";
+// rows(종목) · refRows(QQQ) → {beta, corr, se, lo, hi(베타 ±1.96×표준오차), n, from(창 첫 하루 등락 날), to(마지막 날)} | null
+function watchBetaObj(rows, refRows) {
+  if (typeof btrPair !== "function" || typeof btrStat !== "function") return null;
+  const P = btrPair(rows, refRows);
+  if (P.length < WATCH_BETA_N) return null;
+  const st = btrStat(P, P.length - WATCH_BETA_N, P.length);
+  if (st.beta == null || !isFinite(st.beta)) return null;
+  return { beta: st.beta, corr: st.corr, se: st.se, lo: st.se != null ? st.beta - 1.96 * st.se : null, hi: st.se != null ? st.beta + 1.96 * st.se : null, n: st.n, from: P[P.length - WATCH_BETA_N].d, to: P[P.length - 1].d };
+}
+const watchBetaOf = sym => (books[sym] && books[WATCH_BETA_REF] ? watchBetaObj(books[sym].rows, books[WATCH_BETA_REF].rows) : null);
+const watchBetaVal = sym => { const o = watchBetaOf(sym); return o ? o.beta : null; };
+// 안내 요약. getOf(sym) → watchBetaObj 결과 또는 null. n · miss · to(가장 늦은 마지막 날) · mixed · hi(1.5 이상 수) · lo(0.5 미만 수)
+function watchBetaInfo(syms, getOf) {
+  let n = 0, to = "", first = null, mixed = false, hi = 0, lo = 0;
+  (syms || []).forEach(s => { const g = getOf(s); if (!g || g.beta == null || !isFinite(g.beta)) return; n++; if (g.to > to) to = g.to; if (first == null) first = g.to; else if (g.to !== first) mixed = true; if (g.beta >= 1.5) hi++; if (g.beta < 0.5) lo++; });
+  return { n, miss: (syms || []).length - n, to, mixed, hi, lo };
+}
+// 종목 줄 칸: 베타 정렬일 때 아래 칸 맨 앞에 정렬에 쓴 값. 정렬이 아니면 "". sym 이 QQQ 자신이면 "기준" 표시
+function watchBetaTag(sym, on) {
+  if (!on) return "";
+  if (sym === WATCH_BETA_REF) return `<span class="wper" title="QQQ 대비 베타의 기준 종목 자신 — 늘 1">QQQ 대비 베타 <b>1.00</b> (기준)</span>`;
+  const o = watchBetaOf(sym), f2 = v => (v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(2);
+  if (!o) return `<span class="wper" title="QQQ 와 함께 가진 저장 일봉이 61거래일보다 짧거나 QQQ 일봉이 없어 셀 수 없음">QQQ 대비 베타 <b>–</b></span>`;
+  const rng = o.lo != null ? " · 어림 범위 " + f2(o.lo) + "~" + f2(o.hi) : "", cr = o.corr != null ? " · 상관계수 " + f2(o.corr) : "";
+  return `<span class="wper" title="${o.from}~${o.to} 하루 등락 ${o.n}개로 잰 QQQ 대비 기울기${cr}${rng} (정렬에 쓴 값 · 지난 기록 · 예측 아님 · 배당 미반영)">QQQ 대비 베타 <b>${f2(o.beta)}</b> (60거래일)</span>`;
 }
 // 안내 요약. getOf(sym) → watchPeriodObj 결과 또는 null. n(센 종목 수) · miss(못 센 수) · to(가장 늦은 마지막 날) · mixed(마지막 날이 서로 다른지)
 function watchPerInfo(syms, getOf) {
@@ -569,7 +602,7 @@ function watchRow(x, lastDay, first, last) {
       <span class="wname"><b>${s}</b>${b.type === "etf" ? "<em>ETF</em>" : ""}<small>${esc(b.name)}</small></span>
       <span class="wspark">${sparkline(rows.slice(-30).map(v => v.c))}</span>
       <span class="wprice num"><b>${money(a.c)}</b><span class="${pct < 0 ? "down" : "up"}">${signed(pct)}</span></span>
-      <span class="wmeta num">${watchPerTag(rows, watchSortPer(W.sort))}${watchYtdTag(rows, watchSortIsYtd(W.sort))}${watchDdTag(rows, watchSortIsDd(W.sort))}${watchVolTag(rows, watchSortIsVol(W.sort))}<span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}${kind ? `<span class="wsec wkind" title="펀드 이름에 든 낱말로 나눈 것 — 운용사 공식 분류가 아닙니다">종류 <b>${esc(kind)}</b> (이름 기준)</span>` : ""}${watchFeeTag(s, b)}</span>
+      <span class="wmeta num">${watchPerTag(rows, watchSortPer(W.sort))}${watchYtdTag(rows, watchSortIsYtd(W.sort))}${watchDdTag(rows, watchSortIsDd(W.sort))}${watchVolTag(rows, watchSortIsVol(W.sort))}${watchBetaTag(s, watchSortIsBeta(W.sort))}<span>거래량 <b>${vol(a.v)}</b></span><span>RSI <b>${r == null ? "–" : Math.round(r) + zone}</b></span><span>20일선 <b>${m20 ? (a.c >= m20 ? "위" : "아래") : "–"}</b></span>${stale}${spTag}${grpTag}${sec ? `<span class="wsec">분류 <b>${esc(sec)}</b></span>` : ""}${kind ? `<span class="wsec wkind" title="펀드 이름에 든 낱말로 나눈 것 — 운용사 공식 분류가 아닙니다">종류 <b>${esc(kind)}</b> (이름 기준)</span>` : ""}${watchFeeTag(s, b)}</span>
     </button>`;
   } else {
     const miss = x.doc && x.doc.quote === "notfound";
@@ -702,6 +735,17 @@ function paintWatchTools(total, shown, plain, now, pl, rng, mv) {
       if (info.spike) parts.push("2배 이상(차트 탭 노란 점과 같은 날)인 " + info.spike + "개");
       if (info.miss) parts.push("계산 못 한 " + info.miss + "개는 맨 뒤");
       parts.push("순위·점수·예측 아님"); } }
+  if (watchSortIsBeta(W.sort)) {   // QQQ 대비 베타 정렬(2026-12-31 10:10)
+    const info = watchBetaInfo(W.viewSyms, s => (s === WATCH_BETA_REF ? null : watchBetaOf(s))), md = d => (+d.slice(5, 7)) + "/" + (+d.slice(8, 10));
+    const hasRef = W.viewSyms.indexOf(WATCH_BETA_REF) >= 0, nRef = hasRef ? 1 : 0;
+    if (!books[WATCH_BETA_REF]) parts.push("QQQ 저장 일봉을 아직 읽지 못해 내 순서 그대로입니다");
+    else if (!info.n) parts.push("저장 일봉을 아직 읽지 못했거나 QQQ 와 함께 가진 기록이 61거래일보다 짧아 내 순서 그대로입니다");
+    else { parts.push("베타 = 지난 60거래일 하루 등락을 QQQ 하루 등락에 맞춘 기울기(1 = QQQ 와 비슷한 폭 · 2 = 대략 두 배 · 0 근처 = 따로 움직임 · 차트 탭 ‘QQQ 와 함께 움직인 정도’ 칸 60일 창의 지금 값과 같은 셈 · 저장된 종가 기준 · 배당 미반영) · 마지막 거래일 " + md(info.to) + (info.mixed ? "(종목마다 다를 수 있음)" : ""));
+      if (info.hi) parts.push("1.5 이상 " + info.hi + "개");
+      if (info.lo) parts.push("0.5 미만 " + info.lo + "개");
+      if (hasRef) parts.push("QQQ 자신은 1(기준)");
+      if (info.miss - nRef > 0) parts.push("계산 못 한 " + (info.miss - nRef) + "개는 맨 뒤");
+      parts.push("지난 기록이지 앞날이 아님 · 60개는 적은 표본이라 값이 흔들림 · 순위·점수·예측 아님"); } }
   if (W.sort === "name") parts.push("회사 이름(영문) ABC 순 · 이름을 모르는 종목은 맨 뒤");
   if (W.edit && !plain) parts.push("순서 바꾸기는 ‘내 순서’로 두고 찾는 말을 지우고 묶음을 ‘전체’로 했을 때만 됩니다");
   note.textContent = parts.join(" · ");
@@ -923,7 +967,7 @@ function renderWatch() {
   // 고른 묶음이 없어졌으면 "전체"로. 저장된 목록을 다 읽기 전(db)에는 고른 것을 지우지 않고 잠시 전체를 보인다
   W.grpView = watchGroupValid(list, W.grp); if (W.loaded) W.grp = W.grpView;
   paintWatchGroupBar(list);
-  const found = watchGroupFilter(watchSearch(list, W.q, watchFindText), W.grpView), view = watchSortView(found, W.sort, watchSortIsNow(W.sort) ? s => { const g = nowGet(s); return g && g.pct != null ? g.pct : null; } : watchSortIsPl(W.sort) ? watchPlGet : watchSortIsRng(W.sort) ? watchRngGet : watchSortIsMv(W.sort) ? watchMvGet : watchSortPer(W.sort) ? s => books[s] ? watchPeriodPct(books[s].rows, watchSortPer(W.sort)) : null : watchSortIsYtd(W.sort) ? s => books[s] ? watchYtdPct(books[s].rows) : null : watchSortIsDd(W.sort) ? s => books[s] ? watchDdPct(books[s].rows) : null : watchSortIsVol(W.sort) ? s => books[s] ? watchVolTimes(books[s].rows) : null : s => books[s] ? watchDayPct(books[s].rows) : null, s => books[s] && books[s].name ? books[s].name : "");
+  const found = watchGroupFilter(watchSearch(list, W.q, watchFindText), W.grpView), view = watchSortView(found, W.sort, watchSortIsNow(W.sort) ? s => { const g = nowGet(s); return g && g.pct != null ? g.pct : null; } : watchSortIsPl(W.sort) ? watchPlGet : watchSortIsRng(W.sort) ? watchRngGet : watchSortIsMv(W.sort) ? watchMvGet : watchSortPer(W.sort) ? s => books[s] ? watchPeriodPct(books[s].rows, watchSortPer(W.sort)) : null : watchSortIsYtd(W.sort) ? s => books[s] ? watchYtdPct(books[s].rows) : null : watchSortIsDd(W.sort) ? s => books[s] ? watchDdPct(books[s].rows) : null : watchSortIsVol(W.sort) ? s => books[s] ? watchVolTimes(books[s].rows) : null : watchSortIsBeta(W.sort) ? s => (s === WATCH_BETA_REF && books[s] ? 1 : watchBetaVal(s)) : s => books[s] ? watchDayPct(books[s].rows) : null, s => books[s] && books[s].name ? books[s].name : "");
   W.viewSyms = view.map(x => x.sym);
   const plain = W.sort === "manual" && !W.grpView && found.length === list.length;
   paintWatchTools(list.length, view.length, plain, watchSortIsNow(W.sort) ? watchNowInfo(W.viewSyms, nowGet) : null, watchSortIsPl(W.sort) ? watchPlInfo(W.viewSyms, watchPlGet) : null, watchSortIsRng(W.sort) ? watchRngInfo(W.viewSyms, watchRngObj) : null, watchSortIsMv(W.sort) ? watchMvInfo(W.viewSyms, watchMvObj) : null);
