@@ -171,6 +171,34 @@ function finBars(vals, w = 150, h = 54) {
   return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><line x1="0" x2="${w}" y1="${zero.toFixed(1)}" y2="${zero.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>${bars}</svg>`;
 }
 if (typeof module !== "undefined") module.exports = { pctOver, priceFacts, capRank, peersOf, profileFacts, finPeriods, finMergeTags, finShareRange, finEpsBasis, finBuild, finTtm, finYoy, finMargin, finDec, finAmt, finEps, finPct, finWhen, finBars, FIN_Q, FIN_A };
+// ── 기간별 이익률 (2027-01-01 02:51 개발 작업, 로드맵 P 보강): 재무 칸의 분기 · 연간 표와 같은 행마다 영업이익률 · 순이익률과 1년 전 같은 기간 대비 변화(%p) ──
+// 계산만: 이익률 = 이익 ÷ 매출 × 100(finMargin, 매출 0 이하 · 값 없음 → null), 소수 첫째 자리로 반올림한 뒤 차이를 셈(화면 숫자끼리 뺀 값과 같게).
+// 1년 전 같은 기간 = 끝 날짜가 365일 전 ±20일인 행(finYoy 와 같은 맞춤). 그 행이 없거나 이익률이 없으면 차이 null. 결과는 최신이 위.
+function finMarRound(v) { return v == null || !isFinite(v) ? null : Math.round(v * 10) / 10; }
+function finMarginRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  const mar = r => ({ om: finMarRound(finMargin(r.op, r.rev)), nm: finMarRound(finMargin(r.ni, r.rev)) });
+  return rows.map(r => {
+    const a = mar(r), t = Date.parse(r.end) - 365 * FIN_DAY, b0 = rows.find(x => Math.abs(Date.parse(x.end) - t) <= 20 * FIN_DAY), b = b0 ? mar(b0) : { om: null, nm: null };
+    const dif = (x, y) => (x == null || y == null ? null : Math.round((x - y) * 10) / 10);
+    return { end: r.end, om: a.om, nm: a.nm, om0: b.om, nm0: b.nm, omd: dif(a.om, b.om), nmd: dif(a.nm, b.nm), derived: !!(r.derived && r.derived.length) };
+  }).reverse();
+}
+const finMpp = v => (v == null || !isFinite(v) ? "" : (v > 0 ? "+" : v < 0 ? "\u2212" : "\u00b1") + Math.abs(v).toFixed(1) + "%p");
+const finMpc = v => (v == null || !isFinite(v) ? "–" : (v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(1) + "%");
+// 재무 칸 안 "기간별 이익률" 묶음(HTML 글자). rows = 지금 고른 분기 · 연간 행(오래된 순), mode "q" | "a"
+function finMarginSection(rows, mode) {
+  const m = finMarginRows(rows); if (!m.length || m.every(r => r.om == null && r.nm == null)) return "";
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : ""), sm = v => (v == null ? "" : `<small class="${tone(v)}">${finMpp(v)}</small>`);
+  const old = m.slice().reverse(), span = finWhen(old[0].end) + " ~ " + finWhen(old[old.length - 1].end);
+  const fig = (name, k) => `<figure><figcaption>${name} <small>${span}</small></figcaption>${finBars(old.map(r => r[k]), 150, 54)}</figure>`;
+  const body = m.map(r => `<tr><td>${finWhen(r.end)}${r.derived ? "*" : ""}</td><td class="${tone(r.om)}">${finMpc(r.om)}${sm(r.omd)}</td><td class="${tone(r.nm)}">${finMpc(r.nm)}${sm(r.nmd)}</td></tr>`).join("");
+  return `<h3 class="etfh finmh">기간별 이익률 <small>${mode === "a" ? "연간" : "분기"} · 매출 대비 %</small></h3>`
+    + `<div class="finfigs">${fig("영업이익률", "om")}${fig("순이익률", "nm")}</div>`
+    + `<div class="tbl fintbl finmar"><table aria-label="${mode === "a" ? "연간" : "분기"} 이익률"><thead><tr><th>끝난 달</th><th>영업이익률</th><th>순이익률</th></tr></thead><tbody class="num">${body}</tbody></table></div>`
+    + `<p class="foot">이익률 = 영업이익(또는 순이익) ÷ 매출 × 100, 위 표와 같은 SEC 공시 값으로 셈했습니다. 작은 %p 는 1년 전 같은 ${mode === "a" ? "회계연도" : "분기"}(끝난 날이 365일 전 ±20일)의 이익률과의 차이(소수 첫째 자리끼리 뺌)이고, 1년 전 행이 표에 없으면 비웁니다. 매출이 0 이하이거나 값이 없으면 '–'. * 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 기간입니다. 회사가 낸 숫자로 셈한 것이며 전망 · 평가 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finMarRound, finMarginRows, finMpp, finMpc });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -229,7 +257,8 @@ function finSection(s, isEtf) {
     + (anyOld ? " '기준 다름'은 그 기간의 주식 수(순이익 ÷ EPS)가 가장 최근 공시와 " + FIN_SHARE_JUMP + "배 넘게 어긋나(주식 분할 전 값 등) 지금 EPS 와 견줄 수 없어 적지 않은 것입니다." : "")
     + (f.tags && f.tags.ni && f.tags.ni[0] && f.tags.ni[0] !== "NetIncomeLoss" ? " 순이익은 이 회사가 최근까지 내는 항목(" + esc(f.tags.ni[0]) + ", 비지배지분 포함일 수 있음)의 값입니다." : "")
     + (noOp ? " 이 회사는 이 기간의 영업이익(OperatingIncomeLoss)을 SEC 자료에 내지 않아 비어 있습니다." : "")
-    + ` 출처: ${esc(f.source || "SEC EDGAR")} · 가장 최근 공시 접수일 ${esc(f.latest_filed || "–")} · ${esc(f.collected_at_kst || "–")} 한국시간에 받음. 회사가 낸 숫자를 옮긴 것이며 전망·평가·추천이 아닙니다.</p>`;
+    + ` 출처: ${esc(f.source || "SEC EDGAR")} · 가장 최근 공시 접수일 ${esc(f.latest_filed || "–")} · ${esc(f.collected_at_kst || "–")} 한국시간에 받음. 회사가 낸 숫자를 옮긴 것이며 전망·평가·추천이 아닙니다.</p>`
+    + finMarginSection(rows, mode);
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
@@ -1090,7 +1119,7 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
   finCss.textContent = "#xCoView .seg{align-self:flex-start}.finstats dd{white-space:nowrap}.finfigs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.finfigs figure{margin:0;background:var(--panel);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}"
     + ".finfigs figcaption{font-size:12.5px;color:var(--soft)}.finfigs figcaption small{font-size:11px;color:var(--muted)}.finfigs svg{width:100%;height:54px}"
     + ".tbl.fintbl th{padding:9px 8px 9px 2px;font-size:12px;color:var(--soft);white-space:nowrap}.tbl.fintbl td{padding:9px 8px 9px 2px;font-size:12.5px;vertical-align:top}.tbl.fintbl th:first-child,.tbl.fintbl td:first-child{text-align:left;padding-left:12px;width:17%}"
-    + ".fintbl td small{display:block;font-size:10.5px;color:var(--muted)}.fintbl td small.up,.fintbl td.up{color:var(--up)}.fintbl td small.down,.fintbl td.down{color:var(--down)}.fintbl .conone{font-family:var(--body);font-size:11px}"
+    + ".fintbl td small{display:block;font-size:10.5px;color:var(--muted)}.fintbl td small.up,.fintbl td.up{color:var(--up)}.fintbl td small.down,.fintbl td.down{color:var(--down)}.finmh{margin:14px 0 -2px}.tbl.fintbl.finmar th:first-child,.tbl.fintbl.finmar td:first-child{width:30%}.fintbl .conone{font-family:var(--body);font-size:11px}"
     + ".cosoon.etfnote,.etfnote{font-size:13.5px;color:var(--ink)}.etfnote span{color:var(--soft);font-size:12.5px}.etfnote.warn{border-left:3px solid var(--ma5)}.etfh{margin:6px 0 -8px;font-size:14px;font-weight:600}.etfh small{font-size:12px;font-weight:400;color:var(--muted)}"
     + ".etflist{list-style:none;margin:0;padding:0;background:var(--panel);border-radius:14px;overflow:hidden}.etflist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px}.etflist li:last-child{border-bottom:0}"
     + ".etflist .etfn{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;min-width:0;overflow-wrap:anywhere}.etflist .etfn b{font-weight:500}.etflist .num{white-space:nowrap}.etflist .sbar{grid-column:1/-1;margin:0;height:4px}"
