@@ -28,8 +28,16 @@ function rptCoRow(sym, inUni) {
   const t = typeof sym === "string" ? sym.trim() : ""; if (!t || !inUni) return "";
   return `<div class="rcorow"><dt>기업 정보</dt><dd><button type="button" class="ntick" data-rptco="${esc(t)}" title="${esc(t)} 기업 정보 열기">${esc(t)} 정보</button></dd></div>`;
 }
-if (typeof module !== "undefined") module.exports = { baselineLabel, reportAge, rptCoRow };
-if (typeof document !== "undefined") { const st = document.createElement("style"); st.textContent = ".rbanner span.rstale{color:var(--ma5)}.rfacts .rcorow dd{display:flex;align-items:center}"; document.head.appendChild(st); }   // 오래된 브리핑 경고 색(news.js 의 .nstale 과 같은 색)
+// 2026-12-31 23:31 개발 작업: "테마 순위" 줄마다 "대표 ETF" 줄 — 브리핑 detail 끝 "… / ETF SMH" 의 티커가 시장 탐색 목록에 있으면
+//  "SMH 정보" 단추(button.ntick data-rptco, 종목 후보 카드와 같은 클릭 처리)를 달아 누르면 openCompany 로 ETF 정보(구성 · 보수 · 운용자산)가 열린다.
+//  목록에 없는 ETF(ITB · IGV 등)는 줄을 그리지 않는다. 티커 찾기는 rptetf.js rteEtfOf 와 같은 규칙(그 함수는 IIFE 안이라 따로 둠).
+function rptEtfOf(detail) { const m = /\bETF\s+([A-Z]{2,5})\b/.exec(String(detail || "")); return m ? m[1] : null; }
+function rptThCoRow(etf, inUni) {
+  const t = typeof etf === "string" ? etf.trim() : ""; if (!t || !inUni) return "";
+  return `<div class="rthco"><span>대표 ETF</span><button type="button" class="ntick" data-rptco="${esc(t)}" title="${esc(t)} 종목 정보 열기">${esc(t)} 정보</button></div>`;
+}
+if (typeof module !== "undefined") module.exports = { baselineLabel, reportAge, rptCoRow, rptEtfOf, rptThCoRow };
+if (typeof document !== "undefined") { const st = document.createElement("style"); st.textContent = ".rbanner span.rstale{color:var(--ma5)}.rfacts .rcorow dd{display:flex;align-items:center}.rthco{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--soft)}"; document.head.appendChild(st); }   // 오래된 브리핑 경고 색(news.js 의 .nstale 과 같은 색)
 
 async function loadReport() {
   try {
@@ -64,7 +72,7 @@ function renderReport() {
   const themes = d.themes.map(t => `<li class="rtheme">
       <div class="rhead"><span class="rrank num">${esc(t.rank)}</span><b>${esc(t.name)}</b></div>
       <div class="rtags"><span>브리핑 점수 <b class="num">${esc(t.score)}</b></span><span>브리핑 판정 <b>${esc(t.rating)}</b></span><span>${esc(t.group)}</span></div>
-      <p class="rdetail">${esc(t.detail)}</p></li>`).join("");
+      <p class="rdetail">${esc(t.detail)}</p>${(() => { const e = rptEtfOf(t.detail); return rptThCoRow(e, !!e && !!R.uni && R.uni.has(e) && typeof openCompany === "function"); })()}</li>`).join("");
   const stocks = d.stocks.map(s => {
     const has = !!books[s.ticker], b = has ? books[s.ticker].rows : null, last = has ? b[b.length - 1] : null;
     const head = `<span class="rrank num">${esc(s.rank)}</span><b>${esc(s.ticker)}</b><small>${esc(s.name)}</small><span class="rrole">${esc(s.role)}</span>`;
