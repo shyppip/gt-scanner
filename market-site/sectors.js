@@ -142,6 +142,7 @@ function secDvTopLine(top, kind, id, name) {
   return `<div class="stop sdvtop smv"><small>그날 거래대금이 큰 종목 (% = 이 묶음 거래대금 중 비중)</small>${rows}`
     + `<button type="button" class="wbtn sdvgo" data-sdv="${kind}" data-sid="${esc(id)}" aria-label="${esc(name)} 종목을 거래대금 큰 순으로 보기">거래대금 큰 순으로 종목 보기</button></div>`;
 }
+// 2026-12-31 22:10 개발 작업: 섹터 · 테마 카드 "시가총액이 큰 회사" · "이 테마에 든 내 관심종목" 줄의 티커도 같은 단추(div 에 smv 클래스) — 누르면 기업 정보. 값은 그대로.
 // 2026-12-31 21:51 개발 작업: 이 줄의 티커도 단추(button.smvb data-smvco, div 에 smv 클래스) — 누르면 기업 정보(company.js openCompany). 클릭은 #xSecView 의 data-smvco 처리(21:31)가 받는다. 거래대금 · % 값은 그대로.
 // 단추 → 그 섹터(테마) 종목 목록을 "거래대금 큰 순"으로 연다(explore.js 의 SNAP_SORTS "dv-desc" — 시세 요약이 있을 때만 그 정렬이 있다)
 function secDvGo(kind, id) {
@@ -306,7 +307,7 @@ const SEC_FLOW_NOTE = " 등락 흐름: '모두'는 하루 · 5거래일 · 21거
 function sectorCard(r, maxCap) {
   const name = r.id === "none" ? "분류 미확인" : (sectorName(r.id) || r.id), id = esc(r.id), opened = SEC.open === r.id;
   const w = maxCap ? Math.max(1.5, r.cap / maxCap * 100) : 0;
-  const top = r.top.map(x => `<span><b>${esc(x.sym)}</b> ${capText(x.cap_b)}</span>`).join("");
+  const top = r.top.map(x => `<span class="smvp"><button type="button" class="smvb" data-smvco="${esc(x.sym)}" title="${esc(x.sym)} 기업 정보">${esc(x.sym)}</button> ${capText(x.cap_b)}</span>`).join("");   // 22:10 티커 단추(21:31 smvb 와 같은 꼴 · #xSecView data-smvco 처리)
   const pc = v => (v == null ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1) + "%"), tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
   const retLine = (lab, q) => !q ? `<span>${lab} <b>값 없음</b></span>`
     : `<span>${lab} <b class="num ${tone(q.wavg)}">${pc(q.wavg)}</b> <small>가중</small> · <b class="num ${tone(q.median)}">${pc(q.median)}</b> <small>가운데</small> · <small>오름 ${q.up} · 내림 ${q.down}${q.miss ? " · 값 없음 " + q.miss : ""}${secIqrText(q) ? " · " + secIqrText(q) : ""}</small></span>`;
@@ -327,7 +328,7 @@ function sectorCard(r, maxCap) {
     ${r.vol !== undefined ? secDvTopLine(r.dvTop, "sector", r.id, name) : ""}
     ${r.mv ? secMoveLine(r.mv, r.volDay || "") : ""}
     ${secFlowBox(r.flow, "sector", r.id, name)}
-    <div class="stop"><small>시가총액이 큰 회사</small>${top}</div>
+    <div class="stop smv"><small>시가총액이 큰 회사</small>${top}</div>
     <div class="xacts">${r.inds.length ? `<button type="button" class="wbtn" data-sopen="${id}" aria-expanded="${opened}">${opened ? "산업별 접기" : "산업별 보기 (" + r.inds.length + ")"}</button>` : ""}
       <button type="button" class="wbtn" data-slist="${id}">이 섹터 종목 보기</button></div>
     ${inds}</li>`;
@@ -432,8 +433,8 @@ function themeCard(r, snapItems, inWatch) {
   const ret = r.ret ? `<div class="sret">${retLine("5거래일", r.ret.r5)}${retLine("21거래일", r.ret.r21)}
       <span>수집 주식 전체 대비 <small>5거래일</small> <b class="num ${tone(r.rel.r5)}">${pp(r.rel.r5)}</b> · <small>21거래일</small> <b class="num ${tone(r.rel.r21)}">${pp(r.rel.r21)}</b></span></div>` : "";
   const inds = r.inds.map(v => `<span>${esc(v.id)} <b>${v.n}</b></span>`).join("");
-  const top = r.top.map(x => `<span><b>${esc(x.sym)}</b> ${capText(x.cap_b)}</span>`).join("");
-  const mine = r.members.filter(x => inWatch.has(x.sym)).map(x => `<span><b>${esc(x.sym)}</b></span>`).join("");
+  const top = r.top.map(x => `<span class="smvp"><button type="button" class="smvb" data-smvco="${esc(x.sym)}" title="${esc(x.sym)} 기업 정보">${esc(x.sym)}</button> ${capText(x.cap_b)}</span>`).join("");   // 22:10 티커 단추
+  const mine = r.members.filter(x => inWatch.has(x.sym)).map(x => `<span class="smvp"><button type="button" class="smvb" data-smvco="${esc(x.sym)}" title="${esc(x.sym)} 기업 정보">${esc(x.sym)}</button></span>`).join("");   // 22:10 티커 단추
   const mem = !opened ? "" : `<ul class="sinds tmem">` + r.members.map(x => {
     const q = snapItems ? snapItems[x.sym] : null, chk = q && q.check;
     const nums = !snapItems ? capText(x.cap_b) : !q ? "시세 요약 없음" : chk ? "큰 변동이라 확인 중"
@@ -448,8 +449,8 @@ function themeCard(r, snapItems, inWatch) {
     ${r.mv ? secMoveLine(r.mv, r.volDay || "") : ""}
     ${secFlowBox(r.flow, "theme", r.id, r.name)}
     <div class="stop"><small>묶은 산업 (출처의 영문 표기 · 숫자는 종목 수)</small>${inds}</div>
-    <div class="stop"><small>시가총액이 큰 회사</small>${top}</div>
-    ${mine ? `<div class="stop"><small>이 테마에 든 내 관심종목</small>${mine}</div>` : ""}
+    <div class="stop smv"><small>시가총액이 큰 회사</small>${top}</div>
+    ${mine ? `<div class="stop smv"><small>이 테마에 든 내 관심종목</small>${mine}</div>` : ""}
     <div class="xacts"><button type="button" class="wbtn" data-topen="${id}" aria-expanded="${opened}">${opened ? "종목 접기" : "종목 펼치기 (" + r.n + ")"}</button>
       <button type="button" class="wbtn" data-tlist="${id}">종목 목록에서 보기</button></div>
     ${mem}</li>`;

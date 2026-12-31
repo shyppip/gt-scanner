@@ -306,7 +306,7 @@ function ekCard(r, snapOk, ref) {
   const det = r.details.map(d => `<span>${esc(d.t)} <b>${d.n}</b></span>`).join("");
   const dup = !(snapOk && r.dups && r.dups.length) ? "" : `<div class="stop ekdup"><small>같은 지수로 묶어 한 번만 셈 (펀드 이름 기준 · 굵은 글이 값을 쓴 ETF)</small>`
     + r.dups.map(g => `<span>${esc(g.label)} <b>${esc(g.rep)}</b> ← ${g.syms.slice(1).map(esc).join(" · ")}</span>`).join("") + `</div>`;
-  const top = r.members.slice(0, 3).map(x => `<span><b>${esc(x.sym)}</b> ${capText(x.cap_b)}</span>`).join("");
+  const top = r.members.slice(0, 3).map(x => `<span class="smvp"><button type="button" class="smvb" data-smvco="${esc(x.sym)}" title="${esc(x.sym)} 종목 정보">${esc(x.sym)}</button> ${capText(x.cap_b)}</span>`).join("");   // 22:10 티커 단추(누르면 종목 정보 — sectors.js #xSecView data-smvco 처리)
   const mem = !opened ? "" : ekMemSortRow(r, snapOk) + `<ul class="sinds tmem">` + ekMemSort(r.members, snapOk ? X.snap.items : null, r.vol ? r.vol.dv : null, snapOk ? EK.msort : "aum").map(x => {
     const q = snapOk ? X.snap.items[x.sym] : null;
     const nums = !snapOk ? capText(x.cap_b) : !q ? "시세 요약 없음" : q.check ? "큰 변동이라 확인 중"
@@ -320,7 +320,7 @@ function ekCard(r, snapOk, ref) {
     <div class="shead"><b>${esc(r.label)}</b><span class="num"><b>${capText(r.aum)}</b><small>ETF ${r.n}개</small></span></div>
     ${ret}${snapOk && r.vol !== undefined ? ekVolLine(r.vol, X.snap && X.snap.as_of ? X.snap.as_of.slice(5).replace("-", "/") : "") + ekDvTopLine(r) : ""}${snapOk && r.mv ? ekMoveLine(r.mv, X.snap && X.snap.as_of ? X.snap.as_of.slice(5).replace("-", "/") : "") : ""}${dup}${ekfLine(r)}
     <div class="stop"><small>세부 구분 (펀드 이름 기준 · 숫자는 ETF 수)</small>${det}</div>
-    <div class="stop"><small>운용자산이 큰 ETF</small>${top}</div>
+    <div class="stop smv"><small>운용자산이 큰 ETF</small>${top}</div>
     <div class="xacts"><button type="button" class="wbtn" data-ekopen="${id}" aria-expanded="${opened}">${opened ? "ETF 접기" : "ETF 펼치기 (" + r.n + ")"}</button>
       <button type="button" class="wbtn" data-eklist="${id}">종목 목록에서 보기</button></div>
     ${mem}</li>`;
