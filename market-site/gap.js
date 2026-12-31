@@ -4,6 +4,8 @@
 //           갭 크기별(1% 이상·모든 갭) 날 수, 그날 갭을 메운 비율과 95% 윌슨 구간(하루끼리 겹치지 않는 표본, 10일 미만이면 표본 부족), 장중 평균.
 // 갭 메움 = 갭 상승인 날 저가 ≤ 전일 종가, 갭 하락인 날 고가 ≥ 전일 종가(그날 일봉 고가·저가로만 판정).
 // 지난 기록을 나눠 센 것일 뿐 — 다음 날 갭·메움의 확률·예측·점수·매수·매도 판단을 만들지 않는다. 커넥터는 부르지 않는다. 글자는 textContent 로만 넣는다.
+// 2026-12-31 15:31(개발 작업, 후보 1 국면별 결과): "시장 장세별로 나눠 보면" 표 — 갭 메움 비율을 그날 앞 거래일 SPY 종가가 200거래일 평균 위 · 아래인지로 나눔(고정 규칙 7-8).
+//   기준은 갭이 나기 전(전 거래일 종가)까지 아는 값만 씀(누출 없음). SPY 는 nextday.js 가 읽는 data/SPY.csv(NXDS.spy) · volside.js vsdMktPick, 못 읽으면 QQQ. 셈은 gpsRegime · gpsGrp.
 // weekday.js 다음에 불러온다. gpsDays·gpsWilson·gpsStats 는 node 로 테스트할 수 있다.
 const GPS_SPANS = [["1년", 252], ["전체", 0]], GPS_MIN = 60, GPS_BIG = 1, GPS_NMIN = 10;   // 표시용 관습값: 60거래일 미만이면 세지 않음, 큰 갭 = 절댓값 1% 이상, 칸이 10일 미만이면 구간 대신 "표본 부족"
 // 확정 일봉(오래된 날이 앞, {d,o,h,l,c}) → [{d, pc, o, h, l, c, gap, intra, day, fill}] (%). fill = true/false, 갭 0 이면 null
@@ -33,7 +35,26 @@ function gpsStats(days, big) {
     flat: D.filter(x => x.gap === 0).length, medAbs: absS.length ? (absS.length % 2 ? absS[m] : (absS[m - 1] + absS[m]) / 2) : null,
     night: prod("gap"), inday: prod("intra"), total: prod("day") };
 }
-if (typeof module !== "undefined") module.exports = { gpsDays, gpsWilson, gpsStats, GPS_BIG, GPS_NMIN };
+// 묶음 하나 → {n, fill, ratio, ci(n ≥ GPS_NMIN 일 때만), intra, gap} (gpsStats 의 grp 와 같은 셈)
+function gpsGrp(L) {
+  const mean = a => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null), n = L.length, k = L.filter(x => x.fill).length;
+  return { n, fill: k, ratio: n ? k / n : null, ci: n >= GPS_NMIN ? gpsWilson(k, n) : null, intra: mean(L.map(x => x.intra)), gap: mean(L.map(x => x.gap)) };
+}
+// 장세별 갭 메움. days = gpsDays 결과, mk = 장세 기준 종목 일봉(오래된 날이 앞, {d,c}), ma = 평균 길이(기본 200)
+// 갭 날 d 마다 d 보다 앞선 마지막 기준 종목 거래일 j 의 종가와 j 까지 ma 개 종가 평균을 견줌(그날 시가 전에 아는 값). j 앞 자료가 ma 개 안 되면 none.
+// → {hi:{up, down, bigUp, bigDown}, lo:{…}, none(정할 수 없던 갭 날 수), n(갭 있는 날 수)}
+function gpsRegime(days, mk, ma, big) {
+  ma = ma || 200; big = big == null ? GPS_BIG : big;
+  const M = (Array.isArray(mk) ? mk : []).filter(x => x && typeof x.d === "string" && x.c > 0), pre = [0];
+  M.forEach((x, i) => pre.push(pre[i] + x.c));
+  const side = d => { let lo = 0, hi = M.length - 1, j = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (M[m].d < d) { j = m; lo = m + 1; } else hi = m - 1; }
+    if (j < ma - 1) return null; return M[j].c > (pre[j + 1] - pre[j + 1 - ma]) / ma ? "hi" : "lo"; };
+  const G = { hi: [], lo: [] }; let none = 0, n = 0;
+  (Array.isArray(days) ? days : []).forEach(x => { if (!x || !x.gap) return; n++; const s = side(x.d); if (s) G[s].push(x); else none++; });
+  const pack = L => ({ up: gpsGrp(L.filter(x => x.gap > 0)), down: gpsGrp(L.filter(x => x.gap < 0)), bigUp: gpsGrp(L.filter(x => x.gap >= big)), bigDown: gpsGrp(L.filter(x => x.gap <= -big)) });
+  return { hi: pack(G.hi), lo: pack(G.lo), none, n };
+}
+if (typeof module !== "undefined") module.exports = { gpsDays, gpsWilson, gpsStats, gpsGrp, gpsRegime, GPS_BIG, GPS_NMIN };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   let span = 252; try { const v = localStorage.getItem("chart-gap-n"); if (v != null && GPS_SPANS.some(x => String(x[1]) === v)) span = +v; } catch (e) { /* 기본 1년 */ }
@@ -95,11 +116,27 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     kind(wrap, GPS_BIG + "% 이상 갭 상승", S.bigUp); kind(wrap, GPS_BIG + "% 이상 갭 하락", S.bigDown); kind(wrap, "모든 갭 상승", S.up); kind(wrap, "모든 갭 하락", S.down);
     const few = [S.bigUp, S.bigDown].some(g => g.n < GPS_NMIN);
     if (few) add(box, "p", GPS_BIG + "% 이상 갭이 " + GPS_NMIN + "일 미만인 칸은 구간을 내지 않았습니다(표본 부족).", "cddw");
+    try { regime(box, D); } catch (e) { add(box, "p", "시장 장세별로 나눠 세다 오류가 나서 이 부분은 보이지 않습니다.", "cddw"); }
     add(box, "small", "밤사이 = 전일 정규장 종가 → 그날 시가, 장중 = 시가 → 종가, 두 몫을 곱하면 하루 등락이 됩니다. 갭 메움 = 갭 상승인 날 저가가 전일 종가 이하, 갭 하락인 날 고가가 전일 종가 이상(그날 일봉의 고가·저가로만 판정, 몇 시에 닿았는지는 모름). "
       + "95% 구간 = 메운 비율의 윌슨 신뢰구간(하루끼리 겹치지 않는 표본, " + GPS_NMIN + "일 미만이면 표본 부족). 큰 갭 기준 " + GPS_BIG + "% 는 표시용 관습값입니다" + (S.flat ? ", 시가가 전일 종가와 같은 날 " + S.flat + "일은 갭 종류에서 뺐습니다" : "") + ". "
       + "센 날 " + D[0].d + " ~ " + L.d + ", 저장된 확정 일봉(분할 조정, 배당 미반영 — 배당락일의 밤사이 몫은 배당만큼 낮게 나옴) 기준이라 받아 둔 지금 가격과 시간외 가격은 넣지 않았습니다. "
       + "지난 기록을 나눠 센 것일 뿐 다음 날 갭이나 메움의 확률이 아니며, 매수·매도 추천이 아닙니다.");
     const go = add(box, "button", "비교 탭에서 관심종목 전체와 보기", "wbtn"); go.type = "button"; go.id = "chartGapGo"; go.dataset.n = String(span);   // 누르면 gapcmp.js 가 같은 기간으로 연다(2026-12-22 08:51)
+  }
+  // 시장 장세별로 나눠 보면(2026-12-31 15:31). SPY 는 books 에 없어 nextday.js 가 읽는 data/SPY.csv(NXDS.spy), 다 읽으면 이 칸을 다시 그림. 못 읽으면 QQQ
+  function regime(box, D) {
+    let spy = null; try { if (typeof NXDS !== "undefined" && NXDS) { if (typeof nxdSpyLoad === "function") nxdSpyLoad(paint); spy = Array.isArray(NXDS.spy) ? NXDS.spy : null; } } catch (e) { spy = null; }
+    const mk = typeof vsdMktPick === "function" ? vsdMktPick(books, spy) : null;
+    add(box, "p", "시장 장세별로 나눠 보면", "gpbig").id = "chartGapReg";
+    if (!mk) { add(box, "p", "장세 기준(SPY · QQQ) 저장 일봉을 아직 못 읽어 나눠 보지 못했습니다" + (typeof NXDS !== "undefined" && NXDS && NXDS.st === "loading" ? "(SPY 일봉 읽는 중)." : ". 페이지를 다시 열어 주세요."), "cddw"); return; }
+    const R = gpsRegime(D, mk.rows, 200), wrap = add(box, "div", null, "gpb"), h = add(wrap, "div", null, "gph");
+    add(h, "span", "앞 거래일 " + mk.sym + " 200일선 · 갭"); add(h, "span", "날 수", "num"); add(h, "span", "그날 메움 · 95% 구간", "num"); add(h, "span", "장중 평균", "num");
+    [["hi", "위"], ["lo", "아래"]].forEach(([k, t]) => { kind(wrap, t + " · 갭 상승", R[k].up); kind(wrap, t + " · 갭 하락", R[k].down); });
+    const few = ["hi", "lo"].some(k => [R[k].up, R[k].down].some(g => g.n < GPS_NMIN));
+    add(box, "p", "같은 칸을 " + GPS_BIG + "% 이상 갭만으로 세면: " + [["hi", "위"], ["lo", "아래"]].map(([k, t]) => t + " 상승 " + (R[k].bigUp.ratio == null ? "—" : per(R[k].bigUp.ratio)) + "(" + R[k].bigUp.n + "일) · 하락 " + (R[k].bigDown.ratio == null ? "—" : per(R[k].bigDown.ratio)) + "(" + R[k].bigDown.n + "일)").join(" / ") + ".");
+    if (few) add(box, "p", GPS_NMIN + "일 미만인 칸은 구간을 내지 않았습니다(표본 부족). 칸이 작으면 비율 차이는 우연일 수 있습니다.", "cddw");
+    add(box, "small", "장세 = 갭이 난 날의 앞 거래일 " + (mk.sym === "SPY" ? "SPY(S&P 500 추종 ETF, 저장 일봉)" : "QQQ(나스닥 100 추종 ETF — SPY 저장 일봉(data/SPY.csv)을 아직 못 읽어 대신 씀)") + " 종가가 그날까지 200거래일 평균보다 위인지 · 아래인지(갭이 나기 전에 알 수 있는 값만 씀). "
+      + (R.none ? "200거래일이 안 돼 정할 수 없던 갭 날 " + R.none + "일은 표에서 뺐습니다. " : "") + "위에서 고른 기간(" + D[0].d + " ~ " + D[D.length - 1].d + ")의 이 종목만 셌습니다. 지난 기록을 나눠 센 것일 뿐 예측이 아닙니다.");
   }
   window.paintChartGap = paint;
   // 2026-12-28 08:50: 비교 탭 갭 표 종목 이름을 누를 때 표의 기간(252 | 0)을 이 칸에도 맞춘다(gapcmp.js gpcGoPre ← cmpgo.js CGO_PRE)
