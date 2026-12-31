@@ -1275,6 +1275,56 @@ function coLiqSection(s, px, items, indList) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coLiqVal, coLiqOf, coLiqTxt });
 
+// 2027-01-01 05:31 회사 크기 나눔 — 같은 산업 · 섹터 시가총액 합에서 이 종목(회사)이 차지하는 몫, 가운데 회사 크기, 큰 회사 쏠림.
+// 회사 고르기는 coDistFirms(이름 같으면 시가총액 큰 쪽, 지금 보는 종목의 회사는 그 종목). 시가총액(cap_b, 십억 달러)이 없는 회사는 셈에서 뺀다.
+// CO_PMV_MIN(3)곳 미만이면 null. 시가총액은 시장 탐색 목록 저장본 값(기준일 asof), 시세 요약과 무관.
+// coCapShareOf(list, sym) → null | {n, total, me(이 종목 시가총액 | null), share(% | null), med, bigger, smaller, top3(큰 3곳 몫 %), half(큰 회사부터 더해 50% 가 되는 회사 수), top:[{sym, cap}](큰 3곳)}
+const CO_CAP_TOP = 3;
+function coCapShareOf(list, sym) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const firms = coDistFirms(list, sym).filter(f => f.cap_b != null && isFinite(f.cap_b) && f.cap_b > 0)
+    .sort((a, b) => b.cap_b - a.cap_b || (a.sym < b.sym ? -1 : 1));
+  if (firms.length < CO_PMV_MIN) return null;
+  const total = firms.reduce((t, f) => t + f.cap_b, 0), meF = firms.find(f => f.sym === sym) || null;
+  const a = firms.map(f => f.cap_b).slice().sort((p, q) => p - q);
+  let acc = 0, half = 0;
+  for (const f of firms) { acc += f.cap_b; half++; if (acc >= total / 2) break; }
+  const r1 = v => Math.round(v * 10) / 10;
+  return {
+    n: firms.length, total: r1(total), me: meF ? meF.cap_b : null,
+    share: meF ? Math.round(meF.cap_b / total * 10000) / 100 : null,
+    med: r1(coDistQ(a, 0.5)),
+    bigger: meF ? firms.filter(f => f.cap_b > meF.cap_b).length : null,
+    smaller: meF ? firms.filter(f => f.cap_b < meF.cap_b).length : null,
+    top3: Math.round(firms.slice(0, CO_CAP_TOP).reduce((t, f) => t + f.cap_b, 0) / total * 10000) / 100,
+    half, top: firms.slice(0, CO_CAP_TOP).map(f => ({ sym: f.sym, cap: f.cap_b }))
+  };
+}
+function coCapPc(v) { return v == null ? "–" : (v >= 10 ? v.toFixed(1) : v.toFixed(2)) + "%"; }
+function coCapSection(s, px, items, indList) {
+  if (!px || !px.sector || !Array.isArray(items) || typeof capText !== "function") return "";
+  const secList = items.filter(v => v.sector === px.sector && v.type !== "etf");
+  const so = coCapShareOf(secList, s); if (!so) return "";
+  const io = Array.isArray(indList) && indList.length ? coCapShareOf(indList, s) : null;
+  const nm0 = (typeof X !== "undefined" && X.data && X.data.sectors && X.data.sectors[px.sector]) || px.sector;
+  const indOfSec = io ? Math.round(io.total / so.total * 10000) / 100 : null;
+  const bar = (o, lab) => o.share == null ? "" : `<span class="cocapbar" role="img" aria-label="${esc(lab)} 시가총액 합 가운데 ${esc(s)} ${coCapPc(o.share)}"><i style="width:${Math.max(0.6, Math.min(100, o.share)).toFixed(1)}%"></i></span>`;
+  const row = (o, lab) => {
+    if (!o) return `<tr><td>${lab}</td><td colspan="3"><span class="conone">시가총액을 아는 회사 ${CO_PMV_MIN}곳 미만</span></td></tr>`;
+    const meCell = o.share == null ? "–" : `${coCapPc(o.share)}${bar(o, lab)}<small>더 큰 곳 ${o.bigger} · 작은 곳 ${o.smaller}</small>`;
+    return `<tr><td>${lab}<small>${o.n}곳</small><small>합 ${capText(o.total)}</small></td><td>${meCell}</td><td>${capText(o.med)}</td>`
+      + `<td>${coCapPc(o.top3)}<small>${o.top.map(t => esc(t.sym)).join(" · ")}</small><small>절반까지 ${o.half}곳</small></td></tr>`;
+  };
+  const meX = items.find(v => v.sym === s);
+  const asof = meX && meX.asof ? meX.asof : null;
+  const indLine = indOfSec == null ? "" : `<p class="cosoon cocapind">같은 산업(${esc(px.industry || "")}) ${io.n}곳의 시가총액 합은 ${esc(nm0)} 섹터 합의 <b class="num">${coCapPc(indOfSec)}</b>입니다.</p>`;
+  return `<h3 class="etfh cocaph">회사 크기로 본 자리 <small>시가총액 · ${asof ? esc(asof.slice(5).replace("-", "/")) + " 무렵 저장본" : "목록 저장본"}</small></h3>`
+    + `<div class="tbl fintbl copmv cosmv cocap"><table aria-label="같은 산업 · 섹터 시가총액 나눔"><thead><tr><th>묶음</th><th>${esc(s)} 몫</th><th>가운데 회사 크기</th><th>큰 ${CO_CAP_TOP}곳 몫</th></tr></thead><tbody class="num">${row(io, "같은 산업")}${row(so, esc(nm0) + " 섹터")}</tbody></table></div>`
+    + indLine
+    + `<p class="foot">시장 탐색 목록(S&amp;P 500 · 나스닥 100 중심, 출처 stockanalysis.com 저장본 2026-12-10 ~ 12-11)의 시가총액으로 셌습니다. 회사 한 곳은 한 번만 셌고(같은 회사의 다른 주식은 빼고, 지금 보는 종목은 그 종목 값), 시가총액이 없는 회사는 뺐습니다. "몫"은 묶음 시가총액 합 가운데 이 종목 회사가 차지하는 비율, "가운데 회사 크기"는 회사들을 크기로 줄 세운 가운데 값, "큰 ${CO_CAP_TOP}곳 몫"은 가장 큰 ${CO_CAP_TOP}곳의 합이 차지하는 비율, "절반까지"는 큰 회사부터 더해 합의 절반이 되는 회사 수(작을수록 소수 회사에 쏠림)입니다. 목록에 없는 회사는 들지 않아 실제 산업 · 섹터 전체와 다릅니다. 회사 크기를 나눠 본 것일 뿐 매수 · 매도 추천이 아니며 순위도 아닙니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coCapShareOf, coCapPc });
+
 // 2027-01-01 05:10 같은 종류 ETF 들 사이 거래 활발도(목록 6 ETF 정보 · 로드맵 R) — 01:52 "거래 활발도"는 ETF 파일이 있는 6개만, SPY 하고만 견줘,
 // 시장 탐색 목록의 다른 ETF(100개)는 같은 종류 ETF 들보다 많이 · 적게 사고팔렸는지 알 수 없었다.
 // 묶음 = 04:50 coKindDistOf 와 같음(explore.js etfCat(x).id 같음, ETF 는 하나하나 따로 셈 — 이름으로 묶지 않음), 세부 구분 = etfCat detail 이 비지 않고 같음.
@@ -1419,11 +1469,13 @@ function paintCompany() {
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 같은 섹터 전체
       try { peers += coSecDistSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:31 섹터 안 흩어짐 그림
       try { peers += coLiqSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:10 거래 활발도 견줌
+      try { peers += coCapSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 05:31 회사 크기 나눔
     } else if (px.industry) {
       peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(px.industry)})의 다른 종목이 없습니다.</p>`;
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 산업에 혼자여도 섹터 견줌은 보임
       try { peers += coSecDistSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:31 섹터 안 흩어짐 그림
       try { peers += coLiqSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:10 거래 활발도 견줌
+      try { peers += coCapSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 05:31 회사 크기 나눔
     }
   }
   const back = coBackLabel(CO.from);
@@ -1495,6 +1547,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".codist .codax{display:flex;justify-content:space-between;margin:1px 0 0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}"
     + ".codist .codkey{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 2px;font-size:11.5px;color:var(--soft)}.codist .codkey span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.codist .codkey i{display:inline-block}"
     + ".codist i.kme{width:10px;height:10px;border-radius:50%;background:var(--ma5)}.codist i.kind{width:3px;height:12px;background:var(--ma20)}.codist i.koth{width:2px;height:10px;background:var(--soft);opacity:.6}.codist i.kmed{width:3px;height:14px;background:var(--ink)}.codist i.kiq{width:14px;height:10px;border-radius:3px;background:var(--line);border:1px solid var(--muted)}"
+    // 2027-01-01 05:31 회사 크기로 본 자리(coCapSection)
+    + ".cocapbar{display:block;height:6px;margin:4px 0 2px;border-radius:3px;background:var(--line);overflow:hidden}.cocapbar i{display:block;height:100%;background:var(--ma5)}.cosoon.cocapind{font-size:12.5px;line-height:1.6}"
     // 2026-12-26 23:51 같은 지수 ETF 견주기 표(.tbl 기본 규칙보다 한 단계 세게)
     + ".tbl.cosame table.cosametbl th,.tbl.cosame table.cosametbl td{padding:9px 8px 9px 2px;font-size:12.5px;white-space:nowrap}.tbl.cosame table.cosametbl thead th{font-size:11.5px;color:var(--soft);font-weight:500}"
     + ".tbl.cosame table.cosametbl th:first-child{text-align:left;padding-left:12px;width:23%}.tbl.cosame table.cosametbl tbody th button{font:inherit;font-weight:600;min-height:36px;padding:0 8px;margin-left:-8px;border:0;background:transparent;color:var(--ink);text-decoration:underline;cursor:pointer}"
