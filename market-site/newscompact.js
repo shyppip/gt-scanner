@@ -8,7 +8,7 @@ const NCP_KEY = "news-view";
 function ncpView(raw) { return raw === "tight" ? "tight" : "wide"; }
 // 종목 이름표 글자들("MU 차트", "NVDA 차트", "SPY") → 한 줄 "MU · NVDA · SPY". 셋을 넘으면 "외 N"
 function ncpTicks(texts) {
-  const s = (Array.isArray(texts) ? texts : []).map(t => String(t || "").replace(/\s*차트$/, "").trim()).filter(Boolean);
+  const s = (Array.isArray(texts) ? texts : []).map(t => String(t || "").replace(/\s*(차트|정보)$/, "").trim()).filter(Boolean);   // 2026-12-31 22:50: 뉴스 카드 "○○ 정보" 단추도 티커만
   return s.length > 3 ? s.slice(0, 3).join(" · ") + " 외 " + (s.length - 3) : s.join(" · ");
 }
 if (typeof module !== "undefined") module.exports = { ncpView, ncpTicks };

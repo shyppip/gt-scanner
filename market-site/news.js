@@ -2,7 +2,7 @@
 // 기사 본문은 옮기지 않는다. 한국어 한 줄은 제목을 옮겨 적은 것이다. 심리 점수·예측·추천은 만들지 않는다.
 // 화면이 뉴스를 스스로 되풀이해 부르지 않는다(파일을 한 번 읽을 뿐). report.js 다음, live.js 앞에서 불러온다.
 // 계산만 하는 newsFilter·newsWhen·newsUrl·newsSymCounts 는 node 로 require 해서 테스트할 수 있다.
-const NW = { data: null, state: "loading", pick: "all", shown: 20 };   // pick: "all" | "watch" | "market" | 티커
+const NW = { data: null, state: "loading", pick: "all", shown: 20, uni: null, uniTried: false };   // pick: "all" | "watch" | "market" | 티커
 const NEWS_MAX = 60, NEWS_STEP = 20, NEWS_ON_CHART = 3;
 
 // https 로 시작하는 주소만 링크로 쓴다
@@ -39,7 +39,16 @@ function newsAge(updated, now) {
   const text = min < 60 ? min + "분 전" : min < 48 * 60 ? Math.floor(min / 60) + "시간 전" : Math.floor(min / 1440) + "일 전";
   return { h, text, stale: h > NEWS_STALE_H };
 }
-if (typeof module !== "undefined") module.exports = { newsUrl, newsWhen, newsFilter, newsSymCounts, newsAge };
+// 기사 카드 티커 단추(2026-12-31 22:50 개발 작업 — 목록 9 · 로드맵 J, 일정 탭 calTickAct 의 짝): 저장된 일봉이 있으면 "○○ 차트"(예전 그대로),
+//  없지만 시장 탐색 목록(data/universe.json)에 있는 종목이면 "○○ 정보" 단추 → 기업 정보(company.js openCompany, "← 뉴스로" 돌아옴).
+//  둘 다 아니면 예전처럼 흐린 글자. sym · hasBook · inUni(참/거짓) → {kind:"chart"|"co"|"off"|"", text}
+function newsTickAct(sym, hasBook, inUni) {
+  const s = typeof sym === "string" ? sym.trim() : ""; if (!s) return { kind: "", text: "" };
+  if (hasBook) return { kind: "chart", text: s + " 차트" };
+  if (inUni) return { kind: "co", text: s + " 정보" };
+  return { kind: "off", text: s };
+}
+if (typeof module !== "undefined") module.exports = { newsUrl, newsWhen, newsFilter, newsSymCounts, newsAge, newsTickAct };
 
 if (typeof document !== "undefined") (function () {
   { const st = document.createElement("style"); st.textContent = ".rbanner span.nstale,.nhead span.nstale{color:var(--ma5)}"; document.head.appendChild(st); }   // 02:31: 오래된 뉴스 파일 경고 색
@@ -57,6 +66,14 @@ if (typeof document !== "undefined") (function () {
     } catch (e) { NW.state = "failed"; }
     renderNews(); paintChartNews();
     if (typeof paintStatus === "function") paintStatus();
+    loadNewsUni();
+  }
+  // 2026-12-31 22:50: 시장 탐색 목록의 티커만 한 번 읽어 둔다(실패하면 예전처럼 흐린 글자 — 기사 목록은 그대로 보임)
+  async function loadNewsUni() {
+    if (NW.uni || NW.uniTried) return; NW.uniTried = true;
+    try { const r = await fetch("data/universe.json"); if (!r.ok) return; const u = await r.json(), set = new Set();
+      (u && Array.isArray(u.items) ? u.items : []).forEach(x => { if (x && typeof x.sym === "string" && x.sym) set.add(x.sym); });
+      if (set.size) { NW.uni = set; if (NW.state === "ok") renderNews(); } } catch (e) {}
   }
 
   // 기사 한 줄. 글자는 모두 textContent 로 넣는다
@@ -71,8 +88,9 @@ if (typeof document !== "undefined") (function () {
     const meta = el("div", "nmeta");
     meta.appendChild(el("span", "", (it.publisher || "매체 미확인") + " · " + newsWhen(it)));
     if (!compact) (Array.isArray(it.tickers) ? it.tickers : []).forEach(s => {
-      if (typeof books !== "undefined" && books[s]) { const b = el("button", "ntick", s + " 차트"); b.type = "button"; b.dataset.sym = s; meta.appendChild(b); }
-      else meta.appendChild(el("span", "ntick off", s));
+      const ta = newsTickAct(s, typeof books !== "undefined" && !!books[s], !!NW.uni && NW.uni.has(s) && typeof openCompany === "function");   // 2026-12-31 22:50: 차트 없는 종목은 "○○ 정보"
+      if (ta.kind === "chart" || ta.kind === "co") { const b = el("button", "ntick", ta.text); b.type = "button"; if (ta.kind === "chart") b.dataset.sym = s; else { b.dataset.newsco = s; b.title = s + " 기업 정보 열기"; } meta.appendChild(b); }
+      else if (ta.kind === "off") meta.appendChild(el("span", "ntick off", ta.text));
     });
     if (url && !compact) meta.appendChild(el("span", "nout", "원문은 제목을 누르면 새 창으로 열립니다"));
     li.appendChild(meta);
@@ -137,6 +155,7 @@ if (typeof document !== "undefined") (function () {
   if (body) body.addEventListener("click", e => {
     const p = e.target.closest("button[data-pick]"); if (p) { NW.pick = p.dataset.pick; NW.shown = NEWS_STEP; renderNews(); return; }
     const t = e.target.closest("button[data-sym]"); if (t) { openChart(t.dataset.sym); return; }
+    const co = e.target.closest("button[data-newsco]"); if (co) { if (typeof openCompany === "function") { if (typeof X !== "undefined") X.msg = ""; openCompany(co.dataset.newsco); } return; }   // 2026-12-31 22:50: 기업 정보
     if (e.target.closest("#newsMore")) { NW.shown += NEWS_STEP; renderNews(); }
   });
   const cbox = $("chartNews");
