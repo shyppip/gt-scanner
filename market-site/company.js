@@ -1082,10 +1082,11 @@ function finEpdSection(f) {
 if (typeof module !== "undefined") Object.assign(module.exports, { finEpdRow, finEpdOf, finEpdSection, FIN_EPD_HALF, FIN_EPD_DIR });
 
 // ── 재무 한눈 요약 (2027-01-01 14:31 개발 작업, 후보 5 · 9 · 로드맵 P 보강) ──
-// 재무 칸 아래 작은 칸(h3)이 17개로 늘어 휴대폰에서는 모두 접혀 있다(cosub.js). 그 가운데 자주 보는 다섯 칸의 맨 위 숫자를 큰 칸(h2) 바로 아래 한 상자에 모아 늘 보이게 하고,
+// 재무 칸 아래 작은 칸(h3)이 17개로 늘어 휴대폰에서는 모두 접혀 있다(cosub.js). 그 가운데 자주 보는 다섯 칸(15:11 부터 이익 수익률 · 배당 성향 두 칸 더해 일곱 칸)의 맨 위 숫자를 큰 칸(h2) 바로 아래 한 상자에 모아 늘 보이게 하고,
 // 줄마다 "자세히" 단추로 그 작은 칸을 펼쳐 그 자리로 간다. 새 셈은 없다 — finTtm · finMargin · finEpdOf · finRankOf · finPerOf 를 그대로 불러 작은 칸과 같은 값이 나온다.
 // 상자는 h3 가 아니라 div 라 cosub.js 가 접지 않는다. 평가 · 전망 · 추천 아님.
-const FIN_SUM_GO = { grow: "이익 변화를 매출 · 이익률로 나눠 보기", mar: "기간별 이익률", eps: "EPS 변화를 순이익 · 주식 수로 나눠 보기", rank: "가장 최근 기간은 지난 기간들 중 어디쯤", per: "주가와 최근 4분기 이익 견준 배수" };
+const FIN_SUM_GO = { grow: "이익 변화를 매출 · 이익률로 나눠 보기", mar: "기간별 이익률", eps: "EPS 변화를 순이익 · 주식 수로 나눠 보기", rank: "가장 최근 기간은 지난 기간들 중 어디쯤", per: "주가와 최근 4분기 이익 견준 배수",
+  ey: "이익 수익률과 미국 10년 국채 금리", pay: "최근 1년 배당이 이익에서 차지한 몫" };   // 2027-01-01 15:11 ey · pay 두 줄 더함(finEyOf · finPayOf 그대로)
 // 최근 4분기 합 vs 1년 전 4분기 합 한 항목 → {a, b, g(% 소수 첫째 | null), turn("흑자 전환" | "적자 전환" | "적자 이어짐" | ""), derived}. 두 합이 없거나 끝 날 차이가 365±20일 밖이면 null
 function finSumYoy(quarters, key) {
   const Q = Array.isArray(quarters) ? quarters : []; if (Q.length < 8) return null;
@@ -1097,7 +1098,8 @@ function finSumYoy(quarters, key) {
   return x;
 }
 // 요약 줄 자료. rows = 저장 일봉(없으면 PER 줄 빠짐), splits = index.json 의 그 종목 splits
-function finSumOf(f, rows, splits) {
+// macro = data/macro.json(없으면 ey 줄 빠짐 — 아래 작은 칸이 불러오면 다시 그려짐), divs = data/dividends.json(없으면 pay 줄 빠짐). 둘을 안 주면 CO_MACRO · CO_DIVS 에서 읽음
+function finSumOf(f, rows, splits, macro, divs) {
   const Q = f && Array.isArray(f.quarters) ? f.quarters : [], A = f && Array.isArray(f.annual) ? f.annual : [], r1 = v => Math.round(v * 10) / 10;
   if (!Q.length) return null;
   const out = { end: Q[Q.length - 1].end, lines: [] };
@@ -1126,6 +1128,25 @@ function finSumOf(f, rows, splits) {
     else if (p && p.now.per != null) out.lines.push({ id: "per", per: p.now.per, day: p.now.day, med: p.med, lo: p.lo, hi: p.hi, n: p.n });
     else if (p) out.lines.push({ id: "per", why: p.now.why || "셈할 수 없음" });
   }
+  // ⑥ 이익 수익률 vs 10년 국채 (2027-01-01 15:11 — finEyOf 의 마지막 날 · 가운데 그대로)
+  const M = macro !== undefined ? macro : (typeof CO_MACRO !== "undefined" && CO_MACRO.state === "ok" ? CO_MACRO.d : null);
+  if (M && Array.isArray(M.y10) && R.length && Q.length >= 4) {
+    const y = finEyOf(Q, R, splits, M.y10);
+    if (y && y.n) out.lines.push({ id: "ey", d: y.last.d, ey: y.last.ey, y: y.last.y, gap: y.last.gap, med: y.med, n: y.n, above: y.above });
+    else if (y) out.lines.push({ id: "ey", why: (y.lastPt && y.lastPt.why) || "같은 날짜의 종가 없음" });
+  }
+  // ⑦ 배당 성향 (2027-01-01 15:11 — finPayOf 의 "지금" 또는 마지막 분기 끝 그대로)
+  const D = divs !== undefined ? divs : (typeof CO_DIVS !== "undefined" && CO_DIVS.state === "ok" ? CO_DIVS.d : null);
+  if (D && D.symbols && f.sym && Q.length >= 4) {
+    const rec = D.symbols[f.sym];
+    if (!rec) { if (Array.isArray(D.checked_none) && D.checked_none.indexOf(f.sym) >= 0) out.lines.push({ id: "pay", none: true }); }
+    else {
+      const o = finPayOf(Q, rec.history, splits, R.length ? R[R.length - 1].d : null), N = o && o.now, L = o && o.pts.length ? o.pts[o.pts.length - 1] : null;
+      const x = N && N.pay != null ? N : L && L.pay != null ? L : null;
+      if (x) out.lines.push({ id: "pay", pay: x.pay, div: x.div, cnt: x.cnt, eps: x.eps, end: x.end, now: x === N, med: o.med, n: o.n, derived: x.derived });
+      else if (o) out.lines.push({ id: "pay", why: (N && N.why) || (L && L.why) || "셈할 수 없음" });
+    }
+  }
   return out;
 }
 // 재무 칸 큰 칸 바로 아래 "한눈 요약" 상자(HTML 글자)
@@ -1141,12 +1162,15 @@ function finSumSection(f, rows, splits) {
     if (L.id === "eps") return `EPS ${pc(L.g)} = 순이익 ${pc(L.gNi)} ÷ 주식 수 ${pc(L.gSh)}<small>${esc(FIN_EPD_DIR[L.dir] || "")} · 반올림 폭 ±${L.tol.toFixed(1)}%</small>`;
     if (L.id === "rank") return L.items.map(([n, r, c, neg]) => `${n} ${c}개 분기 중 <b>${r}번째</b>${neg ? "(적자 — 1 이면 적자 가장 작음)" : ""}`).join(" · ") + `<small>${finWhen(L.end)} 끝 분기 · 1 = 가장 큼</small>`;
     if (L.id === "per") return `지금 <b>${L.per.toFixed(1)}배</b>${L.med != null ? ` · 분기 끝 ${L.n}번 가운데 ${L.med.toFixed(1)}배(${L.lo.toFixed(1)} ~ ${L.hi.toFixed(1)}배)` : ""}<small>${esc(L.day || "")} 확정 종가 ÷ 최근 4분기 EPS 합</small>`;
+    if (L.id === "ey") { const g2 = v => `<b class="${tone(v)}">${v == null ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2)}%p</b>`; return `${L.ey.toFixed(2)}% vs 10년 국채 ${L.y.toFixed(2)}% → 차이 ${g2(L.gap)}<small>${esc(L.d)} · 거래일 ${L.n}일 차이 가운데 ${L.med == null ? "–" : (L.med < 0 ? "\u2212" : "+") + Math.abs(L.med).toFixed(2) + "%p"} · 금리보다 높은 날 ${L.above}일</small>`; }
+    if (L.id === "pay") return L.none ? `배당 없음(0%)<small>배당 기록을 찾아봤지만 회사가 발표한 배당이 없음</small>`
+      : `<b>${L.pay.toFixed(1)}%</b> = 1년 배당 $${L.div < 1 ? L.div.toFixed(4).replace(/0+$/, "").replace(/\.$/, ".0") : L.div.toFixed(2)}(${L.cnt}번) ÷ EPS 합 ${finEps(L.eps)}${L.derived ? "*" : ""}<small>${L.now ? esc(L.end) + "까지 1년" : finWhen(L.end) + " 분기 끝까지 1년"}${L.med != null ? ` · 분기 끝 ${L.n}번 가운데 ${L.med.toFixed(1)}%` : ""}</small>`;
     return "";
   };
-  const name = { grow: "1년 전보다", mar: "이익률", eps: "EPS · 주식 수", rank: "최근 분기 자리", per: "PER" };
+  const name = { grow: "1년 전보다", mar: "이익률", eps: "EPS · 주식 수", rank: "최근 분기 자리", per: "PER", ey: "이익 수익률", pay: "배당 성향" };
   const li = o.lines.map(L => `<li><span class="finsumk">${name[L.id]}</span><span class="finsumv">${txt(L)}</span><button type="button" class="finsumgo" data-finsum="${L.id}" aria-label="${esc(FIN_SUM_GO[L.id])} 칸 펼쳐 보기">자세히</button></li>`).join("");
   return `<div class="finsum" role="group" aria-label="재무 한눈 요약"><p class="finsumh"><b>한눈 요약</b> <small>아래 작은 칸 맨 위 숫자 모음 · "자세히"를 누르면 그 칸이 펼쳐짐</small></p><ul>${li}</ul>`
-    + `<p class="foot">위 표 · 아래 작은 칸과 같은 SEC 공시 값으로 같은 셈을 한 것입니다(새 셈 없음). 적자가 낀 기간은 증가율 대신 '흑자 · 적자 전환'으로 적습니다. 지난 숫자를 모은 것이며 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p></div>`;
+    + `<p class="foot">위 표 · 아래 작은 칸과 같은 SEC 공시 값(이익 수익률은 금리 자료, 배당 성향은 배당 자료도)으로 같은 셈을 한 것입니다(새 셈 없음). 적자가 낀 기간은 증가율 대신 '흑자 · 적자 전환'으로 적습니다. 지난 숫자를 모은 것이며 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p></div>`;
 }
 // "자세히" → 그 작은 칸 제목(h3)을 찾아 접혀 있으면 펼치고(cosub.js 머리글 누름과 같음) 바로가기 줄(cojump.js) 높이만큼 띄워 그 자리로 간다
 function finSumGo(id) {
