@@ -169,6 +169,11 @@ function bakCount(s) { return { hold: Object.keys(s.hold).length, lines: Object.
 function bakSay(c) { return [c.hold ? "단가·주식 수 " + c.hold + "종목" : "", c.lines ? "가격선 " + c.lines + "개" : "", c.tax ? "세금 칸" : "", c.mix ? "섞기 몫" : "", c.goal ? "목표 비중" : "", c.buy ? "산 기록 " + c.buy + "건" : "", c.sold ? "판 기록 " + c.sold + "건" : "", c.chk ? "이대로 맞음 " + c.chk + "건" : "", c.sell ? "일부만 판다면 " + c.sell + "종목" : "", c.each ? "종목마다 따로 적기" : "", c.lens ? "렌즈 탭 값" : "", c.taxOld.length ? "세후로 보기 " + c.taxOld.join("·") + "년 값" : "", c.taxDone.length ? "세금 카드 " + c.taxDone.join("·") + "년 확정 손익" : "", c.cmp ? "비교 차트 종목 " + c.cmp + "개" : "", c.favs ? "즐겨찾기 " + c.favs + "개" : "", c.hide ? "감춘 칸·표 " + c.hide + "개" : "", c.fold ? "칸 접힘 " + c.fold + "칸" : "", c.pick ? "고른 기간·보기 " + c.pick + "개" : "", c.wopen ? "관심종목 카드 펼침 " + c.wopen + "개" : "", c.saved ? "저장한 조건 " + c.saved + "개" : "", c.lopen ? "렌즈 카드 펼침 " + c.lopen + "개" : ""].filter(Boolean).join(" · "); }
 // 값이 바뀌었는지 보는 짧은 표시(내용이 같으면 같다)
 function bakSig(s) { const t = JSON.stringify(s); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36) + "-" + t.length; }
+// 2027-01-02 05:51 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 제목은 날짜만 — 단가 · 주식 수 같은 값은 제목에 넣지 않는다(본문 글만 보냄)
+//  "미국 증시 차트 백업 · 2027-01-02 05:51" / 날짜 형식이 아니면 "미국 증시 차트 백업"
+function bakShareTitle(at) { return "미국 증시 차트 백업" + (typeof at === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(at) ? " · " + at : ""); }
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". watch.js wxShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function bakShareOutcome(err) { if (err == null) return "ok"; const n = typeof err === "string" ? err : err && err.name; return n === "AbortError" ? "cancel" : "copy"; }
 function bakText(s, kst) { return "미국 증시 차트 백업 " + kst + " (이 글 전체를 그대로 보관)\n" + JSON.stringify(Object.assign({ app: BAK_APP, v: BAK_V, at: kst }, s)); }
 // 붙여 넣은 글 → {ok, state, at} 또는 {ok:false, why: "empty"|"big"|"cut"|"other"|"new"|"none"}. 앞뒤에 다른 글이 붙어 있어도 된다
 function bakParse(text) {
@@ -218,8 +223,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   const box = document.createElement("section"); box.id = "bakBox"; box.setAttribute("aria-label", "적어 둔 값 백업과 되살리기");
   const head = el(box, "button", "bkh", "적어 둔 값 백업 · 되살리기"), arrow = el(head, "i", "", "펼치기"), sum = el(box, "p"), inn = el(box, "div", "bkin"); head.type = "button"; head.setAttribute("aria-expanded", "false"); inn.id = "bakIn"; head.setAttribute("aria-controls", "bakIn"); inn.hidden = true;
   el(inn, "h3", "", "1. 백업하기"); const out = el(inn, "textarea"); out.id = "bakOut"; out.readOnly = true; out.rows = 4; out.spellcheck = false; out.setAttribute("aria-label", "백업 글");
-  const copy = el(el(inn, "div", "bkr"), "button", "wbtn on", "백업 글 복사"), said = el(inn, "p"); copy.type = "button"; copy.id = "bakCopy"; said.setAttribute("role", "status");
-  el(inn, "p", "", "복사한 글을 메모장이나 나에게 보내는 카톡에 붙여 두세요. 단가와 주식 수가 그대로 들어 있으니 다른 사람에게는 보내지 마세요.");
+  const bkrow = el(inn, "div", "bkr"), copy = el(bkrow, "button", "wbtn on", "백업 글 복사"), share = el(bkrow, "button", "wbtn", "앱으로 보내기"), said = el(inn, "p"); copy.type = "button"; copy.id = "bakCopy"; share.type = "button"; share.id = "bakShare"; share.hidden = typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저에서는 숨김 said.setAttribute("role", "status");
+  el(inn, "p", "", "복사한 글을 메모장이나 나에게 보내는 카톡에 붙여 두세요. \"앱으로 보내기\"로 메모 앱이나 카톡 \"나와의 채팅\"에 바로 보내도 됩니다. 단가와 주식 수가 그대로 들어 있으니 다른 사람에게는 보내지 마세요.");
   el(inn, "h3", "", "2. 되살리기"); const inp = el(inn, "textarea"); inp.id = "bakPaste"; inp.rows = 3; inp.spellcheck = false; inp.placeholder = "보관해 둔 백업 글을 통째로 붙여 넣으세요"; inp.setAttribute("aria-label", "되살릴 백업 글");
   const pre = el(inn, "div", "bkin"), act = el(inn, "div", "bkr"), go = el(act, "button", "wbtn on", "이대로 되살리기"), undo = el(act, "button", "wbtn", "방금 되살린 것 되돌리기"), res = el(inn, "p"); pre.setAttribute("aria-live", "polite"); go.type = undo.type = "button"; go.id = "bakGo"; undo.id = "bakUndo"; go.hidden = undo.hidden = true; res.setAttribute("role", "status");
   el(inn, "p", "bkf", "들어가는 값: 평균 단가 계산기·내 보유에 적은 값, 차트의 내 가격선, 세금 칸, 비교 탭 섞기 몫, 목표 비중, 산 기록과 판 기록(\"이대로 맞음\" 표시도), \"일부만 판다면\"의 팔 주 수·가격, \"종목마다 따로 적기\"의 %, 렌즈 탭에 적은 값(⑤ 크기 · ⑯ 옵션 매도 · ⑰ 세후로 보기와 그 카드의 지난해 값 · 기업 유형), 비교 차트에 고른 종목, 그리고 화면 꾸밈(탭 위 즐겨찾기 · 차트 탭에서 감춘 칸 · 비교 탭에서 감춘 표 · 차트·비교 탭에서 눌러 접거나 펼쳐 둔 칸 · 차트·비교 탭 칸마다 고른 기간·길이·보기 · 실시간 차트의 봉 길이·시간대·선 · 관심종목 줄 세우기 · 일정 탭 목록/달력 · 뉴스와 시장 탐색 탭 넓게/촘촘하게 · 관심종목 탭에서 눌러 접거나 펼쳐 둔 카드 · 렌즈 탭에서 펼쳐 둔 카드), 시장 탐색 탭의 저장한 조건. 저장한 조건은 지금 것을 지우지 않고 백업에 있는 것을 더하며, 같은 조건이면 이름만 백업의 것으로 바뀝니다. 렌즈 ⑤ 의 진입가·손절가·목표가·피봇가와 ⑯ 옵션 매도 칸은 섞이지 않게 한 벌로 바뀝니다. 지난해에 만든 백업의 \"올해 …\" 세금 값은 올해 칸이 아니라 그 해 값으로 들어갑니다. 화면 꾸밈은 백업 글에 골라 둔 것이 있는 갈래만 그 글의 것으로 바뀌고, 칸 접힘 · 고른 기간·보기 · 관심종목 카드 펼침은 글에 있는 것만 바뀝니다. 고른 기간·보기는 되살린 뒤 화면을 다시 열어야 그 값으로 보입니다. 칸을 접거나 펴는 것, 기간을 바꿔 보는 것만으로는 \"백업한 뒤 바뀜\"으로 치지 않습니다. 관심종목 목록과 메모, 렌즈 탭 매매 기록은 저장소에 따로 남아 있어 넣지 않습니다(목록은 위 \"목록 내보내기\"). 이 글은 이 화면 안에서만 만들어지며 어디로도 보내지 않습니다.");
@@ -232,7 +237,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     sum.className = stale ? "bkw" : ""; sum.textContent = !say ? "이 기기에 적어 둔 값이 없습니다. 백업해 둔 글이 있으면 펼쳐서 되살릴 수 있습니다."
       : say + ". " + (!was ? (core ? "아직 백업한 적이 없습니다. 이 기기에만 있어 브라우저 자료를 지우면 사라집니다." : "적어 둔 값은 없고 화면 모습만 있습니다. 백업해 두면 다른 기기에서도 같은 모습으로 볼 수 있습니다.") : last.sig === sig ? was + "에 백업한 뒤 바뀐 값이 없습니다." : was + "에 백업한 뒤 값이 바뀌었습니다.");
     head.setAttribute("aria-expanded", String(open)); arrow.textContent = open ? "접기" : "펼치기"; inn.hidden = !open; if (!open) return;
-    const t = say ? bakText(s, kst(Date.now())) : ""; out.value = t; out.placeholder = "적어 둔 값이 없습니다"; copy.disabled = !t; check();
+    const t = say ? bakText(s, kst(Date.now())) : ""; out.value = t; out.placeholder = "적어 둔 값이 없습니다"; copy.disabled = share.disabled = !t; check();
   }
   const WHY = { big: "글이 너무 깁니다. 백업 글만 붙여 넣어 주세요.", cut: "백업 글이 중간에 잘렸거나 글자가 바뀌었습니다. 처음부터 끝까지 다시 복사해 주세요.", other: "이 화면에서 만든 백업 글이 아닙니다.", "new": "더 새로운 화면에서 만든 백업 글이라 읽을 수 없습니다. 화면을 다시 열어 주세요.", none: "백업 글 안에 되살릴 값이 없습니다." };
   function check() {
@@ -296,12 +301,31 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   inp.addEventListener("input", () => { res.textContent = ""; check(); });
   go.addEventListener("click", () => { if (!plan) return; const s = plan, old = now(), ok = put(s), pk = JSON.stringify((old.ui || {}).pick || {}) !== JSON.stringify((s.ui || {}).pick || {}); holdStamp(old, s); before = old; undo.hidden = false; inp.value = ""; seen = ""; paint(); check(); tell(res, ok, ok ? "되살렸습니다. 잘못 넣었으면 화면을 닫기 전에 되돌릴 수 있습니다." + (pk ? " 칸마다 고른 기간·보기는 화면을 다시 열면 보입니다." : "") : "일부 값을 이 기기에 저장하지 못했습니다. 브라우저 저장 공간이 막혀 있을 수 있습니다."); });
   undo.addEventListener("click", () => { if (!before) return; const ok = put(before); before = null; undo.hidden = true; seen = ""; paint(); tell(res, ok, ok ? "되살리기 전 값으로 되돌렸습니다." : "일부 값을 되돌리지 못했습니다."); });
-  copy.addEventListener("click", async () => {
-    seen = ""; paint(); const t = out.value, sig = bakSig(bakNoFold(now())); if (!t) return; let ok = false;
+  const copyRaw = async t => {   // 클립보드 → 안 되면 글상자 선택 후 execCommand (복사 · 앱으로 보내기가 함께 씀)
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { out.focus({ preventScroll: true }); out.select(); out.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
-    if (ok) { try { localStorage.setItem(BAK_AT, JSON.stringify({ at: Date.now(), sig })); } catch (e) { /* 날짜만 못 적음 */ } paint(); }
+    return ok;
+  };
+  const stamp = sig => { try { localStorage.setItem(BAK_AT, JSON.stringify({ at: Date.now(), sig })); } catch (e) { /* 날짜만 못 적음 */ } paint(); };
+  copy.addEventListener("click", async () => {
+    seen = ""; paint(); const t = out.value, sig = bakSig(bakNoFold(now())); if (!t) return;
+    const ok = await copyRaw(t);
+    if (ok) stamp(sig);
     tell(said, ok, ok ? "복사했습니다. 메모장이나 카톡에 붙여 넣어야 백업이 끝납니다." : "자동 복사가 막혔습니다. 위 글상자를 길게 눌러 전체 선택한 뒤 복사해 주세요.");
+  });
+  // 앱으로 보내기(2027-01-02 05:51): 글상자와 같은 백업 글을 휴대폰 공유 창으로. 보내면 "백업한 날"을 적고, 닫으면 취소 알림만(날짜 안 적음), 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    seen = ""; paint(); const t = out.value, sig = bakSig(bakNoFold(now())); if (!t) { tell(said, false, "보낼 백업 글이 없습니다."); return; }
+    const at = (/^미국 증시 차트 백업 (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) /.exec(t) || [])[1] || "";
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: bakShareTitle(at), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = bakShareOutcome(err);
+    if (r === "ok") { stamp(sig); tell(said, true, "공유 창으로 보냈습니다. 고른 앱에 백업 글이 그대로 들어갔는지 확인해 주세요."); return; }
+    if (r === "cancel") { said.className = ""; said.textContent = "보내기를 취소했습니다. 백업한 날은 바뀌지 않았습니다."; return; }
+    const ok = await copyRaw(t);
+    if (ok) stamp(sig);
+    tell(said, ok, ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 메모장이나 카톡에 붙여 넣어야 백업이 끝납니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 위 글상자를 길게 눌러 전체 선택한 뒤 복사해 주세요.");
   });
   const safe = () => { try { paint(); } catch (e) { /* 이 칸이 실패해도 목록은 그대로 */ } };
   view.appendChild(box);
