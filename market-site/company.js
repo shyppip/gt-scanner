@@ -74,6 +74,24 @@ function coRiskFacts(rows) {
   } else out.yWhy = "저장된 거래일 " + rows.length + "개 — " + CO_YEAR_N + "개 이상 쌓이면 표시";
   return out;
 }
+// 2027-01-01 18:11 저장된 시세 칸 "하루 등락 나눔" 보강(coDayFacts, 목록 9 사용성 · 로드맵 O): 1년 동안 오른 날이 몇 번이었는지, 오른 날 · 내린 날 평균 크기, 가장 크게 오른 하루는 차트 탭 여러 칸을 따로 봐야 했다(17:10 coRiskFacts 는 가장 크게 내린 하루만).
+// rows = 저장된 일봉(오래된 것부터, 분할 조정 · 배당 미반영). 새 외부 자료 없음. 창 = coRiskFacts 와 같은 최근 CO_YEAR_N 거래일, 일간 단순 수익률 d = (c_t ÷ c_t−1 − 1) × 100(창 첫날 제외 → 251개).
+// up · dn · flat = d > 0 · d < 0 · d = 0(종가가 전날과 같음) 인 날 수. upPct = up ÷ 셈한 날 × 100. avgUp · avgDn = 오른 날 · 내린 날 d 의 산술 평균(없으면 null). best = d 최댓값 · 날짜(같은 값이면 앞 날짜).
+// 행이 CO_YEAR_N 개 미만이면 null 값 + why. 전날 종가가 0 이하인 날은 셈하지 않음(skip 으로 센다).
+function coDayFacts(rows) {
+  if (!rows || rows.length < 2) return null;
+  if (rows.length < CO_YEAR_N) return { n: rows.length, why: "저장된 거래일 " + rows.length + "개 — " + CO_YEAR_N + "개 이상 쌓이면 표시" };
+  const t = rows.slice(-CO_YEAR_N); let up = 0, dn = 0, flat = 0, skip = 0, sU = 0, sD = 0, best = null, bestDay = null;
+  for (let i = 1; i < t.length; i++) {
+    const a = t[i - 1].c, b = t[i].c; if (!(a > 0) || !(b >= 0)) { skip++; continue; }
+    const d = (b / a - 1) * 100;
+    if (d > 0) { up++; sU += d; } else if (d < 0) { dn++; sD += d; } else flat++;
+    if (best == null || d > best) { best = d; bestDay = t[i].d; }
+  }
+  const cnt = up + dn + flat;
+  return { n: rows.length, from1: t[0].d, to1: t[t.length - 1].d, cnt, up, dn, flat, skip, upPct: cnt ? up / cnt * 100 : null,
+    avgUp: up ? sU / up : null, avgDn: dn ? sD / dn : null, best, bestDay };
+}
 // 2027-01-01 17:31 저장된 시세 칸 "S&P 500(SPY)와 함께 움직인 정도" 보강(coBetaFacts, 목록 3 종목 비교): 시장이 1% 움직일 때 이 종목이 평균 몇 % 움직였는지(베타) · 얼마나 같은 방향이었는지(상관)는 차트 탭 따로 봐야 했다.
 // rows · mkt = 저장된 일봉(오래된 것부터, 분할 조정 · 배당 미반영; mkt = books.SPY.rows). 새 외부 자료 없음. 종가 기준.
 // 두 묶음에 모두 있는 날짜만 씀(공통 날짜 오름차순). 창 n = 최근 n 개 일간 단순 수익률(공통 날짜 n+1 개 — 이웃 공통 날짜끼리 c_t ÷ c_t−1 − 1).
@@ -270,6 +288,7 @@ function finBars(vals, w = 150, h = 54) {
 }
 if (typeof module !== "undefined") module.exports = { pctOver, priceFacts, capRank, peersOf, profileFacts, finPeriods, finMergeTags, finShareRange, finEpsBasis, finBuild, finTtm, finYoy, finMargin, finDec, finAmt, finEps, finPct, finWhen, finBars, FIN_Q, FIN_A };
 if (typeof module !== "undefined") Object.assign(module.exports, { coYearFacts, CO_YEAR_N });
+if (typeof module !== "undefined") Object.assign(module.exports, { coDayFacts });   // 2027-01-01 18:11
 if (typeof module !== "undefined") Object.assign(module.exports, { coMaFacts, CO_MA_N });   // 2027-01-01 17:50
 if (typeof module !== "undefined") Object.assign(module.exports, { coBetaFacts, CO_BETA_N });   // 2027-01-01 17:31
 if (typeof module !== "undefined") Object.assign(module.exports, { coRiskFacts, CO_RISK_V });   // 2027-01-01 17:10   // 2027-01-01 16:50 (위 module.exports = … 뒤에 둬야 덮이지 않음)
@@ -3026,6 +3045,7 @@ function paintCompany() {
     let yf = null; try { yf = coYearFacts(b.rows); } catch (e) { yf = null; }   // 2027-01-01 16:50 올해 들어 · 1년
     let rk = null; try { rk = coRiskFacts(b.rows); } catch (e) { rk = null; }   // 2027-01-01 17:10 흔들림 · 낙폭
     let ma = null; try { ma = coMaFacts(b.rows); } catch (e) { ma = null; }   // 2027-01-01 17:50 이동평균 대비
+    let dy = null; try { dy = coDayFacts(b.rows); } catch (e) { dy = null; }   // 2027-01-01 18:11 하루 등락 나눔
     let bt = null; try { const sr = s !== "SPY" ? coBetaSpy() : null; bt = sr ? coBetaFacts(b.rows, sr) : null; } catch (e) { bt = null; }   // 2027-01-01 17:31 SPY 대비 베타 · 상관
     const bc = w => w && w.beta != null ? cell(w.n === 252 ? "1년 베타(SPY)" : w.n + "거래일 베타(SPY)", w.beta.toFixed(2)) + cell(w.n === 252 ? "1년 상관(SPY)" : w.n + "거래일 상관(SPY)", w.corr.toFixed(2)) : cell((w && w.n === 252 ? "1년" : (w ? w.n : 60) + "거래일") + " 베타(SPY)", "–") + cell((w && w.n === 252 ? "1년" : (w ? w.n : 60) + "거래일") + " 상관(SPY)", "–");
     const vc = (k, v) => cell(k, v == null ? "–" : v.toFixed(1) + "%");
@@ -3037,11 +3057,13 @@ function paintCompany() {
         ${yf ? pc(yf.year + "년 들어", yf.ytd) + pc("252거래일", yf.y1) + (yf.hi1 != null ? cell("1년 최고가 대비", signed(yf.fromHi1), yf.fromHi1 < 0 ? "down" : "up") + cell("1년 범위 위치", yf.pos1 == null ? "–" : Math.round(yf.pos1) + "%") : cell("1년 최고가 대비", "–") + cell("1년 범위 위치", "–")) : ""}
         ${rk ? vc("21거래일 변동성", rk.v21) + vc("63거래일 변동성", rk.v63) + (rk.mdd != null ? pc("1년 최대 낙폭", rk.mdd) + pc("1년 최대 하루 하락", rk.worst) : cell("1년 최대 낙폭", "–") + cell("1년 최대 하루 하락", "–")) : ""}
         ${bt ? bt.w.map(bc).join("") : ""}
-        ${ma ? pc("50거래일 평균 대비", ma.d50) + pc("200거래일 평균 대비", ma.d200) + cell("200거래일 평균 " + (ma.above == null ? "위 · 아래" : ma.above ? "위" : "아래"), ma.run == null ? "–" : ma.run + (ma.runCap ? "+" : "") + "거래일째", ma.above == null ? "" : ma.above ? "up" : "down") + pc("50 · 200 평균 차이", ma.x) : ""}</dl>
+        ${ma ? pc("50거래일 평균 대비", ma.d50) + pc("200거래일 평균 대비", ma.d200) + cell("200거래일 평균 " + (ma.above == null ? "위 · 아래" : ma.above ? "위" : "아래"), ma.run == null ? "–" : ma.run + (ma.runCap ? "+" : "") + "거래일째", ma.above == null ? "" : ma.above ? "up" : "down") + pc("50 · 200 평균 차이", ma.x) : ""}
+        ${dy ? cell("1년 오른 날", dy.upPct == null ? "–" : dy.up + "일 · " + Math.round(dy.upPct) + "%") + pc("오른 날 평균", dy.avgUp) + pc("내린 날 평균", dy.avgDn) + pc("1년 최대 하루 상승", dy.best) : ""}</dl>
       ${yf ? `<p class="foot coyear">${yf.ytd != null ? esc(yf.year) + "년 들어 = " + day(yf.base.d) + " 종가 " + money(yf.base.c) + " 대비." : esc(yf.ytdWhy) + "."}${yf.hi1 != null ? " 1년(최근 " + CO_YEAR_N + "거래일, " + esc(yf.from1) + "부터) 최고 " + px(yf.hi1) + " · " + day(yf.hi1Day) + ", 최저 " + px(yf.lo1) + " · " + day(yf.lo1Day) + " — 범위 위치 0%는 1년 최저, 100%는 1년 최고(장중 고가 · 저가 기준)." : " " + esc(yf.y1Why) + "."}</p>` : ""}
       ${rk ? `<p class="foot corisk">변동성 = 최근 21 · 63거래일 일간 종가 수익률(로그)의 표준편차 × √252(1년 기준으로 늘린 값, 클수록 하루하루 크게 흔들림).${rk.mdd != null ? (rk.mdd < 0 ? " 1년 최대 낙폭 = " + esc(rk.mddPk) + " 종가 " + money(rk.mddPkC) + " → " + esc(rk.mddTr) + " 종가 " + money(rk.mddTrC) + (rk.rec ? "(그 뒤 고점 종가 회복)" : "(아직 그 고점 종가 아래)") + "." : " 최근 1년 동안 종가가 앞선 최고 종가 밑으로 내려간 적 없음.") + (rk.worst != null ? " 1년 최대 하루 하락 = " + esc(rk.worstDay) + "." : "") : " " + esc(rk.yWhy) + "."} 종가 기준 · 지나간 움직임이며 앞으로의 흔들림을 뜻하지 않습니다.</p>` : ""}
       ${bt ? `<p class="foot cobeta">베타 = S&amp;P 500 ETF(SPY)가 하루 1% 움직일 때 이 종목이 평균 몇 % 움직였는지(1보다 크면 시장보다 크게, 음수면 반대로). 상관 = 같은 방향으로 움직인 정도(1 = 늘 같은 방향, 0 = 관계 없음, −1 = 늘 반대). 두 종목에 함께 있는 날짜의 일간 종가 수익률로 계산${bt.w.map(w => w.beta != null ? " · " + (w.n === 252 ? "1년" : w.n + "거래일") + " " + esc(w.from) + "~" + esc(w.to) : " · " + (w.n === 252 ? "1년" : w.n + "거래일") + ": " + esc(w.why)).join("")}.${bt.lagMkt ? " SPY 저장 시세가 이 종목보다 늦어 " + esc(bt.last) + "까지만 썼습니다." : ""} 지나간 관계이며 앞으로도 같다는 뜻이 아닙니다.</p>` : ""}
       ${ma ? `<p class="foot coma">평균 대비 = 마지막 종가가 최근 50 · 200거래일 종가 평균${ma.ma50 ? "(" + money(ma.ma50) + (ma.ma200 ? " · " + money(ma.ma200) : "") + ")" : ""}보다 몇 % 위(+) · 아래(−)인지.${ma.run != null ? " " + esc(ma.runFrom) + "부터 " + ma.run + (ma.runCap ? "거래일 넘게" : "거래일") + " 연속 종가가 그날의 200거래일 평균 " + (ma.above ? "위(같거나 높음)" : "아래") + "에 있었습니다" + (ma.runCap ? "(저장 기간이 짧아 더 앞은 셀 수 없음)" : "") + "." : " " + esc(ma.why) + "."} 50 · 200 평균 차이 = 50거래일 평균 ÷ 200거래일 평균 − 1. 종가 단순 평균 · 지나간 값이며 앞으로의 방향을 뜻하지 않습니다.</p>` : ""}
+      ${dy ? `<p class="foot coday">${dy.cnt ? "하루 등락 나눔 = 최근 " + CO_YEAR_N + "거래일(" + esc(dy.from1) + "~" + esc(dy.to1) + ")의 전날 종가 대비 " + dy.cnt + "번 중 오른 날 " + dy.up + " · 내린 날 " + dy.dn + " · 같은 날(보합) " + dy.flat + (dy.skip ? " · 셈하지 않은 날 " + dy.skip : "") + ". 오른 날 · 내린 날 평균 = 그날들 등락률의 단순 평균." + (dy.best != null ? " 1년 최대 하루 상승 = " + esc(dy.bestDay) + "." : "") : esc(dy.why || "셈할 날 없음") + "."} 종가 기준 · 지나간 움직임이며 다음 날 방향을 뜻하지 않습니다.</p>` : ""}
       <p class="foot">저장된 일별 시세 ${p.from} ~ ${p.day} (${p.n}거래일)로 계산한 값입니다. 22거래일은 약 1개월, 63거래일은 약 3개월. 기간 최고·최저는 저장된 기간 전체, 평균 거래량은 최근 ${p.avgDays}거래일. 작은 그림은 최근 60거래일 종가. 최고·최저는 장중 고가·저가 기준. 출처: ${esc(source || "–")}. 실시간이 아니며, 지나간 기간의 등락률은 앞으로의 수익을 뜻하지 않습니다.</p>`;
   } else {
     price = `<p class="cosoon">저장된 일별 시세가 없는 종목입니다. ${listed ? (W.store === "db" ? "관심종목에 넣어 두었으므로 다음 자동 업데이트(최대 1시간) 때 시세를 찾아 채웁니다." : "이 기기에만 저장되어 있어 자동 업데이트가 이 종목을 알 수 없습니다.")
