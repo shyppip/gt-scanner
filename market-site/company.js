@@ -364,6 +364,50 @@ function finAccelSection(f) {
     + `'매출보다'는 영업이익 1년 전 대비 % − 매출 1년 전 대비 %(%p)로, + 면 이익이 매출보다 빨리 늘었다는 뜻입니다. 1년 전 값이 0 이하(적자)이거나 분기가 이어지지 않으면 '–'.${noOp ? " 이 회사는 영업이익을 SEC 자료에 내지 않아 그 칸이 비어 있습니다." : ""}${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 분기입니다." : ""} 분기가 ${Q.length}개뿐이라 견준 횟수가 적습니다. SEC 공시 값을 나눗셈한 것이며 앞으로의 실적 전망 · 평가 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finAccelOf, finAccelSection, FIN_ACC_FLAT });
+// ── 영업이익 중 순이익으로 남은 몫 (2027-01-01 09:50 개발 작업, 로드맵 P 보강): 분기마다 순이익 ÷ 영업이익, 순이익 − 영업이익(영업 밖 손익 · 세금 합) ──
+// 계산만(회사 SEC 분기 값 그대로): 남은 몫 = 순이익 ÷ 영업이익 × 100(영업이익 > 0 일 때만, 소수 첫째 자리). 차이 = 순이익 − 영업이익(달러).
+// 차이에는 이자 수입 · 비용, 투자 평가 손익, 법인세 등이 함께 들어 있어 SEC 의 이 세 값만으로는 나눠 볼 수 없다. 전망 · 평가가 아니다.
+// "보통과 다름" = 남은 몫이 견줄 수 있는 분기들의 가운데 값과 FIN_NOP_JUMP %p 이상 차이(분기 4개 이상일 때만). 최근 4분기 합은 finTtm 과 같은 셈.
+const FIN_NOP_JUMP = 20;
+function finNopOf(quarters) {
+  const Q = Array.isArray(quarters) ? quarters : [], r1 = v => (v == null || !isFinite(v) ? null : Math.round(v * 10) / 10);
+  const rows = Q.map(r => {
+    const d = r.derived || [], ok = r.op != null && r.ni != null && isFinite(r.op) && isFinite(r.ni);
+    return { end: r.end, op: r.op, ni: r.ni, gap: ok ? r.ni - r.op : null, keep: ok && r.op > 0 ? r1(r.ni / r.op * 100) : null, derived: d.indexOf("op") >= 0 || d.indexOf("ni") >= 0 };
+  });
+  const ks = rows.map(x => x.keep).filter(v => v != null).sort((a, b) => a - b), n = ks.length;
+  const med = n ? r1(n % 2 ? ks[(n - 1) / 2] : (ks[n / 2 - 1] + ks[n / 2]) / 2) : null;
+  rows.forEach(x => { x.odd = n >= 4 && x.keep != null && Math.abs(x.keep - med) >= FIN_NOP_JUMP; });
+  const tOp = finTtm(Q, "op"), tNi = finTtm(Q, "ni");
+  const ttm = tOp && tNi ? { op: tOp.val, ni: tNi.val, gap: tNi.val - tOp.val, keep: tOp.val > 0 ? r1(tNi.val / tOp.val * 100) : null, derived: !!(tOp.derived || tNi.derived) } : null;
+  return { rows, n, med, ttm, over: rows.filter(x => x.keep != null && x.keep > 100).length, odd: rows.filter(x => x.odd).length, lossOp: rows.filter(x => x.op != null && x.op <= 0).length };
+}
+// 재무 칸 안 "영업이익 중 순이익으로 남은 몫" 묶음(HTML 글자). 분기 · 연간 고르기와 상관없이 분기 값으로만 셈
+function finNopSection(f) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : []; if (!Q.length) return "";
+  const head = `<h3 class="etfh finmh">영업이익 중 순이익으로 남은 몫 <small>분기 · 순이익 ÷ 영업이익</small></h3>`;
+  if (Q.every(r => r.op == null)) return head + `<p class="cosoon">이 회사는 영업이익을 SEC 자료에 내지 않아 견줄 수 없습니다.</p>`;
+  const o = finNopOf(Q);
+  if (!o.n) return head + `<p class="cosoon">영업이익이 0 보다 큰 분기가 없어(영업 적자) 남은 몫을 셈하지 않았습니다.</p>`;
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : ""), dec = finDec(o.rows.map(x => ({ rev: x.gap, op: x.op, ni: x.ni })));
+  const sg = v => (v == null ? "–" : (v > 0 ? "+" : "") + finAmt(v, dec));
+  const T = o.ttm, L = o.rows.slice().reverse().find(x => x.keep != null);
+  const sum = `<p class="cosoon finnops">`
+    + (T && T.keep != null ? `최근 4분기 합: 영업이익 ${finAmt(T.op, dec)}억 → 순이익 ${finAmt(T.ni, dec)}억 달러, 남은 몫 <b>${finMpc(T.keep)}</b> (차이 <b class="${tone(T.gap)}">${sg(T.gap)}억</b>)${T.derived ? "*" : ""}<br>` : "")
+    + `가장 최근 분기(${finWhen(L.end)}) <b>${finMpc(L.keep)}</b> · ${o.n}개 분기 가운데 값 ${finMpc(o.med)}`
+    + `<br><small>순이익이 영업이익보다 큰 분기 ${o.over}개${o.n >= 4 ? ` · 가운데 값과 ${FIN_NOP_JUMP}%p 넘게 다른 분기 ${o.odd}개${o.odd * 2 > o.n ? "(절반 넘게 — 분기마다 크게 흔들려 가운데 값이 잘 대표하지 못함)" : ""}` : ""}${o.lossOp ? ` · 영업 적자 분기 ${o.lossOp}개(몫 셈 안 함)` : ""}</small></p>`;
+  const body = o.rows.slice().reverse().map(x => `<tr><td>${finWhen(x.end)}${x.derived ? "*" : ""}</td>`
+    + `<td class="${tone(x.op)}">${finAmt(x.op, dec)}</td><td class="${tone(x.ni)}">${finAmt(x.ni, dec)}</td>`
+    + `<td class="${tone(x.gap)}">${sg(x.gap)}</td>`
+    + `<td>${x.keep == null ? "–" : finMpc(x.keep)}${x.odd ? `<small class="finodd">보통과 다름</small>` : x.keep != null && x.keep > 100 ? `<small>영업보다 큼</small>` : ""}</td></tr>`).join("");
+  const anyStar = o.rows.some(x => x.derived) || (T && T.derived);
+  return head + sum
+    + `<div class="tbl fintbl finnop"><table aria-label="영업이익 중 순이익으로 남은 몫"><thead><tr><th>끝난 달</th><th>영업이익</th><th>순이익</th><th>차이</th><th>남은 몫</th></tr></thead><tbody class="num">${body}</tbody></table></div>`
+    + `<p class="foot">남은 몫 = 순이익 ÷ 영업이익 × 100(소수 첫째 자리), 차이 = 순이익 − 영업이익(억 달러)입니다. 영업이익은 본업에서 번 돈이고, 순이익은 여기에 이자 수입 · 비용, 갖고 있는 주식 · 투자의 평가 손익 같은 영업 밖 손익을 더하고 법인세를 뺀 값입니다. 그래서 보통은 남은 몫이 100% 보다 작고(세금만큼), 100% 를 넘으면 영업 밖에서 번 돈이 세금보다 컸다는 뜻입니다. `
+    + `무엇 때문인지(이자 · 투자 평가 · 세금 · 일회성 항목)는 이 세 값만으로 나눠 볼 수 없어 공시 원문(10-Q · 10-K 손익계산서)을 봐야 합니다. '보통과 다름'은 남은 몫이 ${o.n}개 분기 가운데 값(${finMpc(o.med)})과 ${FIN_NOP_JUMP}%p 이상 다른 분기(분기 4개 이상일 때만)로, 좋고 나쁨을 뜻하지 않습니다. 영업이익이 0 이하인 분기는 몫을 셈하지 않습니다.`
+    + `${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 분기(또는 합)입니다." : ""} SEC 공시 값을 빼고 나눈 것이며 전망 · 평가 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finNopOf, finNopSection, FIN_NOP_JUMP });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -427,7 +471,8 @@ function finSection(s, isEtf) {
     + finCagrSection(f)   // 2027-01-01 07:31 연간 성장 속도
     + finSharesSection(f)   // 2027-01-01 07:50 주식 수 흐름
     + finTtmRollSection(f)   // 2027-01-01 08:10 최근 4분기 합 흐름
-    + finAccelSection(f);   // 2027-01-01 09:31 매출 성장 빨라짐 · 느려짐
+    + finAccelSection(f)   // 2027-01-01 09:31 매출 성장 빨라짐 · 느려짐
+    + finNopSection(f);   // 2027-01-01 09:50 영업이익 중 순이익으로 남은 몫
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
@@ -1890,6 +1935,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".tbl.fintbl.fincg th:first-child,.tbl.fintbl.fincg td:first-child{width:30%}.tbl.fintbl.fincg th{white-space:normal}"
     // 2027-01-01 07:50 주식 수 흐름(finSharesSection)
     + ".cosoon.finshrs{font-size:12.5px;line-height:1.6}.cosoon.finshrs b{font-weight:600}.cosoon.finshrs b.up{color:var(--up)}.cosoon.finshrs b.down{color:var(--down)}.cosoon.finshrs small{color:var(--soft)}.tbl.fintbl.finshr th{white-space:normal}"
+    // 2027-01-01 09:50 영업이익 중 순이익으로 남은 몫(finNopSection)
+    + ".cosoon.finnops{font-size:12.5px;line-height:1.6}.cosoon.finnops b{font-weight:600}.cosoon.finnops b.up{color:var(--up)}.cosoon.finnops b.down{color:var(--down)}.cosoon.finnops small{color:var(--soft)}.tbl.fintbl.finnop th{white-space:normal}.tbl.fintbl.finnop td small{display:block;font-size:11px;color:var(--soft)}.tbl.fintbl.finnop td small.finodd{color:var(--ma5);font-weight:600}"
     // 2027-01-01 09:31 매출 성장 빨라짐 · 느려짐(finAccelSection)
     + ".cosoon.finacs{font-size:12.5px;line-height:1.6}.cosoon.finacs b{font-weight:600}.cosoon.finacs b.up{color:var(--up)}.cosoon.finacs b.down{color:var(--down)}.cosoon.finacs small{color:var(--soft)}.tbl.fintbl.finac th{white-space:normal}.tbl.fintbl.finac td small.up{color:var(--up)}.tbl.fintbl.finac td small.down{color:var(--down)}"
     // 2027-01-01 08:10 최근 4분기 합 흐름(finTtmRollSection)
