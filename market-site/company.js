@@ -74,6 +74,42 @@ function coRiskFacts(rows) {
   } else out.yWhy = "저장된 거래일 " + rows.length + "개 — " + CO_YEAR_N + "개 이상 쌓이면 표시";
   return out;
 }
+// 2027-01-01 21:50 저장된 시세 칸 "고점 아래 · 회복" 묶음(coDrawFacts, 목록 9 사용성 · 로드맵 O 보강): "흔들림 · 낙폭" 묶음은 1년 최대 낙폭 크기와 회복 여부만 있어, 지금 고점 아래로 며칠째인지 · 다시 고점까지 몇 % 올라야 하는지 · 큰 하락(−10% 넘게)이 1년에 몇 번 있었고 얼마 만에 회복했는지는 차트 탭을 따로 봐야 했다.
+// rows = 저장된 일봉(오래된 것부터, 분할 조정 · 배당 미반영). 새 외부 자료 없음. 모두 종가 기준. 창 = coRiskFacts 와 같은 최근 CO_YEAR_N(252)거래일, 고점 = 창 첫날부터 그날까지의 최고 종가(창 앞 고점은 모름).
+// 고점 아래 구간 = 종가가 그때 고점보다 낮아진 날부터 고점 종가 이상으로 다시 올라선 날 바로 앞까지. 한 구간의 깊이 = 그 안 최저 (종가 ÷ 고점 − 1). 회복 기간 = 고점 날 → 고점 이상으로 올라선 날까지 거래일 수.
+// cur = 마지막 날 기준: dd(고점 대비 %) · pkD(고점 날) · under(고점 날 다음부터 센 거래일, 마지막 날이 고점이면 0) · need(다시 고점까지 필요한 상승률 %, 고점 ÷ 마지막 종가 − 1).
+// big = 깊이가 −CO_DRAW_BIG(10)% 이하인 구간 수 · rec(그중 회복한 수) · avgRec(회복한 구간의 평균 회복 기간, 없으면 null). long = 가장 긴 고점 아래 구간(거래일 · 고점 날 · 끝났는지 · 깊이). 같은 길이면 앞 구간.
+// 행이 CO_YEAR_N 개 미만이면 { why }. 종가가 0 이하 · 숫자 아닌 날이 창에 있으면 { why }.
+const CO_DRAW_BIG = 10;
+function coDrawFacts(rows) {
+  if (!rows || rows.length < 2) return null;
+  if (rows.length < CO_YEAR_N) return { n: rows.length, why: "저장된 거래일 " + rows.length + "개 — " + CO_YEAR_N + "개 이상 쌓이면 표시" };
+  const t = rows.slice(-CO_YEAR_N);
+  if (t.some(r => !(typeof r.c === "number" && r.c > 0))) return { n: rows.length, why: "1년 창에 종가가 빈 날이 있어 셈하지 않음" };
+  const eps = 1e-9, epList = [];   // 구간 목록
+  let pk = 0, ep = null;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i].c;
+    if (c >= t[pk].c * (1 - eps)) {   // 고점과 같거나 위 → 진행 중 구간이 있으면 회복으로 끝남
+      if (ep) { ep.end = i; ep.len = i - ep.pk; ep.done = true; epList.push(ep); ep = null; }
+      pk = i;   // 같은 종가로 다시 닿은 날도 고점 날로(고점 아래 날 수는 그 다음부터)
+    } else {
+      const dd = (c / t[pk].c - 1) * 100;
+      if (!ep) ep = { pk, depth: dd, tr: i };
+      else if (dd < ep.depth) { ep.depth = dd; ep.tr = i; }
+    }
+  }
+  const L = t.length - 1, last = t[L];
+  if (ep) { ep.end = null; ep.len = L - ep.pk; ep.done = false; epList.push(ep); }
+  const cur = { dd: (last.c / t[pk].c - 1) * 100, pkD: t[pk].d, pkC: t[pk].c, under: L - pk, need: (t[pk].c / last.c - 1) * 100 };
+  if (cur.under === 0) { cur.dd = 0; cur.need = 0; }
+  const bigs = epList.filter(e => e.depth <= -CO_DRAW_BIG + eps), recs = bigs.filter(e => e.done);
+  let long = null; epList.forEach(e => { if (!long || e.len > long.len) long = e; });
+  const D = e => e ? { len: e.len, pkD: t[e.pk].d, trD: t[e.tr].d, endD: e.end == null ? null : t[e.end].d, done: e.done, depth: e.depth } : null;
+  return { n: rows.length, from1: t[0].d, to1: last.d, cur, cnt: epList.length,
+    big: { n: bigs.length, rec: recs.length, avgRec: recs.length ? recs.reduce((s, e) => s + e.len, 0) / recs.length : null, list: bigs.map(D) },
+    long: D(long), startPk: pk === 0 };
+}
 // 2027-01-01 18:11 저장된 시세 칸 "하루 등락 나눔" 보강(coDayFacts, 목록 9 사용성 · 로드맵 O): 1년 동안 오른 날이 몇 번이었는지, 오른 날 · 내린 날 평균 크기, 가장 크게 오른 하루는 차트 탭 여러 칸을 따로 봐야 했다(17:10 coRiskFacts 는 가장 크게 내린 하루만).
 // rows = 저장된 일봉(오래된 것부터, 분할 조정 · 배당 미반영). 새 외부 자료 없음. 창 = coRiskFacts 와 같은 최근 CO_YEAR_N 거래일, 일간 단순 수익률 d = (c_t ÷ c_t−1 − 1) × 100(창 첫날 제외 → 251개).
 // up · dn · flat = d > 0 · d < 0 · d = 0(종가가 전날과 같음) 인 날 수. upPct = up ÷ 셈한 날 × 100. avgUp · avgDn = 오른 날 · 내린 날 d 의 산술 평균(없으면 null). best = d 최댓값 · 날짜(같은 값이면 앞 날짜).
@@ -518,6 +554,7 @@ if (typeof module !== "undefined") Object.assign(module.exports, { coMonthFacts,
 if (typeof module !== "undefined") Object.assign(module.exports, { coGapFacts, CO_GAP_MIN });   // 2027-01-01 19:31
 if (typeof module !== "undefined") Object.assign(module.exports, { coVolFacts, CO_VOL_N, CO_VOL_TOP });   // 2027-01-01 18:33
 if (typeof module !== "undefined") Object.assign(module.exports, { coDayFacts });   // 2027-01-01 18:11
+if (typeof module !== "undefined") Object.assign(module.exports, { coDrawFacts, CO_DRAW_BIG });   // 2027-01-01 21:50
 if (typeof module !== "undefined") Object.assign(module.exports, { coMaFacts, CO_MA_N });   // 2027-01-01 17:50
 if (typeof module !== "undefined") Object.assign(module.exports, { coBetaFacts, CO_BETA_N });   // 2027-01-01 17:31
 if (typeof module !== "undefined") Object.assign(module.exports, { coUdFacts, CO_UD_MIN, CO_UD_BIG });   // 2027-01-01 21:10
@@ -3365,6 +3402,7 @@ function paintCompany() {
     let sk = null; try { sk = coStreakFacts(b.rows); } catch (e) { sk = null; }   // 2027-01-01 18:50 연속 오른 · 내린 날
     let mo = null; try { mo = coMonthFacts(b.rows); } catch (e) { mo = null; }   // 2027-01-01 19:10 달마다 등락
     let gp = null; try { gp = coGapFacts(b.rows); } catch (e) { gp = null; }   // 2027-01-01 19:31 하루 폭 · 시초 갭
+    let dw = null; try { dw = coDrawFacts(b.rows); } catch (e) { dw = null; }   // 2027-01-01 21:50 고점 아래 · 회복
     let bt = null; try { const sr = s !== "SPY" ? coBetaSpy() : null; bt = sr ? coBetaFacts(b.rows, sr) : null; } catch (e) { bt = null; }   // 2027-01-01 17:31 SPY 대비 베타 · 상관
     let rl = null; try { const sr = s !== "SPY" ? coBetaSpy() : null; rl = sr ? coRelFacts(b.rows, sr) : null; } catch (e) { rl = null; }   // 2027-01-01 20:10 SPY 보다 더 · 덜 오른 정도
     const rlp = v => v == null ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%p";
@@ -3393,6 +3431,8 @@ function paintCompany() {
       ${yf ? `<p class="foot coyear">${yf.ytd != null ? esc(yf.year) + "년 들어 = " + day(yf.base.d) + " 종가 " + money(yf.base.c) + " 대비." : esc(yf.ytdWhy) + "."}${yf.hi1 != null ? " 1년(최근 " + CO_YEAR_N + "거래일, " + esc(yf.from1) + "부터) 최고 " + px(yf.hi1) + " · " + day(yf.hi1Day) + ", 최저 " + px(yf.lo1) + " · " + day(yf.lo1Day) + " — 범위 위치 0%는 1년 최저, 100%는 1년 최고(장중 고가 · 저가 기준)." : " " + esc(yf.y1Why) + "."}</p>` : ""}
       ${rk ? `<h3 class="etfh cogrp">흔들림 · 낙폭</h3><dl class="stats cogrpdl">${vc("21거래일 변동성", rk.v21) + vc("63거래일 변동성", rk.v63) + (rk.mdd != null ? pc("1년 최대 낙폭", rk.mdd) + pc("1년 최대 하루 하락", rk.worst) : cell("1년 최대 낙폭", "–") + cell("1년 최대 하루 하락", "–"))}</dl>` : ""}
       ${rk ? `<p class="foot corisk">변동성 = 최근 21 · 63거래일 일간 종가 수익률(로그)의 표준편차 × √252(1년 기준으로 늘린 값, 클수록 하루하루 크게 흔들림).${rk.mdd != null ? (rk.mdd < 0 ? " 1년 최대 낙폭 = " + esc(rk.mddPk) + " 종가 " + money(rk.mddPkC) + " → " + esc(rk.mddTr) + " 종가 " + money(rk.mddTrC) + (rk.rec ? "(그 뒤 고점 종가 회복)" : "(아직 그 고점 종가 아래)") + "." : " 최근 1년 동안 종가가 앞선 최고 종가 밑으로 내려간 적 없음.") + (rk.worst != null ? " 1년 최대 하루 하락 = " + esc(rk.worstDay) + "." : "") : " " + esc(rk.yWhy) + "."} 종가 기준 · 지나간 움직임이며 앞으로의 흔들림을 뜻하지 않습니다.</p>` : ""}
+      ${dw ? (dw.why ? `<h3 class="etfh cogrp">고점 아래 · 회복</h3><p class="cosoon codraw">${esc(dw.why)}</p>` : `<h3 class="etfh cogrp">고점 아래 · 회복</h3><dl class="stats cogrpdl codraw">${cell("지금 고점 아래", dw.cur.under ? dw.cur.under + "거래일째 · " + signed(dw.cur.dd) : "오늘이 1년 고점", dw.cur.under ? "down" : "up") + cell("다시 고점까지", dw.cur.under ? "+" + dw.cur.need.toFixed(2) + "% 필요" : "–") + cell("1년 −" + CO_DRAW_BIG + "% 넘은 하락", dw.big.n + "번 · 회복 " + dw.big.rec) + cell("가장 긴 고점 아래", dw.long ? dw.long.len + "거래일 · " + (dw.long.done ? "회복" : "진행 중") : "없음", dw.long && !dw.long.done ? "down" : "")}</dl>`
+        + `<p class="foot codraw">고점 = 최근 ${CO_YEAR_N}거래일(${esc(dw.from1)}~${esc(dw.to1)}) 안에서 그날까지의 최고 종가(그 앞 고점은 셈하지 않음). ${dw.cur.under ? "지금 고점 = " + esc(dw.cur.pkD) + " 종가 " + money(dw.cur.pkC) + " — 그다음 날부터 " + dw.cur.under + "거래일 동안 그 종가 아래. 다시 고점까지 = 고점 종가 ÷ 마지막 종가 − 1(내린 %보다 올라야 할 %가 큼)." : "마지막 날 종가가 1년 창 안에서 가장 높습니다."} 고점 아래로 내려갔다 고점 종가 이상으로 돌아오기까지를 한 번으로 세면 1년에 ${dw.cnt}번.${dw.big.n ? " 그중 고점보다 " + CO_DRAW_BIG + "% 넘게 빠진 때: " + dw.big.list.map(e => esc(e.pkD) + " → 저점 " + esc(e.trD) + " " + signed(e.depth) + (e.done ? " → " + esc(e.endD) + " 회복(" + e.len + "거래일)" : " · 아직 회복 전")).join(" / ") + "." + (dw.big.avgRec != null ? " 회복한 때 평균 " + Math.round(dw.big.avgRec) + "거래일." : "") : " 고점보다 " + CO_DRAW_BIG + "% 넘게 빠진 때는 없었습니다."}${dw.long ? " 가장 긴 고점 아래 = " + esc(dw.long.pkD) + "부터 " + dw.long.len + "거래일" + (dw.long.done ? "(" + esc(dw.long.endD) + " 회복)" : "(지금까지, 아직 회복 전)") + "." : ""}${dw.startPk ? " 지금 고점이 창 첫날이라 실제 고점은 더 앞일 수 있습니다." : ""} 종가 기준 · 배당 미반영 · 지나간 값이며 앞으로를 뜻하지 않습니다.</p>`) : ""}
       ${bt ? `<h3 class="etfh cogrp">S&amp;P 500(SPY) 대비 베타 · 상관</h3><dl class="stats cogrpdl">${bt.w.map(bc).join("")}</dl>` : ""}
       ${bt ? `<p class="foot cobeta">베타 = S&amp;P 500 ETF(SPY)가 하루 1% 움직일 때 이 종목이 평균 몇 % 움직였는지(1보다 크면 시장보다 크게, 음수면 반대로). 상관 = 같은 방향으로 움직인 정도(1 = 늘 같은 방향, 0 = 관계 없음, −1 = 늘 반대). 두 종목에 함께 있는 날짜의 일간 종가 수익률로 계산${bt.w.map(w => w.beta != null ? " · " + (w.n === 252 ? "1년" : w.n + "거래일") + " " + esc(w.from) + "~" + esc(w.to) : " · " + (w.n === 252 ? "1년" : w.n + "거래일") + ": " + esc(w.why)).join("")}.${bt.lagMkt ? " SPY 저장 시세가 이 종목보다 늦어 " + esc(bt.last) + "까지만 썼습니다." : ""} 지나간 관계이며 앞으로도 같다는 뜻이 아닙니다.</p>` : ""}
       ${rl ? `<h3 class="etfh cogrp">S&amp;P 500(SPY)보다 더 · 덜 오른 정도</h3><dl class="stats cogrpdl">${rl.w.map(rc).join("") + cell("1년 SPY보다 나은 날", rl.beat == null ? "–" : rl.beat + "/" + rl.cnt + " · " + Math.round(rl.beat / rl.cnt * 100) + "%")}</dl>` : ""}
