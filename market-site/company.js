@@ -2449,6 +2449,91 @@ function coCapSection(s, px, items, indList) {
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coCapShareOf, coCapPc });
 
+// ── 같은 산업 · 섹터 한눈 요약 (2027-01-01 15:31 개발 작업, 후보 3 종목 비교 · 9 모바일 사용성 · 로드맵 O 보강) ──
+// "같은 산업 종목" 아래 견줌 작은 칸(h3) 네 개는 휴대폰에서 접혀 있다(cosub.js). 그 네 칸의 맨 위 숫자를 h2 바로 아래 한 상자에 모으고,
+// 줄마다 "자세히"로 그 칸을 펼쳐 그 자리로 간다. 새 셈은 없다 — coPeerMoveOf · coSecMoveOf · coLiqOf/coLiqVal · coCapShareOf 를 그대로 쓴다.
+// 꼴은 재무 · ETF 한눈 요약과 같은 class finsum(CSS 같이 씀). 평가 · 전망 · 추천 아님.
+const CO_PSUM_GO = { pmv: "같은 산업 회사들의 최근 등락", smv: "같은 섹터 회사들의 최근 등락", liq: "거래가 얼마나 활발했나", cap: "회사 크기로 본 자리" };
+// s · px(목록의 이 종목 줄) · items(시장 탐색 목록 전체) · indList(같은 산업 목록) · snap(시세 요약 items | null)
+//  → null | {lines:[{id, …} | {id, why}]}
+function coPsumOf(s, px, items, indList, snap) {
+  if (!px || !Array.isArray(items)) return null;
+  const lines = [], ind = Array.isArray(indList) ? indList : [];
+  const secList = px.sector ? items.filter(v => v.sector === px.sector && v.type !== "etf") : [];
+  const per = o => CO_PMV_K.map(([k, nm]) => { const r = o && o.k[k]; return r && r.me != null ? { nm, me: r.me, diff: r.diff, n: r.n, above: r.above } : { nm, me: null }; });
+  if (snap) {
+    // ① 같은 산업 등락(이 종목 vs 산업 가운데)
+    if (ind.length > 1) {
+      const o = coPeerMoveOf(ind, s, snap), p = per(o);
+      if (p.some(x => x.me != null)) lines.push({ id: "pmv", n: o.n, items: p });
+      else if (snap[s] && snap[s].check) lines.push({ id: "pmv", why: "이 종목은 시세 요약에서 확인 필요(큰 변동)로 표시되어 견주지 않음" });
+      else if (o) lines.push({ id: "pmv", why: "이 종목 등락 값이 없어 견주지 않음" });
+    }
+    // ② 같은 섹터 등락(이 종목 vs 섹터 가운데)
+    if (secList.length) {
+      const o = coSecMoveOf(secList, ind, s, snap), p = per(o);
+      if (p.some(x => x.me != null)) lines.push({ id: "smv", n: o.n, items: p });
+    }
+    // ③ 거래 활발도(평소 대비 거래량 · 그날 거래대금, 같은 산업 가운데)
+    const q = snap[s];
+    if (q) {
+      const meX = items.find(v => v.sym === s) || px, vr = coLiqVal(q, meX, "vr"), dv = coLiqVal(q, meX, "dv");
+      if (vr != null || dv != null) {
+        const io = ind.length > 1 ? coLiqOf(ind, s, snap) : null, r = io && io.k.vr;
+        lines.push({ id: "liq", vr, dv, med: r ? r.med : null, n: r ? r.n : 0, above: r && r.me != null ? r.above : null, below: r && r.me != null ? r.below : null });
+      }
+    }
+  }
+  // ④ 회사 크기(같은 산업 · 섹터 시가총액 합에서 몫)
+  const so = secList.length ? coCapShareOf(secList, s) : null;
+  if (so && so.share != null) {
+    const io = ind.length ? coCapShareOf(ind, s) : null;
+    lines.push({ id: "cap", sec: so.share, secN: so.n, secRank: so.bigger + 1, ind: io && io.share != null ? io.share : null, indN: io ? io.n : 0, indRank: io && io.share != null ? io.bigger + 1 : null });
+  }
+  return lines.length ? { lines } : null;
+}
+// "같은 산업 종목" h2 바로 아래 "한눈 요약" 상자(HTML 글자)
+function coPsumSection(s, px, items, indList) {
+  if (!px) return "";
+  const snap = typeof X !== "undefined" && X.snapState === "ok" && X.snap && X.snap.items ? X.snap.items : null;
+  const o = coPsumOf(s, px, items, indList, snap); if (!o) return "";
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const sv = t => `<small>${t}</small>`;
+  const day = snap && X.snap.as_of ? esc(X.snap.as_of.slice(5).replace("-", "/")) + " 종가 기준" : "";
+  const nm0 = (typeof X !== "undefined" && X.data && X.data.sectors && X.data.sectors[px.sector]) || px.sector || "섹터";
+  const mv = (L, who) => L.items.map(x => `${x.nm} <b class="${tone(x.me)}">${coPmvPc(x.me)}</b>`).join(" · ")
+    + sv(`${who} 가운데보다 ` + L.items.map(x => x.me == null ? x.nm + " –" : `${x.nm} <span class="${tone(x.diff)}">${coPmvPp(x.diff)}</span>`).join(" · "))
+    + sv(`${L.n}곳 견줌 · ${day}`);
+  const txt = L => {
+    if (L.why) return `<span class="conone">${esc(L.why)}</span>`;
+    if (L.id === "pmv") return mv(L, "같은 산업");
+    if (L.id === "smv") return mv(L, esc(nm0) + " 섹터");
+    if (L.id === "liq") return `평소 대비 거래량 <b>${coLiqTxt("vr", L.vr)}</b> · 그날 거래대금 <b>${coLiqTxt("dv", L.dv)}</b>`
+      + sv(L.med != null ? `같은 산업 가운데 ${coLiqTxt("vr", L.med)}(${L.n}곳)${L.above != null ? " · 더 많은 곳 " + L.above + " · 적은 곳 " + L.below : ""}` : "같은 산업 견줌은 센 회사가 모자라 없음")
+      + sv(`${day} · 1배 = 평소만큼, 방향을 뜻하지 않음`);
+    if (L.id === "cap") return (L.ind != null ? `같은 산업 시가총액 합의 <b>${coCapPc(L.ind)}</b>(${L.indN}곳 중 ${L.indRank}번째로 큼) · ` : "")
+      + `${esc(nm0)} 섹터 합의 <b>${coCapPc(L.sec)}</b>(${L.secN}곳 중 ${L.secRank}번째)` + sv("시장 탐색 목록 시가총액 저장본 · 회사 한 곳 한 번");
+    return "";
+  };
+  const name = { pmv: "같은 산업과 등락", smv: "같은 섹터와 등락", liq: "거래 활발도", cap: "회사 크기" };
+  const li = o.lines.map(L => `<li><span class="finsumk">${name[L.id]}</span><span class="finsumv">${txt(L)}</span><button type="button" class="finsumgo" data-copsum="${L.id}" aria-label="${esc(CO_PSUM_GO[L.id])} 칸 펼쳐 보기">자세히</button></li>`).join("");
+  const wait = !snap && typeof X !== "undefined" && X.snapState !== "failed" ? " 시세 요약을 읽는 중이면 등락 · 거래 줄은 다 읽은 뒤 생깁니다." : (!snap ? " 시세 요약 파일을 읽지 못해 등락 · 거래 줄은 비어 있습니다." : "");
+  return `<div class="finsum copsum" role="group" aria-label="같은 산업 · 섹터 한눈 요약"><p class="finsumh"><b>한눈 요약</b> <small>아래 견줌 칸 맨 위 숫자 모음 · "자세히"를 누르면 그 칸이 펼쳐짐</small></p><ul>${li}</ul>`
+    + `<p class="foot">아래 견줌 칸과 같은 파일 값으로 같은 셈을 한 것입니다(새 셈 없음). 등락은 분할 조정 · 배당 미반영, 가운데 값은 회사 한 곳 한 번 · 따로 확인이 필요한 종목을 뺀 값입니다.${wait} 지난 숫자를 모은 것이며 좋다 · 나쁘다는 평가 · 전망 · 매수 · 매도 추천이 아닙니다.</p></div>`;
+}
+// "자세히" → 그 작은 칸 제목(h3)을 찾아 접혀 있으면 펼치고 바로가기 줄 높이만큼 띄워 그 자리로 간다(etfSumGo 와 같은 방식, 제목표만 다름)
+function coPsumGo(id) {
+  const want = CO_PSUM_GO[id], box = typeof document !== "undefined" ? document.getElementById("xCoView") : null; if (!want || !box) return;
+  const own = h => { let t = ""; h.childNodes.forEach(n => { if (n.nodeType === 3 || (n.nodeType === 1 && !/^(SMALL|BUTTON|A)$/.test(n.tagName))) t += n.textContent; }); return t.replace(/\s+/g, " ").trim(); };
+  const h = Array.from(box.querySelectorAll("h3")).find(x => own(x) === want); if (!h) return;
+  if (h.getAttribute("aria-expanded") === "false") h.click();
+  const bar = document.getElementById("coJump"), off = bar && !bar.hidden ? bar.offsetHeight : 0;
+  const y = Math.max(0, Math.round(scrollY + h.getBoundingClientRect().top - off - 6));
+  try { scrollTo({ top: y, behavior: "smooth" }); } catch (e) { scrollTo(0, y); }
+  try { h.focus({ preventScroll: true }); } catch (e) { /* 자리만 옮김 */ }
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { CO_PSUM_GO, coPsumOf, coPsumSection, coPsumGo });
+
 // 2027-01-01 05:10 같은 종류 ETF 들 사이 거래 활발도(목록 6 ETF 정보 · 로드맵 R) — 01:52 "거래 활발도"는 ETF 파일이 있는 6개만, SPY 하고만 견줘,
 // 시장 탐색 목록의 다른 ETF(100개)는 같은 종류 ETF 들보다 많이 · 적게 사고팔렸는지 알 수 없었다.
 // 묶음 = 04:50 coKindDistOf 와 같음(explore.js etfCat(x).id 같음, ETF 는 하나하나 따로 셈 — 이름으로 묶지 않음), 세부 구분 = etfCat detail 이 비지 않고 같음.
@@ -2695,6 +2780,7 @@ function paintCompany() {
       const me = slist.findIndex(v => v.sym === s);
       let show = slist.slice(0, CO.shown); if (me >= CO.shown) show = show.concat(slist[me]);   // 지금 보는 종목은 항상 보이게
       peers = `<h2 class="dsh">같은 산업 종목 <small>${esc(px.industry)} · ${list.length}개</small></h2>
+        ${(() => { try { return coPsumSection(s, px, u.items, list); } catch (e) { return ""; } })()}
         ${psSel}
         <ul class="copeers">${show.map(v => `<li><button type="button" data-co-open="${esc(v.sym)}"${v.sym === s ? ' class="me" aria-current="true"' : ""}>
           <span class="cpn"><b>${esc(v.sym)}</b><small>${esc(v.name || "")}</small></span>${ps.sorted
@@ -2709,6 +2795,7 @@ function paintCompany() {
       try { peers += coCapSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 05:31 회사 크기 나눔
     } else if (px.industry) {
       peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(px.industry)})의 다른 종목이 없습니다.</p>`;
+      try { peers += coPsumSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 15:31 같은 산업 · 섹터 한눈 요약
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 산업에 혼자여도 섹터 견줌은 보임
       try { peers += coSecDistSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:31 섹터 안 흩어짐 그림
       try { peers += coLiqSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:10 거래 활발도 견줌
@@ -2747,6 +2834,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     if (fsg) { finSumGo(fsg.dataset.finsum); return; }
     const esg = e.target.closest("button[data-etfsum]");   // 2027-01-01 14:50 ETF 한눈 요약 "자세히"
     if (esg) { etfSumGo(esg.dataset.etfsum); return; }
+    const csg = e.target.closest("button[data-copsum]");   // 2027-01-01 15:31 같은 산업 · 섹터 한눈 요약 "자세히"
+    if (csg) { coPsumGo(csg.dataset.copsum); return; }
     const b = e.target.closest("button[data-co]"); if (!b) return;
     const act = b.dataset.co, x = X.data ? X.data.items.find(v => v.sym === CO.sym) : null;
     if (act === "back") { X.msg = ""; closeCompany(); }
