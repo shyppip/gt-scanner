@@ -7,6 +7,7 @@
 //   각 글 끝의 같은 안내 문구는 빼고 맨 끝에 한 번만 붙인다. 새로 부르는 일 없음(이미 받은 값 · 저장 일봉만).
 // rptmove.js 는 고치지 않는다(window.RPM.rpmText 를 씀). rptetf.js 에는 받은 값을 읽는 window.rteGot() 한 줄만 더함.
 // (14:31) 머리 아래 "[자료 기준]" 줄(rpbSources): 저장 일봉 마지막 거래일 · 지금 가격 받은 시각 · 테마 ETF 받은 시각.
+// (2027-01-02 03:10) 단추 옆 "앱으로 보내기"(휴대폰 공유 창): 복사와 같은 글을 navigator.share 로. 닫으면 취소 알림, 막히면 같은 글을 대신 복사(rpbShareTitle · rpbShareOutcome).
 // 글은 모두 textContent / textarea.value. 브리핑 값을 옮길 뿐 새 점수 · 순위 · 매수 · 매도 판단을 만들지 않는다.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -112,13 +113,30 @@
     out.push(RPB_END);
     return out.join("\n");
   }
-  const RPB = { rpbStrip, rpbBrief, rpbText, rpbSources, rpbKst, RPB_END, RPB_KEEP };
+  // (2027-01-02 03:10 개발 작업) "앱으로 보내기" 공유 창 제목 — "내 브리핑 글 묶음 · 브리핑 2026-12-28 · 테마 5개 · 종목 후보 8개"
+  // d = report.json(없으면 "내 브리핑 글 묶음"만). 날짜 없으면 날짜 칸 빠짐, 0 개인 묶음은 빠짐. 브리핑 값을 세기만 함(새 판단 없음)
+  function rpbShareTitle(d) {
+    const c = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim(), parts = ["내 브리핑 글 묶음"];
+    if (!d) return parts[0];
+    const cnt = a => Array.isArray(a) ? a.filter(Boolean).length : 0, nt = cnt(d.themes), ns = cnt(d.stocks), dt = c(d.date_kst);
+    if (dt) parts.push("브리핑 " + dt);
+    if (nt) parts.push("테마 " + nt + "개");
+    if (ns) parts.push("종목 후보 " + ns + "개");
+    return parts.join(" · ");
+  }
+  // 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". etfexport.js etfxShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+  function rpbShareOutcome(err) {
+    if (err == null) return "ok";
+    const n = typeof err === "string" ? err : err && err.name;
+    return n === "AbortError" ? "cancel" : "copy";
+  }
+  const RPB = { rpbStrip, rpbBrief, rpbText, rpbSources, rpbKst, rpbShareTitle, rpbShareOutcome, RPB_END, RPB_KEEP };
   if (typeof module !== "undefined" && module.exports) module.exports = RPB;
   if (typeof document === "undefined") return;
 
   // ── 화면 ──
   const css = document.createElement("style");
-  css.textContent = ".rpb{display:flex;flex-direction:column;gap:6px}.rpb>button{align-self:flex-start;min-height:40px}"
+  css.textContent = ".rpb{display:flex;flex-direction:column;gap:6px}.rpb>button{align-self:flex-start;min-height:40px}.rpbacts{display:flex;flex-wrap:wrap;gap:6px}.rpbacts>button{min-height:40px}"
     + ".rpb .rpbhelp{margin:0;font-size:12px;color:var(--muted)}"
     + ".rpbw{display:flex;flex-direction:column;gap:4px;min-width:0}.rpbw textarea{width:100%;box-sizing:border-box;min-height:140px;font-size:12px;white-space:pre-wrap}"
     + ".rpbsay{margin:0;font-size:12px;color:var(--soft)}";
@@ -134,7 +152,13 @@
     const box = mk("div", "rpb");
     const b = mk("button", "wbtn", "보고서 글 한 번에 복사"); b.type = "button"; b.dataset.rpb = "copy";
     b.title = "브리핑 테마 · 종목 후보, 브리핑 뒤 움직임, 받은 테마 ETF 움직임을 한 글로 묶어 복사합니다";
-    box.appendChild(b);
+    const acts = mk("div", "rpbacts"); acts.appendChild(b);
+    // 앱으로 보내기(2027-01-02 03:10): 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+    const sh = mk("button", "wbtn", "앱으로 보내기"); sh.type = "button"; sh.dataset.rpb = "share";
+    sh.title = "같은 글 묶음을 휴대폰 공유 창으로 메모 · 메신저 앱에 보냅니다(막히면 대신 복사)";
+    sh.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";
+    acts.appendChild(sh);
+    box.appendChild(acts);
     box.appendChild(mk("p", "rpbhelp", "브리핑 테마 순위 · 종목 후보 + 위 \"브리핑 뒤 움직임\" + 받은 테마 ETF 움직임을 한 글로 묶고, 맨 위에 값들이 언제 것인지(자료 기준)를 적습니다(새로 부르는 일 없음)."));
     const w = mk("div", "rpbw"); w.hidden = true;
     const ta = mk("textarea"); ta.readOnly = true; ta.rows = 10; ta.setAttribute("aria-label", "보고서 글 묶음");
@@ -143,9 +167,9 @@
     after.after(box);
   }
 
-  async function copyAll(box) {
-    const d = data(), w = box && box.querySelector(".rpbw"); if (!w || !d) return;
-    const ta = w.querySelector("textarea"), say = w.querySelector(".rpbsay"), now = Date.now();
+  // 복사 · 앱으로 보내기가 함께 쓰는 글 만들기 → { t, etf } | null
+  function buildAll(d) {
+    const now = Date.now();
     const getLive = sym => { try { return typeof window.watchNowGet === "function" ? window.watchNowGet(sym) : null; } catch (e) { return null; } };
     const rowsOf = sym => (typeof books !== "undefined" && books[sym] ? books[sym].rows : null);
     let mv = "", etf = null, etfAt = null, src = [];
@@ -156,18 +180,44 @@
     } catch (e) { etf = null; }
     if (etf == null) etfAt = null;
     try { src = rpbSources(d, rowsOf, getLive, etfAt, now); } catch (e) { src = []; }
-    const t = rpbText(d, mv, etf, now, src);
-    w.hidden = false; ta.value = t; ta.scrollTop = 0;
-    if (!t) { say.textContent = "글로 만들 브리핑이 없습니다."; return; }
+    return { t: rpbText(d, mv, etf, now, src), etf };
+  }
+  async function copyText(ta, t) {
     let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  }
+  const RPB_NOETF = " (테마 ETF 움직임은 아직 받지 않아 빠졌습니다.)";
+  async function copyAll(box) {
+    const d = data(), w = box && box.querySelector(".rpbw"); if (!w || !d) return;
+    const ta = w.querySelector("textarea"), say = w.querySelector(".rpbsay");
+    const { t, etf } = buildAll(d);
+    w.hidden = false; ta.value = t; ta.scrollTop = 0;
+    if (!t) { say.textContent = "글로 만들 브리핑이 없습니다."; return; }
+    const ok = await copyText(ta, t);
     say.textContent = (ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.")
-      + (etf == null ? " (테마 ETF 움직임은 아직 받지 않아 빠졌습니다.)" : "");
+      + (etf == null ? RPB_NOETF : "");
+  }
+  // 앱으로 보내기: 복사와 같은 글을 글상자에도 보여 주고 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  async function shareAll(box) {
+    const d = data(), w = box && box.querySelector(".rpbw"); if (!w || !d) return;
+    const ta = w.querySelector("textarea"), say = w.querySelector(".rpbsay");
+    const { t, etf } = buildAll(d);
+    w.hidden = false; ta.value = t; ta.scrollTop = 0;
+    if (!t) { say.textContent = "보낼 브리핑 글이 없습니다."; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: rpbShareTitle(d), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = rpbShareOutcome(err), tail = etf == null ? RPB_NOETF : "";
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)." + tail; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; return; }
+    const ok = await copyText(ta, t);
+    say.textContent = (ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.") + tail;
   }
   document.addEventListener("click", e => {
-    const b = e.target.closest && e.target.closest('button[data-rpb="copy"]'); if (!b) return;
-    copyAll(b.closest(".rpb"));
+    const b = e.target.closest && e.target.closest('button[data-rpb]'); if (!b) return;
+    if (b.dataset.rpb === "copy") copyAll(b.closest(".rpb"));
+    else if (b.dataset.rpb === "share") shareAll(b.closest(".rpb"));
   });
   const host = document.getElementById("reportBody");
   if (host && typeof MutationObserver === "function") new MutationObserver(() => setTimeout(paint, 0)).observe(host, { childList: true });
