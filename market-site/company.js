@@ -26,6 +26,28 @@ function priceFacts(rows) {
     fromHi: (last.c / hi.h - 1) * 100,
     avgVol: tail.reduce((s, r) => s + r.v, 0) / tail.length, avgDays: tail.length };
 }
+// 2027-01-01 16:50 저장된 시세 칸 "올해 들어 · 1년" 보강(coYearFacts): 전일 · 5 · 22 · 63거래일만 있어 1년 흐름은 차트 탭에서 따로 봐야 했다.
+// rows = 저장된 일봉(오래된 것부터, 분할 조정 · 배당 미반영). 새 외부 자료 없음.
+// ytd = 마지막 종가 ÷ (마지막 종가 해의 1월 1일 전 마지막 종가) − 1. 그 기준 종가가 전 해 12월 20일 이전이면(저장 기간이 해 시작을 덮지 않음) null.
+// y1 = pctOver(rows, CO_YEAR_N) — 252거래일 전 종가 대비. 1년 최고 · 최저 = 최근 CO_YEAR_N 거래일의 장중 고가 · 저가, pos = (종가 − 최저) ÷ (최고 − 최저) × 100.
+// 행이 CO_YEAR_N 개 미만이면 1년 값은 null(why). 같은 날 값은 먼저 나온 날(앞 날짜)을 씀(priceFacts 와 같은 규칙).
+const CO_YEAR_N = 252;
+function coYearFacts(rows) {
+  if (!rows || rows.length < 2) return null;
+  const last = rows[rows.length - 1], year = last.d.slice(0, 4), start = year + "-01-01";
+  let base = null;
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i].d < start) { base = rows[i]; break; }
+  const ok = base && base.d >= (Number(year) - 1) + "-12-20" && base.c > 0;
+  const out = { year, ytd: ok ? (last.c / base.c - 1) * 100 : null, base: ok ? base : null,
+    ytdWhy: ok ? "" : "저장 기간이 " + year + "년 시작 전을 덮지 않음", y1: pctOver(rows, CO_YEAR_N), n: rows.length };
+  if (rows.length >= CO_YEAR_N) {
+    const t = rows.slice(-CO_YEAR_N); let hi = t[0], lo = t[0];
+    t.forEach(r => { if (r.h > hi.h) hi = r; if (r.l < lo.l) lo = r; });
+    Object.assign(out, { hi1: hi.h, hi1Day: hi.d, lo1: lo.l, lo1Day: lo.d, from1: t[0].d,
+      fromHi1: (last.c / hi.h - 1) * 100, pos1: hi.h > lo.l ? (last.c - lo.l) / (hi.h - lo.l) * 100 : null });
+  } else out.y1Why = "저장된 거래일 " + rows.length + "개 — " + CO_YEAR_N + "개 이상 쌓이면 표시";
+  return out;
+}
 // 시가총액 순위: 회사 한 곳을 한 번만 세어(firms = uniqueCompanies 결과) 이 종목보다 시가총액이 큰 회사 수 + 1.
 // 돌려주는 값 { rank, total } — 시가총액이 없으면 null
 function capRank(firms, x) {
@@ -171,6 +193,7 @@ function finBars(vals, w = 150, h = 54) {
   return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><line x1="0" x2="${w}" y1="${zero.toFixed(1)}" y2="${zero.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>${bars}</svg>`;
 }
 if (typeof module !== "undefined") module.exports = { pctOver, priceFacts, capRank, peersOf, profileFacts, finPeriods, finMergeTags, finShareRange, finEpsBasis, finBuild, finTtm, finYoy, finMargin, finDec, finAmt, finEps, finPct, finWhen, finBars, FIN_Q, FIN_A };
+if (typeof module !== "undefined") Object.assign(module.exports, { coYearFacts, CO_YEAR_N });   // 2027-01-01 16:50 (위 module.exports = … 뒤에 둬야 덮이지 않음)
 // ── 기간별 이익률 (2027-01-01 02:51 개발 작업, 로드맵 P 보강): 재무 칸의 분기 · 연간 표와 같은 행마다 영업이익률 · 순이익률과 1년 전 같은 기간 대비 변화(%p) ──
 // 계산만: 이익률 = 이익 ÷ 매출 × 100(finMargin, 매출 0 이하 · 값 없음 → null), 소수 첫째 자리로 반올림한 뒤 차이를 셈(화면 숫자끼리 뺀 값과 같게).
 // 1년 전 같은 기간 = 끝 날짜가 365일 전 ±20일인 행(finYoy 와 같은 맞춤). 그 행이 없거나 이익률이 없으면 차이 null. 결과는 최신이 위.
@@ -2921,11 +2944,14 @@ function paintCompany() {
     const p = priceFacts(b.rows), cell = (k, v, tone = "") => `<div><dt>${k}</dt><dd class="num ${tone}">${v}</dd></div>`;
     const pc = (k, v) => cell(k, v == null ? "–" : signed(v), v == null ? "" : v < 0 ? "down" : "up");
     const px = v => "$" + v.toFixed(v >= 100 ? 0 : 2), lag = typeof lagOf === "function" ? lagOf(s) : 0;
+    let yf = null; try { yf = coYearFacts(b.rows); } catch (e) { yf = null; }   // 2027-01-01 16:50 올해 들어 · 1년
     price = `<div class="coprice"><span class="num"><b>${money(p.close)}</b><small>${p.day} 종가${lag > 0 ? " · " + lag + "거래일 늦음" : ""}</small></span>${sparkline(b.rows.slice(-60).map(v => v.c), 132, 40)}</div>
       ${coSplitLine(s, b.rows)}
       <dl class="stats">${pc("전일 대비", p.d1)}${pc("5거래일", p.d5)}${pc("22거래일", p.m1)}${pc("63거래일", p.m3)}
         ${cell("기간 최고", px(p.hi) + " · " + day(p.hiDay))}${cell("기간 최저", px(p.lo) + " · " + day(p.loDay))}
-        ${cell("최고가 대비", signed(p.fromHi), p.fromHi < 0 ? "down" : "up")}${cell("평균 거래량", vol(Math.round(p.avgVol)))}</dl>
+        ${cell("최고가 대비", signed(p.fromHi), p.fromHi < 0 ? "down" : "up")}${cell("평균 거래량", vol(Math.round(p.avgVol)))}
+        ${yf ? pc(yf.year + "년 들어", yf.ytd) + pc("252거래일", yf.y1) + (yf.hi1 != null ? cell("1년 최고가 대비", signed(yf.fromHi1), yf.fromHi1 < 0 ? "down" : "up") + cell("1년 범위 위치", yf.pos1 == null ? "–" : Math.round(yf.pos1) + "%") : cell("1년 최고가 대비", "–") + cell("1년 범위 위치", "–")) : ""}</dl>
+      ${yf ? `<p class="foot coyear">${yf.ytd != null ? esc(yf.year) + "년 들어 = " + day(yf.base.d) + " 종가 " + money(yf.base.c) + " 대비." : esc(yf.ytdWhy) + "."}${yf.hi1 != null ? " 1년(최근 " + CO_YEAR_N + "거래일, " + esc(yf.from1) + "부터) 최고 " + px(yf.hi1) + " · " + day(yf.hi1Day) + ", 최저 " + px(yf.lo1) + " · " + day(yf.lo1Day) + " — 범위 위치 0%는 1년 최저, 100%는 1년 최고(장중 고가 · 저가 기준)." : " " + esc(yf.y1Why) + "."}</p>` : ""}
       <p class="foot">저장된 일별 시세 ${p.from} ~ ${p.day} (${p.n}거래일)로 계산한 값입니다. 22거래일은 약 1개월, 63거래일은 약 3개월. 기간 최고·최저는 저장된 기간 전체, 평균 거래량은 최근 ${p.avgDays}거래일. 작은 그림은 최근 60거래일 종가. 최고·최저는 장중 고가·저가 기준. 출처: ${esc(source || "–")}. 실시간이 아니며, 지나간 기간의 등락률은 앞으로의 수익을 뜻하지 않습니다.</p>`;
   } else {
     price = `<p class="cosoon">저장된 일별 시세가 없는 종목입니다. ${listed ? (W.store === "db" ? "관심종목에 넣어 두었으므로 다음 자동 업데이트(최대 1시간) 때 시세를 찾아 채웁니다." : "이 기기에만 저장되어 있어 자동 업데이트가 이 종목을 알 수 없습니다.")
