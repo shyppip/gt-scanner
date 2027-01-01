@@ -522,6 +522,56 @@ if (typeof module !== "undefined") Object.assign(module.exports, { coMaFacts, CO
 if (typeof module !== "undefined") Object.assign(module.exports, { coBetaFacts, CO_BETA_N });   // 2027-01-01 17:31
 if (typeof module !== "undefined") Object.assign(module.exports, { coUdFacts, CO_UD_MIN, CO_UD_BIG });   // 2027-01-01 21:10
 if (typeof module !== "undefined") Object.assign(module.exports, { coRiskFacts, CO_RISK_V });   // 2027-01-01 17:10   // 2027-01-01 16:50 (위 module.exports = … 뒤에 둬야 덮이지 않음)
+// ── 저장된 시세 한눈 요약 (2027-01-01 21:31 개발 작업, 목록 9 사용성 · 로드맵 J · O 보강) ──
+// "저장된 시세" 칸에 16:50~21:10 회차들이 묶음(h3.cogrp)을 12개 붙여 휴대폰에서는 모두 접혀 있다(cosub.js). 그 가운데 자주 보는 여섯 묶음의 대표 숫자를
+// 기본 설명 줄 바로 아래 한 상자(class finsum — 재무 · ETF 한눈 요약과 같은 꼴, CSS 같이 씀)에 모아 늘 보이게 하고, 줄마다 "자세히"로 그 묶음을 펼쳐 그 자리로 간다.
+// 새 셈은 없다 — paintCompany 가 이미 구한 yf(coYearFacts) · rk(coRiskFacts) · rl(coRelFacts) · bt(coBetaFacts) · ma(coMaFacts) · tt(coTotFacts) 값을 그대로 옮긴다.
+// 줄이 하나도 없으면 상자 없음. 값이 없는 칸은 "–", 묶음 자체가 없으면 그 줄을 뺀다. 상자는 div 라 cosub.js 가 접지 않는다. 평가 · 전망 · 추천 아님.
+const CO_PRSUM_GO = { ytd: "올해 들어 · 1년 범위", risk: "흔들림 · 낙폭", rel: "S&P 500(SPY)보다 더 · 덜 오른 정도", beta: "S&P 500(SPY) 대비 베타 · 상관",
+  ma: "이동평균(50 · 200거래일) 대비", tot: "배당 더한 등락" };
+// f = { yf, rk, rl, bt, ma, tt } (없는 것은 null) → { lines: [{id, ...}] }
+function coPrSumOf(f) {
+  const F = f || {}, out = { lines: [] }, lastW = o => o && Array.isArray(o.w) && o.w.length ? o.w[o.w.length - 1] : null;
+  const yf = F.yf; if (yf && (yf.ytd != null || yf.pos1 != null)) out.lines.push({ id: "ytd", year: yf.year, ytd: yf.ytd, pos1: yf.pos1 == null ? null : yf.pos1 });
+  const rk = F.rk; if (rk && (rk.v63 != null || rk.mdd != null)) out.lines.push({ id: "risk", v63: rk.v63, mdd: rk.mdd == null ? null : rk.mdd, rec: !!rk.rec });
+  const rw = lastW(F.rl); if (rw && rw.gap != null) out.lines.push({ id: "rel", n: rw.n, gap: rw.gap, a: rw.a, b: rw.b, beat: F.rl.beat == null ? null : F.rl.beat, cnt: F.rl.cnt });
+  const bw = lastW(F.bt); if (bw && bw.beta != null) out.lines.push({ id: "beta", n: bw.n, beta: bw.beta, corr: bw.corr });
+  const ma = F.ma; if (ma && ma.d200 != null) out.lines.push({ id: "ma", d200: ma.d200, above: ma.above, run: ma.run, runCap: !!ma.runCap });
+  const tw = lastW(F.tt); if (tw && tw.tr != null) out.lines.push({ id: "tot", n: tw.n, tr: tw.tr, pr: tw.pr, add: tw.add });
+  return out;
+}
+// 기본 설명 줄 바로 아래 "한눈 요약" 상자(HTML 글자). 숫자는 모두 직접 만든 글자(회사 · 커넥터 글 없음)
+function coPrSumSection(f) {
+  const o = coPrSumOf(f); if (!o.lines.length) return "";
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : ""), sg = (v, d = 2) => (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(d);
+  const pc = v => v == null ? "–" : `<b class="${tone(v)}">${sg(v)}%</b>`, pp = v => v == null ? "–" : `<b class="${tone(v)}">${sg(v)}%p</b>`;
+  const lbl = n => n === 252 ? "1년" : n + "거래일";
+  const txt = L => {
+    if (L.id === "ytd") return `${esc(L.year)}년 들어 ${pc(L.ytd)} · 1년 범위 위치 <b>${L.pos1 == null ? "–" : Math.round(L.pos1) + "%"}</b><small>범위 위치 0% = 1년 최저, 100% = 1년 최고(장중 값)</small>`;
+    if (L.id === "risk") return `63거래일 변동성 <b>${L.v63 == null ? "–" : L.v63.toFixed(1) + "%"}</b> · 1년 최대 낙폭 ${pc(L.mdd)}<small>${L.mdd == null ? "1년 값은 252거래일 쌓이면 표시" : L.mdd < 0 ? (L.rec ? "그 뒤 고점 종가 회복" : "아직 그 고점 종가 아래") : "1년 동안 고점 아래로 내려간 적 없음"}</small>`;
+    if (L.id === "rel") return `${lbl(L.n)} SPY 대비 ${pp(L.gap)}<small>이 종목 ${sg(L.a)}% vs SPY ${sg(L.b)}%${L.beat != null ? " · SPY보다 나은 날 " + L.beat + "/" + L.cnt : ""}</small>`;
+    if (L.id === "beta") return `${lbl(L.n)} 베타 <b>${L.beta.toFixed(2)}</b> · 상관 <b>${L.corr.toFixed(2)}</b><small>베타 1 = SPY 와 같은 크기로 움직임 · 상관 1 에 가까울수록 같은 방향</small>`;
+    if (L.id === "ma") return `200거래일 평균 대비 ${pc(L.d200)}${L.above == null ? "" : ` · 평균 <b class="${L.above ? "up" : "down"}">${L.above ? "위" : "아래"}</b> ${L.run == null ? "–" : L.run + (L.runCap ? "+" : "")}거래일째`}<small>종가 단순 평균 기준</small>`;
+    if (L.id === "tot") return `${lbl(L.n)} 배당 더함 ${pc(L.tr)} (배당 몫 ${pp(L.add)})<small>종가만 ${sg(L.pr)}% · 배당을 그날 종가로 다시 산 셈, 세금 · 수수료 없음</small>`;
+    return "";
+  };
+  const name = { ytd: "올해 · 1년 범위", risk: "흔들림 · 낙폭", rel: "SPY보다", beta: "베타 · 상관", ma: "200일 평균", tot: "배당 더함" };
+  const li = o.lines.map(L => `<li><span class="finsumk">${name[L.id]}</span><span class="finsumv">${txt(L)}</span><button type="button" class="finsumgo" data-coprsum="${L.id}" aria-label="${esc(CO_PRSUM_GO[L.id])} 묶음 펼쳐 보기">자세히</button></li>`).join("");
+  return `<div class="finsum coprsum" role="group" aria-label="저장된 시세 한눈 요약"><p class="finsumh"><b>한눈 요약</b> <small>아래 접힌 묶음의 대표 숫자 모음 · "자세히"를 누르면 그 묶음이 펼쳐짐</small></p><ul>${li}</ul>`
+    + `<p class="foot">아래 묶음과 같은 저장 일봉(분할 조정)으로 같은 셈을 한 값을 옮겨 적은 것입니다(새 셈 없음). 배당 더함 줄만 배당 자료를 씁니다. 지난 숫자를 모은 것이며 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p></div>`;
+}
+// "자세히" → 그 묶음 제목(h3.cogrp)을 찾아 접혀 있으면 펼치고(cosub.js 머리글 누름과 같음) 바로가기 줄(cojump.js) 높이만큼 띄워 그 자리로 간다(finSumGo 와 같은 길)
+function coPrSumGo(id) {
+  const want = CO_PRSUM_GO[id], box = typeof document !== "undefined" ? document.getElementById("xCoView") : null; if (!want || !box) return;
+  const own = h => { let t = ""; h.childNodes.forEach(n => { if (n.nodeType === 3 || (n.nodeType === 1 && !/^(SMALL|BUTTON|A)$/.test(n.tagName))) t += n.textContent; }); return t.replace(/\s+/g, " ").trim(); };
+  const h = Array.from(box.querySelectorAll("h3")).find(x => own(x) === want); if (!h) return;
+  if (h.getAttribute("aria-expanded") === "false") h.click();
+  const bar = document.getElementById("coJump"), off = bar && !bar.hidden ? bar.offsetHeight : 0;
+  const y = Math.max(0, Math.round(scrollY + h.getBoundingClientRect().top - off - 6));
+  try { scrollTo({ top: y, behavior: "smooth" }); } catch (e) { scrollTo(0, y); }
+  try { h.focus({ preventScroll: true }); } catch (e) { /* 자리만 옮김 */ }
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { CO_PRSUM_GO, coPrSumOf, coPrSumSection, coPrSumGo });   // 2027-01-01 21:31
 // ── 기간별 이익률 (2027-01-01 02:51 개발 작업, 로드맵 P 보강): 재무 칸의 분기 · 연간 표와 같은 행마다 영업이익률 · 순이익률과 1년 전 같은 기간 대비 변화(%p) ──
 // 계산만: 이익률 = 이익 ÷ 매출 × 100(finMargin, 매출 0 이하 · 값 없음 → null), 소수 첫째 자리로 반올림한 뒤 차이를 셈(화면 숫자끼리 뺀 값과 같게).
 // 1년 전 같은 기간 = 끝 날짜가 365일 전 ±20일인 행(finYoy 와 같은 맞춤). 그 행이 없거나 이익률이 없으면 차이 null. 결과는 최신이 위.
@@ -3338,6 +3388,7 @@ function paintCompany() {
         ${cell("기간 최고", px(p.hi) + " · " + day(p.hiDay))}${cell("기간 최저", px(p.lo) + " · " + day(p.loDay))}
         ${cell("최고가 대비", signed(p.fromHi), p.fromHi < 0 ? "down" : "up")}${cell("평균 거래량", vol(Math.round(p.avgVol)))}</dl>
       <p class="foot">저장된 일별 시세 ${p.from} ~ ${p.day} (${p.n}거래일)로 계산한 값입니다. 22거래일은 약 1개월, 63거래일은 약 3개월. 기간 최고·최저는 저장된 기간 전체, 평균 거래량은 최근 ${p.avgDays}거래일. 작은 그림은 최근 60거래일 종가. 최고·최저는 장중 고가·저가 기준. 출처: ${esc(source || "–")}. 실시간이 아니며, 지나간 기간의 등락률은 앞으로의 수익을 뜻하지 않습니다.</p>
+      ${(() => { try { return coPrSumSection({ yf, rk, rl, bt, ma, tt }); } catch (e) { return ""; } })()}
       ${yf ? `<h3 class="etfh cogrp">올해 들어 · 1년 범위</h3><dl class="stats cogrpdl">${pc(yf.year + "년 들어", yf.ytd) + pc("252거래일", yf.y1) + (yf.hi1 != null ? cell("1년 최고가 대비", signed(yf.fromHi1), yf.fromHi1 < 0 ? "down" : "up") + cell("1년 범위 위치", yf.pos1 == null ? "–" : Math.round(yf.pos1) + "%") : cell("1년 최고가 대비", "–") + cell("1년 범위 위치", "–"))}</dl>` : ""}
       ${yf ? `<p class="foot coyear">${yf.ytd != null ? esc(yf.year) + "년 들어 = " + day(yf.base.d) + " 종가 " + money(yf.base.c) + " 대비." : esc(yf.ytdWhy) + "."}${yf.hi1 != null ? " 1년(최근 " + CO_YEAR_N + "거래일, " + esc(yf.from1) + "부터) 최고 " + px(yf.hi1) + " · " + day(yf.hi1Day) + ", 최저 " + px(yf.lo1) + " · " + day(yf.lo1Day) + " — 범위 위치 0%는 1년 최저, 100%는 1년 최고(장중 고가 · 저가 기준)." : " " + esc(yf.y1Why) + "."}</p>` : ""}
       ${rk ? `<h3 class="etfh cogrp">흔들림 · 낙폭</h3><dl class="stats cogrpdl">${vc("21거래일 변동성", rk.v21) + vc("63거래일 변동성", rk.v63) + (rk.mdd != null ? pc("1년 최대 낙폭", rk.mdd) + pc("1년 최대 하루 하락", rk.worst) : cell("1년 최대 낙폭", "–") + cell("1년 최대 하루 하락", "–"))}</dl>` : ""}
@@ -3441,6 +3492,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     if (fsg) { finSumGo(fsg.dataset.finsum); return; }
     const esg = e.target.closest("button[data-etfsum]");   // 2027-01-01 14:50 ETF 한눈 요약 "자세히"
     if (esg) { etfSumGo(esg.dataset.etfsum); return; }
+    const prg = e.target.closest("button[data-coprsum]");   // 2027-01-01 21:31 저장된 시세 한눈 요약 "자세히"
+    if (prg) { coPrSumGo(prg.dataset.coprsum); return; }
     const csg = e.target.closest("button[data-copsum]");   // 2027-01-01 15:31 같은 산업 · 섹터 한눈 요약 "자세히"
     if (csg) { coPsumGo(csg.dataset.copsum); return; }
     const ksg = e.target.closest("button[data-coksum]");   // 2027-01-01 15:51 같은 종류 ETF 한눈 요약 "자세히"
