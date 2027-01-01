@@ -616,10 +616,31 @@ function coPrSumSection(f) {
     return "";
   };
   const name = { ytd: "올해 · 1년 범위", risk: "흔들림 · 낙폭", draw: "고점 아래", rel: "SPY보다", beta: "베타 · 상관", ud: "SPY 오른 · 내린 날", ma: "200일 평균", tot: "배당 더함", mon: "이번 달", stk: "지금 연속", vol: "거래량", day: "하루 등락", gap: "하루 폭" };
-  const li = o.lines.map(L => `<li><span class="finsumk">${name[L.id]}</span><span class="finsumv">${txt(L)}</span><button type="button" class="finsumgo" data-coprsum="${L.id}" aria-label="${esc(CO_PRSUM_GO[L.id])} 묶음 펼쳐 보기">자세히</button></li>`).join("");
-  return `<div class="finsum coprsum" role="group" aria-label="저장된 시세 한눈 요약"><p class="finsumh"><b>한눈 요약</b> <small>아래 접힌 묶음의 대표 숫자 모음 · "자세히"를 누르면 그 묶음이 펼쳐짐</small></p><ul>${li}</ul>`
+  const fold = coPrSumFold(o.lines.length);   // 2027-01-01 23:10 처음 CO_PRSUM_SHOW 줄만 · 더 보기
+  const li = o.lines.map((L, i) => `<li${fold.hide && i >= fold.show ? ' class="coprx"' : ""}><span class="finsumk">${name[L.id]}</span><span class="finsumv">${txt(L)}</span><button type="button" class="finsumgo" data-coprsum="${L.id}" aria-label="${esc(CO_PRSUM_GO[L.id])} 묶음 펼쳐 보기">자세히</button></li>`).join("");
+  const more = fold.hide ? `<button type="button" class="coprmore" data-coprmore="1" aria-expanded="${coPrSumOpen ? "true" : "false"}">${coPrSumMoreText(fold.hide, coPrSumOpen)}</button>` : "";
+  return `<div class="finsum coprsum${coPrSumOpen ? " coprop" : ""}" role="group" aria-label="저장된 시세 한눈 요약"><p class="finsumh"><b>한눈 요약</b> <small>아래 접힌 묶음의 대표 숫자 모음 · "자세히"를 누르면 그 묶음이 펼쳐짐</small></p><ul>${li}</ul>${more}`
     + `<p class="foot">아래 묶음과 같은 저장 일봉(분할 조정)으로 같은 셈을 한 값을 옮겨 적은 것입니다(새 셈 없음). 배당 더함 줄만 배당 자료를 씁니다. 지난 숫자를 모은 것이며 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p></div>`;
 }
+// ── 한눈 요약 접기 (2027-01-01 23:10 개발 작업, 목록 9 사용성 · 로드맵 J — 22:50 회차가 남긴 일) ──
+// 요약 줄이 13줄까지 늘어 휴대폰(390px)에서 한 화면을 넘는다. 줄이 CO_PRSUM_SHOW + 2(=8)줄 이상이면 처음 CO_PRSUM_SHOW(6)줄만 보이고
+// 나머지는 li.coprx(CSS 로 숨김), 아래 "나머지 N줄 더 보기" 버튼(button.coprmore[data-coprmore])으로 펼치고 "접기"로 다시 접는다.
+// 7줄이면 1줄만 숨기는 것은 의미가 없어 모두 보인다. 펼침 상태는 coPrSumOpen(화면 안 변수 — 다시 그려도 유지, 새로 열면 접힘).
+// 줄 순서 · 값 · "자세히"는 그대로. 숨긴 줄도 HTML 에 있어 찾기 · 읽어 주기 도구가 버튼을 눌러 펼칠 수 있다. 평가 · 추천 아님.
+const CO_PRSUM_SHOW = 6;
+let coPrSumOpen = false;
+function coPrSumFold(n) { const k = Number(n) || 0; return k >= CO_PRSUM_SHOW + 2 ? { show: CO_PRSUM_SHOW, hide: k - CO_PRSUM_SHOW } : { show: k, hide: 0 }; }
+function coPrSumMoreText(hide, open) { return open ? "접기 · 처음 " + CO_PRSUM_SHOW + "줄만" : "나머지 " + hide + "줄 더 보기"; }
+// 버튼 누름 → 상자 클래스(coprop)와 버튼 글자 · aria-expanded 만 바꿈(화면 전체를 다시 그리지 않음). 접을 때 상자가 화면 위로 지나가 있으면 상자 머리로 돌아감.
+function coPrSumToggle(btn) {
+  const box = btn && btn.closest ? btn.closest(".coprsum") : null; if (!box) return;
+  coPrSumOpen = !box.classList.contains("coprop");
+  box.classList.toggle("coprop", coPrSumOpen);
+  const hide = box.querySelectorAll("li.coprx").length;
+  btn.textContent = coPrSumMoreText(hide, coPrSumOpen); btn.setAttribute("aria-expanded", coPrSumOpen ? "true" : "false");
+  if (!coPrSumOpen) { const r = box.getBoundingClientRect(); if (r.top < 0) { const bar = document.getElementById("coJump"), off = bar && !bar.hidden ? bar.offsetHeight : 0; try { scrollTo({ top: Math.max(0, Math.round(scrollY + r.top - off - 6)) }); } catch (e) { /* 자리 그대로 */ } } }
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { CO_PRSUM_SHOW, coPrSumFold, coPrSumMoreText, coPrSumToggle, coPrSumSection });   // 2027-01-01 23:10
 // "자세히" → 그 묶음 제목(h3.cogrp)을 찾아 접혀 있으면 펼치고(cosub.js 머리글 누름과 같음) 바로가기 줄(cojump.js) 높이만큼 띄워 그 자리로 간다(finSumGo 와 같은 길)
 function coPrSumGo(id) {
   const want = CO_PRSUM_GO[id], box = typeof document !== "undefined" ? document.getElementById("xCoView") : null; if (!want || !box) return;
@@ -3557,6 +3578,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     if (esg) { etfSumGo(esg.dataset.etfsum); return; }
     const prg = e.target.closest("button[data-coprsum]");   // 2027-01-01 21:31 저장된 시세 한눈 요약 "자세히"
     if (prg) { coPrSumGo(prg.dataset.coprsum); return; }
+    const prm = e.target.closest("button[data-coprmore]");   // 2027-01-01 23:10 저장된 시세 한눈 요약 "더 보기 · 접기"
+    if (prm) { coPrSumToggle(prm); return; }
     const csg = e.target.closest("button[data-copsum]");   // 2027-01-01 15:31 같은 산업 · 섹터 한눈 요약 "자세히"
     if (csg) { coPsumGo(csg.dataset.copsum); return; }
     const ksg = e.target.closest("button[data-coksum]");   // 2027-01-01 15:51 같은 종류 ETF 한눈 요약 "자세히"
@@ -3618,6 +3641,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".finsum ul{list-style:none;margin:0;padding:0}.finsum li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:start;padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.55;font-variant-numeric:tabular-nums}"
     + ".finsum .finsumk{grid-column:1/-1;font-size:11.5px;color:var(--soft)}.finsum .finsumv{min-width:0;word-break:keep-all}.finsum .finsumv b{font-weight:600}.finsum .finsumv small{display:block;font-size:11.5px;color:var(--soft)}"
     + ".finsum button.finsumgo{font:inherit;font-size:12px;color:var(--text);background:none;border:1px solid var(--line);border-radius:999px;padding:4px 11px;min-height:32px;cursor:pointer;white-space:nowrap}.finsum .foot{margin:6px 0 0}"
+    // 2027-01-01 23:10 저장된 시세 한눈 요약 접기
+    + ".finsum.coprsum:not(.coprop) li.coprx{display:none}.finsum button.coprmore{display:block;width:100%;margin:2px 0 0;font:inherit;font-size:12.5px;color:var(--text);background:none;border:1px dashed var(--line);border-radius:10px;padding:7px 10px;min-height:40px;cursor:pointer}"
     // 2027-01-01 04:31 섹터 안에서 어디쯤인가(coSecDistSection)
     + ".codist{margin:6px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.codist .codrow{margin:8px 0 10px}.codist svg{display:block;width:100%;height:40px}"
     + ".codist .codcap{margin:0 0 3px;font-size:12.5px;line-height:1.5;color:var(--soft);font-variant-numeric:tabular-nums}.codist .codcap b{color:var(--ink);font-weight:600}.codist .codme{color:var(--ma5);white-space:nowrap}"
