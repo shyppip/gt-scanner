@@ -37,7 +37,20 @@ function calexText(list, o) {
   L.push("일정은 바뀔 수 있습니다. 경제 지표·연준·실적·휴장은 " + (o.updated || "기록 없음") + " 한국시간에 정리.", "출처: " + [...new Set(list.map(x => String(x.it.src || "출처 미확인")))].join(", "), CALEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { CALEX_FMTS, CALEX_SPANS, calexWhen, calexPick, calexText };
+// 2027-01-02 02:11 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — 기간 · 거르기 말 앞 2개(나머지는 "외 N개 조건") · 건수.
+// 예: "미국 증시 일정 · 앞으로 7일 · 관심종목만 · 5건" / 건수 0 이면 건수 빠짐
+function calexShareTitle(span, words, n) {
+  const c = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim(), w = (Array.isArray(words) ? words : []).map(c).filter(Boolean), k = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0, sp = c(span);
+  const parts = ["미국 증시 일정"]; if (sp) parts.push(sp); parts.push.apply(parts, w.slice(0, 2)); if (w.length > 2) parts.push("외 " + (w.length - 2) + "개 조건"); if (k) parts.push(k + "건");
+  return parts.join(" · ");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". secexport.js sexpShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function calexShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { CALEX_FMTS, CALEX_SPANS, calexWhen, calexPick, calexText, calexShareTitle, calexShareOutcome };
 
 let calexPaint = () => {};
 if (typeof document !== "undefined") (() => {
@@ -51,27 +64,46 @@ if (typeof document !== "undefined") (() => {
   const seg = (label, opts, get, put) => { const g = mk("div", "", "seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
     opts.forEach(([v, w]) => { const b = mk("button", "", "", w); b.setAttribute("aria-pressed", String(v === get())); b.addEventListener("click", () => { put(v); [...g.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); say.textContent = ""; fill(); }); g.appendChild(b); }); return g; };
   const ta = mk("textarea", "calexText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글");
-  const acts = mk("div", "", "calexa"), copy = mk("button", "calexCopy", "wbtn on", "복사"), note = mk("p", "calexNote", "wqnote");
-  acts.append(copy, say);
+  const acts = mk("div", "", "calexa"), copy = mk("button", "calexCopy", "wbtn on", "복사"), share = mk("button", "calexShare", "wbtn", "앱으로 보내기"), note = mk("p", "calexNote", "wqnote");
+  acts.append(copy, share, say);
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+  let cur = { span: "", words: [], n: 0 };
   panel.append(seg("형식", CALEX_FMTS, () => fmt, v => { fmt = v; }), seg("언제까지", CALEX_SPANS, () => days, v => { days = v; }), ta, acts, note);
   box.append(btn, panel);
 
   function fill() {
     if (panel.hidden || !opt) return;
     const now = Date.now(), list = calexPick(entries, days, now);
-    const t = calexText(list, { fmt, words: opt.words, span: days ? "앞으로 " + days + "일" : "남은 일정 모두", stars: opt.stars, updated: opt.updated, now });
+    const span = days ? "앞으로 " + days + "일" : "남은 일정 모두", t = calexText(list, { fmt, words: opt.words, span, stars: opt.stars, updated: opt.updated, now });
+    cur = { span, words: opt.words, n: list.length };
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; ta.hidden = !t; copy.disabled = !t;
+    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; ta.hidden = !t; copy.disabled = share.disabled = !t;
     note.textContent = !t ? "이 기간에는 조건에 맞는 일정이 없습니다. 기간을 늘리거나 위의 거르기를 바꿔 보세요."
       : "위에서 고른 조건(" + opt.words.join(" · ") + ") " + entries.length + "건 가운데 " + list.length + "건" + (fmt === "csv" ? " · 표 프로그램에 붙여 넣을 때. 설명과 출처까지 들어가고, 없는 값은 빈칸" : " · 날짜별로 묶은 글. 출처와 정리 시각이 함께 들어감") + " · 시장이 본 확률(Kalshi)은 빠짐";
   }
   calexPaint = (parent, list, o) => { entries = list; opt = o; if (list.length) { parent.appendChild(box); fill(); } };
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? "일정 내보내기 ▾" : "일정 내보내기 접기 ▴"; say.textContent = ""; fill(); });
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 02:11): 글상자와 같은 글(고른 형식 · 기간 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: calexShareTitle(cur.span, cur.words, cur.n), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = calexShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
   if (typeof currentTab !== "undefined" && currentTab === "calendar" && onShow.calendar) onShow.calendar();
 })();
