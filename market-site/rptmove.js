@@ -10,6 +10,7 @@
 // 2026-12-28 18:31 개발 작업: 기준일 뒤 저장 종가가 아직 없는 종목(0거래일)은 "0.0%" 대신 "—"와 한 줄("$66.09(12/17 브리핑 기준가) · 그 뒤 저장 종가 아직 없음").
 //   전에는 저장 일봉이 기준일에서 멈춰 있으면 다섯 종목 모두 "0.0% · 기준일 뒤 0거래일"로 보여 "안 움직였다"로 읽혔다(실은 셀 값이 없음).
 //   글로 복사(rpmText)도 같은 뜻으로 — 판정은 rpmNone(M).
+// 2027-01-02 05:11 개발 작업: "글로 복사" 옆 "앱으로 보내기"(휴대폰 공유 창) — 같은 글(rpmText)을 navigator.share 로. 닫으면 취소 알림, 막히면 같은 글을 대신 복사(rpmShareTitle · rpmShareOutcome).
 // 과거 기록을 셈한 것일 뿐 새 점수 · 순위 · 앞으로의 움직임이 아니다. 줄 순서는 브리핑에 적힌 순서 그대로.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -91,7 +92,21 @@
     out.push("본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
     return out.join("\n");
   }
-  const RPM = { rpmBaseDay, rpmDaysBetween, rpmMove, rpmNone, rpmBench, rpmText };
+  // (2027-01-02 05:11 개발 작업) "앱으로 보내기" 공유 창 제목 — "브리핑 뒤 움직임 · 브리핑 2026-12-17 · 종목 후보 5개"
+  //   day 가 YYYY-MM-DD 가 아니면 브리핑 날짜 칸 빠짐, n 은 소수점 아래 버림 · 0 · 숫자 아님이면 개수 칸 빠짐. 세기만 함(새 판단 없음)
+  function rpmShareTitle(day, n) {
+    const parts = ["브리핑 뒤 움직임"], d = String(day == null ? "" : day).trim(), k = Math.floor(+n);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) parts.push("브리핑 " + d);
+    if (isFinite(k) && k > 0) parts.push("종목 후보 " + k + "개");
+    return parts.join(" · ");
+  }
+  // 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". rptetf.js rteShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+  function rpmShareOutcome(err) {
+    if (err == null) return "ok";
+    const n = typeof err === "string" ? err : err && err.name;
+    return n === "AbortError" ? "cancel" : "copy";
+  }
+  const RPM = { rpmBaseDay, rpmDaysBetween, rpmMove, rpmNone, rpmBench, rpmText, rpmShareTitle, rpmShareOutcome };
   if (typeof module !== "undefined" && module.exports) module.exports = RPM;
   if (typeof document === "undefined") return;
   window.RPM = RPM;
@@ -112,6 +127,7 @@
     + ".rpmsub{font-size:12.5px;color:var(--soft);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rpmwarn{font-size:12.5px;color:var(--warn,#e0a83a)}"
     + ".rpmnote{margin:0;font-size:12px;color:var(--muted)}"
     + ".rpmcp{display:flex;flex-direction:column;gap:6px}.rpmcp button{align-self:flex-start;min-height:40px}"
+    + ".rpmacts{display:flex;flex-wrap:wrap;gap:8px}.rpmacts button[hidden]{display:none!important}"
     + ".rpmcpw{display:flex;flex-direction:column;gap:4px;min-width:0}.rpmcpw textarea{width:100%;box-sizing:border-box;min-height:120px;font-size:12px;white-space:pre-wrap}"
     + ".rpmsay{margin:0;font-size:12px;color:var(--soft)}"
     + "@media (min-width:820px){.rpmlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}}";
@@ -179,7 +195,11 @@
     const cw = mk("div", "rpmcpw"); cw.hidden = true;
     const ta = mk("textarea"); ta.readOnly = true; ta.rows = 8; ta.setAttribute("aria-label", "브리핑 뒤 움직임 글");
     cw.appendChild(ta); cw.appendChild(mk("p", "rpmsay"));
-    cp.appendChild(cb); cp.appendChild(cw); box.appendChild(cp);
+    const sb = mk("button", "wbtn", "앱으로 보내기"); sb.type = "button"; sb.dataset.rpm = "share";
+    sb.title = "같은 글을 휴대폰 공유 창으로 메모 · 메신저 앱에 보냅니다";
+    sb.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";
+    const acts = mk("div", "rpmacts"); acts.appendChild(cb); acts.appendChild(sb);
+    cp.appendChild(acts); cp.appendChild(cw); box.appendChild(cp);
     box.appendChild(mk("p", "rpmnote", "단순 종가 등락률(배당 미포함)입니다. 종목 줄 머리를 누르면 그 종목 차트가 열립니다. 브리핑 기준가는 브리핑에 적힌 값, 종가는 이 화면에 저장된 일별 시세" + (!endLo ? "" : endLo === endHi ? "(마지막 날 " + md(endLo) + ")" : "(종목마다 마지막 날이 다름: " + md(endLo) + " ~ " + md(endHi) + ")") + "입니다. 지나간 기록일 뿐이며 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않습니다."));
     return box;
   }
@@ -195,21 +215,43 @@
     banner.after(box);
   }
 
-  async function rpmCopy(box) {
-    const cw = box && box.querySelector(".rpmcpw"); if (!cw || typeof R === "undefined" || !R.data) return;
+  // 글상자에 글을 채우고 {ta, say, t} 를 돌려줌(복사 · 보내기가 같은 글을 씀)
+  function rpmFill(box) {
+    const cw = box && box.querySelector(".rpmcpw"); if (!cw || typeof R === "undefined" || !R.data) return null;
     const ta = cw.querySelector("textarea"), say = cw.querySelector(".rpmsay");
     const getLive = sym => { try { return typeof window.watchNowGet === "function" ? window.watchNowGet(sym) : null; } catch (e) { return null; } };
     const t = rpmText(R.data, sym => (books[sym] ? books[sym].rows : null), todayKst(), getLive, Date.now());
     cw.hidden = false; ta.value = t; ta.scrollTop = 0;
-    if (!t) { say.textContent = "글로 만들 종목 값이 없습니다(저장 일봉이 있는 종목이 없음)."; return; }
+    return { ta, say, t };
+  }
+  // 클립보드 → 막히면 글상자 선택 후 execCommand. 복사 · 보내기(대신 복사)가 같이 씀
+  async function copyRaw(ta, t) {
     let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
-    say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
+    return ok;
+  }
+  async function rpmCopy(box) {
+    const f = rpmFill(box); if (!f) return;
+    if (!f.t) { f.say.textContent = "글로 만들 종목 값이 없습니다(저장 일봉이 있는 종목이 없음)."; return; }
+    const ok = await copyRaw(f.ta, f.t);
+    f.say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
+  }
+  // 앱으로 보내기: 복사와 같은 글을 글상자에도 보여 주고 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  async function rpmShare(box) {
+    const f = rpmFill(box); if (!f) return;
+    if (!f.t) { f.say.textContent = "보낼 종목 값이 없습니다(저장 일봉이 있는 종목이 없음)."; return; }
+    const d = R.data; let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: rpmShareTitle(d.date_kst, Array.isArray(d.stocks) ? d.stocks.length : 0), text: f.t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = rpmShareOutcome(err);
+    if (r === "ok") { f.say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; return; }
+    if (r === "cancel") { f.say.textContent = "보내기를 취소했습니다."; return; }
+    const ok = await copyRaw(f.ta, f.t);
+    f.say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
   }
   document.addEventListener("click", e => {
-    const b = e.target.closest && e.target.closest('button[data-rpm="copy"]'); if (!b) return;
-    rpmCopy(b.closest(".rpm"));
+    const b = e.target.closest && e.target.closest('button[data-rpm]'); if (!b || !b.closest(".rpm")) return;
+    if (b.dataset.rpm === "copy") rpmCopy(b.closest(".rpm")); else if (b.dataset.rpm === "share") rpmShare(b.closest(".rpm"));
   });
 
   const host = document.getElementById("reportBody");
