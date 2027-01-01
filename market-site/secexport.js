@@ -170,7 +170,21 @@ function secExpText(kind, rows, fmt, o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SEXP_FMTS, sexpMvLine, sexpVolLine, sexpDvTopLine, sexpDvTopCells, SEXP_DVTOP_N, sexpPct, sexpIqrCells, sexpIqrLine, SEXP_REL_NOTE, sexpRelHas, sexpRelCells, sexpBrdSec, sexpBrdLines, sexpBrdDaily, sexpTurnLines, sexpWidOf, sexpWidLine, sexpWidDaily, secExpText };
+// 2027-01-02 01:50 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — 묶음 종류 · 지금 정렬 · 묶음 수. 날짜별 표는 그 표 이름만.
+// 예: "섹터 비교 표 · 5거래일 수익률 높은 순 · 12개 묶음" / "테마 비교 표 · 8개 테마" / fmt "brd" → "시장 폭 날짜별" / "wid" → "섹터별 폭 날짜별"
+function sexpShareTitle(kind, fmt, sort, n) {
+  const th = kind === "theme", s = String(sort == null ? "" : sort).replace(/\s+/g, " ").trim(), k = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  if (fmt === "brd") return "시장 폭 날짜별";
+  if (fmt === "wid") return (th ? "테마" : "섹터") + "별 폭 날짜별";
+  return (th ? "테마" : "섹터") + " 비교 표" + (s ? " · " + s : "") + (k ? " · " + k + (th ? "개 테마" : "개 묶음") : "");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". xexport.js xexShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function sexpShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { sexpShareTitle, sexpShareOutcome, SEXP_FMTS, sexpMvLine, sexpVolLine, sexpDvTopLine, sexpDvTopCells, SEXP_DVTOP_N, sexpPct, sexpIqrCells, sexpIqrLine, SEXP_REL_NOTE, sexpRelHas, sexpRelCells, sexpBrdSec, sexpBrdLines, sexpBrdDaily, sexpTurnLines, sexpWidOf, sexpWidLine, sexpWidDaily, secExpText };
 
 let secExpPaint = () => {};
 if (typeof document !== "undefined") (() => {
@@ -184,8 +198,10 @@ if (typeof document !== "undefined") (() => {
   const seg = mk("div", "", "seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "내보낼 모양");
   SEXP_FMTS.forEach(([v, w]) => { const b = mk("button", "", "", w); b.dataset.sexf = v; b.setAttribute("aria-pressed", String(v === fmt)); b.addEventListener("click", () => { fmt = v; [...seg.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); fill(); }); seg.appendChild(b); });
   const ta = mk("textarea", "sexText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글");
-  const acts = mk("div", "", "sexa"), copy = mk("button", "sexCopy", "wbtn on", "복사"), note = mk("p", "sexNote", "wqnote");
-  acts.append(copy, say); panel.append(seg, ta, acts, note); box.append(btn, panel);
+  const acts = mk("div", "", "sexa"), copy = mk("button", "sexCopy", "wbtn on", "복사"), share = mk("button", "sexShare", "wbtn", "앱으로 보내기"), note = mk("p", "sexNote", "wqnote");
+  acts.append(copy, share, say);
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+  let cur = { fmt: "text", sort: "", n: 0 }; panel.append(seg, ta, acts, note); box.append(btn, panel);
   function fill() {
     if (panel.hidden || !now) return;
     const brd = typeof brdNow !== "undefined" ? brdNow : null;
@@ -197,7 +213,8 @@ if (typeof document !== "undefined") (() => {
     const wd = fmt === "wid" && wid ? sexpWidDaily(wid, th, now.rows.map(r => [r.id, nameOf(r)])) : null;
     const t = fmt === "wid" ? (wd ? wd.csv : "") : fmt === "brd" ? (brd ? sexpBrdDaily(brd) : "") : secExpText(now.kind, now.rows, fmt, { name: nameOf, sort: op ? op.textContent : "", all: now.all, stocks: now.stocks, left: now.left, date: S ? S.as_of : null, capDate: asOfText(u), source: src, brd, turn, turnG: turn ? SCT_GROUPS : null, wid });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    ta.style.whiteSpace = fmt === "text" ? "pre-wrap" : "pre"; copy.disabled = !t;
+    ta.style.whiteSpace = fmt === "text" ? "pre-wrap" : "pre"; copy.disabled = share.disabled = !t;
+    cur = { fmt, sort: op ? op.textContent : "", n: now.rows.length };
     if (fmt === "brd") { note.textContent = brd ? "시장 폭 칸에서 고른 기간(" + (brd.span ? "3개월" : "전체") + ") " + (t.split("\n").length - 1) + "거래일 · " + brd.D.as_of + " 종가까지 · 표 프로그램에 붙여 넣을 때. ad_line = 등락선, 비율은 %. 지금 지수에 든 종목으로 지난날까지 셈해 지난 비율이 실제보다 높게 나올 수 있습니다. 출처: Alpaca SIP 일봉(분할 조정 · 배당 미반영)" : "시장 폭 자료가 아직 없습니다. 위 시장 폭 칸이 보인 뒤 다시 눌러 주세요."; return; }
     if (fmt === "wid") { note.textContent = wd ? "날마다 종가가 " + wid.ma + "일선 위인 종목 비율(%) — 전체와 " + (th ? "테마 " : "섹터 ") + wd.cols + "개, " + wd.days + "거래일 · " + wid.D.as_of + " 종가까지. 50일선 · 200일선은 위 '섹터 · 테마별 폭' 칸에서 고른 것을 따릅니다." + (wd.few.length ? " 셀 수 있는 종목이 " + SEXP_FEW + "개보다 적어 뺀 " + (th ? "테마" : "섹터") + ": " + wd.few.join(", ") + "." : "") + " 지금 지수에 든 종목으로 지난날까지 셈해 지난 비율이 실제보다 높게 나올 수 있습니다. 앞으로의 방향을 뜻하지 않습니다. 출처: Alpaca SIP 일봉(분할 조정 · 배당 미반영)" : "섹터 · 테마별 폭 자료가 아직 없습니다. 위 '섹터 · 테마별 폭' 칸이 보인 뒤 다시 눌러 주세요."; return; }
     note.textContent = "지금 정렬 그대로 " + (now.kind === "theme" ? "테마 " : "섹터 묶음 ") + now.rows.length + "개 · " + (S ? S.as_of + " 종가 기준 · 실시간 아님" : "시세 요약이 없어 수익률 · 등락 흐름은 빠짐")
@@ -213,10 +230,26 @@ if (typeof document !== "undefined") (() => {
     box.hidden = !rows.length; fill();
   };
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? "비교 표 내보내기 ▾" : "비교 표 내보내기 접기 ▴"; say.textContent = ""; fill(); });
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 01:50): 글상자와 같은 글(고른 모양 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: sexpShareTitle(now && now.kind, cur.fmt, cur.sort, cur.n), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = sexpShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
 })();
