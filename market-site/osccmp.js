@@ -1,0 +1,147 @@
+// osccmp.js — 비교 탭 "RSI · 볼린저 밴드" 칸 안, "MFI 14" 작은 표(mfzcmp.js) 바로 아래에 붙는 작은 표 "스토캐스틱 · CCI · SAR · 같은 종목" (2027-01-02 07:32 개발 작업).
+// 07:15 회차 기록의 남은 일 "stochzone · sarzone · ccizone 은 비교 탭 견주기 칸이 아직 없음"을 끝낸다. zonecmp.js · mfzcmp.js · 세 차트 칸 js 는 고치지 않는다.
+// 관심종목(또는 위에서 고른 종목)마다 지금 스토캐스틱 %K(14·3·3) · CCI 20 · 파라볼릭 SAR 방향을 한 줄에 놓고, 각 구간(또는 방향)이 며칠째인지,
+// 고른 기간(위 RSI 표의 1년 · 전체 단추 그대로) 안에서 세 지표의 "되돌아 넘은 날 · 뒤집힌 날" 가운데 가장 최근 것이 무엇이고 며칠 전인지를 보인다.
+// 셈은 차트 탭 세 칸(stochzone.js skzTable · ccizone.js cczTable · sarzone.js pszTable)을 그대로 부른다 — 두 화면 값이 늘 같다. 새 셈 없음.
+// 줄 차례는 바로 위 RSI · 밴드 표에 지금 보이는 차례(값 순일 뿐 순위가 아님). 그 표가 없으면 내 순서.
+// 가격은 저장된 확정 일봉. 커넥터 · db 는 부르지 않는다. 14·3·3 · 20·80 · CCI 20 · ±100 · SAR 0.02/0.2 는 관습값 고정(고정 규칙 7-9).
+// 세 지표는 같은 가격 기록에서 나와 서로 겹친다(고정 규칙 8) — 따로 센 근거가 아니며 합산 점수 · 순위를 만들지 않는다. 지금 위치를 잰 것일 뿐 신호 · 확률 · 예측 · 매수 · 매도 판단이 아니다.
+// 글자는 textContent 로만 넣는다. stochzone.js · ccizone.js · sarzone.js · zonecmp.js · mfzcmp.js · compare.js 다음에 불러온다. oscRow · oscLast · oscOrder · oscCount 는 node 로 테스트할 수 있다.
+const OSC_CARDS = { k: "스토캐스틱이 20 · 80 을 벗어난 날 뒤", c: "CCI 가 ±100 을 되돌아 넘은 날 뒤", s: "파라볼릭 SAR 이 뒤집힌 날 뒤" };
+const OSC_EVT = { kup: "%K 20 위로", kdown: "%K 80 아래로", cup: "CCI −100 위로", cdown: "CCI +100 아래로", sup: "SAR 오름 전환", sdown: "SAR 내림 전환" };
+// 세 표(T = skzTable · cczTable · pszTable 결과)에서 가장 최근 사건 하나. 같은 날이면 k → c → s 차례. 없으면 null
+function oscLast(K, C, S) {
+  const L = [["k", K], ["c", C], ["s", S]], out = [];
+  L.forEach(([p, T]) => { if (!T || !T.ok) return; ["up", "down"].forEach(w => { const x = T[w]; if (x && x.last != null) out.push({ id: p + w, i: x.last, since: x.since, d: T.R[x.last].d, after: x.after }); }); });
+  if (!out.length) return null;
+  const ord = ["kup", "kdown", "cup", "cdown", "sup", "sdown"];
+  out.sort((a, b) => b.i - a.i || ord.indexOf(a.id) - ord.indexOf(b.id));
+  return out[0];
+}
+// 한 종목 한 줄. 세 표 가운데 셀 수 없는 것은 그 칸만 null(다른 칸은 그대로)
+function oscRow(sym, K, C, S) {
+  const r = { sym, k: null, kd: null, kz: null, krun: null, c: null, cz: null, crun: null, dir: null, srun: null, next: null, gap: null, date: null, from: null, total: null, last: null,
+    have: 0, need: null, kDate: null, cDate: null, sDate: null };
+  const ld = T => (T && T.ok ? T.R[T.R.length - 1].d : null);
+  [K, C, S].forEach(T => { if (T && T.R && T.R.length > r.have) r.have = T.R.length; if (T && !T.ok && T.need != null) r.need = Math.max(r.need || 0, T.need); });
+  if (K && K.ok && K.k != null) { r.k = K.k; r.kd = K.d; r.kz = K.zone; r.krun = K.run; r.kDate = ld(K); }
+  if (C && C.ok && C.v != null) { r.c = C.v; r.cz = C.zone; r.crun = C.run; r.cDate = ld(C); }
+  if (S && S.ok && S.dir) { r.dir = S.dir; r.srun = S.run; r.next = S.next; r.gap = S.gap; r.sDate = ld(S); }
+  const T0 = [K, C, S].find(T => T && T.ok); if (T0) { r.date = ld(T0); r.from = T0.R[T0.from].d; r.total = T0.total; }
+  r.last = oscLast(K, C, S);
+  return r;
+}
+// 줄 차례: want(위 표의 차례, 티커 목록)에 있는 것은 그 차례, 없는 것은 원래 차례로 뒤에. 입력은 바꾸지 않는다
+function oscOrder(rows, want) {
+  const w = Array.isArray(want) ? want : [], at = s => { const i = w.indexOf(s); return i < 0 ? Infinity : i; };
+  return rows.map((x, i) => ({ x, i, k: at(x.sym) })).sort((a, b) => (a.k === b.k ? 0 : a.k < b.k ? -1 : 1) || a.i - b.i).map(o => o.x);
+}
+// 구간마다 종목 목록(센 종목만). 합산 · 점수 없음
+function oscCount(rows) {
+  const pick = (f) => rows.filter(f).map(x => x.sym);
+  return { nk: rows.filter(x => x.k != null).length, kHi: pick(x => x.kz === "hi"), kLo: pick(x => x.kz === "lo"),
+    nc: rows.filter(x => x.c != null).length, cHi: pick(x => x.cz === "hi"), cLo: pick(x => x.cz === "lo"),
+    ns: rows.filter(x => x.dir != null).length, sUp: pick(x => x.dir === 1), sDn: pick(x => x.dir === -1),
+    no: pick(x => x.k == null && x.c == null && x.dir == null) };
+}
+if (typeof module !== "undefined") module.exports = { OSC_CARDS, OSC_EVT, oscLast, oscRow, oscOrder, oscCount };
+
+if (typeof document !== "undefined" && typeof onShow !== "undefined") (function () {
+  const make = (tag, text, cls) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+  const $id = id => document.getElementById(id), ymd = d => d.slice(2).replace(/-/g, "/");
+  const zk = z => (z === "hi" ? "80 이상" : z === "lo" ? "20 이하" : "20~80"), zc = z => (z === "hi" ? "+100 이상" : z === "lo" ? "−100 이하" : "±100 안");
+  const sgn = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
+  // RSI · 밴드 칸(#cmpZonBox) 안, MFI 작은 표(#cmpZonMfi, 없으면 #cmpZonWrap) 바로 아래에 한 번 만든다. 그 칸이 아직 없으면 null
+  function box() {
+    const zb = $id("cmpZonBox"), wrap = $id("cmpZonWrap"); if (!zb || !wrap) return null;
+    let b = $id("cmpZonOsc");
+    if (!b) {
+      b = make("div"); b.id = "cmpZonOsc"; b.setAttribute("role", "region"); b.setAttribute("aria-label", "스토캐스틱 · CCI · SAR 견주기");
+      const st = make("style"), T = "#cmpOscTable";
+      st.textContent = "#cmpZonOsc{display:flex;flex-direction:column;gap:8px}#cmpZonOsc[hidden]{display:none}#cmpZonOsc h3{margin:6px 0 0;font-size:14px;color:var(--ink)}"
+        + T + "{width:100%;table-layout:fixed}" + T + " th," + T + " td{white-space:nowrap}" + T + " thead th{font-size:11.5px;line-height:1.3;color:var(--soft);font-weight:500;text-align:right;padding:8px 6px 8px 0;vertical-align:bottom;white-space:normal;word-break:keep-all}"
+        + T + " thead th small{display:block;font-size:10.5px;color:var(--muted);font-weight:400}" + T + " thead th:first-child{width:17%;text-align:left;padding-left:8px}" + T + " thead th:nth-child(2){width:19%}" + T + " thead th:nth-child(3){width:19%}" + T + " thead th:nth-child(4){width:20%}"
+        + T + " tbody th{vertical-align:top}" + T + " tbody th .go{padding:9px 2px 9px 6px;gap:4px}" + T + " td{padding:9px 6px 9px 0;font-size:13px;vertical-align:top;text-align:right}" + T + " td.osccon{font-weight:700}"
+        + T + " td small{display:block;font-family:var(--body);font-size:10.5px;font-weight:400;color:var(--muted);line-height:1.4;white-space:normal;word-break:keep-all}" + T + " td small.osczone{color:var(--soft)}" + T + " td.osccon small.osczone{color:var(--ma5);font-weight:600}"
+        + T + " td.osclast{text-align:left;font-family:var(--body);font-size:12px;white-space:normal;word-break:keep-all;line-height:1.35}"
+        + T + " td.soft{color:var(--muted);font-family:var(--body);font-size:12px;white-space:normal;text-align:left}"
+        + "#cmpOscGo{display:flex;flex-wrap:wrap;gap:6px}"
+        + "@media (max-width:379px){" + T + " tbody th .go{padding-left:3px;font-size:12px}" + T + " td{font-size:12px;padding-right:4px}" + T + " td small{font-size:10px}" + T + " thead th{padding-right:4px}}";
+      b.appendChild(st);
+      b.appendChild(make("h3", "스토캐스틱 · CCI · SAR · 같은 종목"));
+      const sum = make("p", null, "foot"); sum.id = "cmpOscSum"; sum.setAttribute("role", "status"); b.appendChild(sum);
+      const w = make("div", null, "tbl"); w.id = "cmpOscWrap"; const t = make("table"); t.id = "cmpOscTable";
+      t.setAttribute("aria-label", "종목별 지금 스토캐스틱 %K · CCI 20 · 파라볼릭 SAR 방향과 며칠째인지, 기간 안 가장 최근에 되돌아 넘은 날 · 뒤집힌 날"); w.appendChild(t); b.appendChild(w);
+      const go = make("div"); go.id = "cmpOscGo"; b.appendChild(go);
+      const ft = make("p", null, "foot"); ft.id = "cmpOscFoot"; b.appendChild(ft);
+      b.addEventListener("click", e => { const o = e.target.closest("button[data-oscgo]"); if (o) goRow(o.dataset.oscgo, o.dataset.osck || "k"); });
+    }
+    const anchor = $id("cmpZonMfi") && $id("cmpZonMfi").parentNode === zb ? $id("cmpZonMfi") : wrap;
+    if (b.parentNode !== zb || b.previousElementSibling !== anchor) anchor.after(b);
+    return b;
+  }
+  // 그 종목 차트 탭의 칸(k 스토캐스틱 · c CCI · s SAR)으로. 찾기 길이 없으면 차트 탭만 연다
+  function goRow(sym, k) {
+    if (!sym) return;
+    if (typeof window.qfGo !== "function" || (typeof books !== "undefined" && !books[sym])) { openChart(sym); return; }
+    try { window.qfGo(sym + ">chart:" + (OSC_CARDS[k] || OSC_CARDS.k)); } catch (e) { openChart(sym); }
+  }
+  function spanNow() { const p = document.querySelector("#cmpZonSpan button[aria-pressed='true']"); const v = p ? +p.dataset.zncn : 252; return v === 0 || v === 252 ? v : 252; }
+  function orderNow() { return [].map.call(document.querySelectorAll("#cmpZonTable tbody button[data-znco]"), x => x.dataset.znco); }
+  const safe = (f, rows, n) => { try { return typeof f === "function" ? f(rows, n) : null; } catch (e) { return null; } };
+  function paint() {
+    if (typeof cmp === "undefined" || !cmp.ready || (typeof skzTable !== "function" && typeof cczTable !== "function" && typeof pszTable !== "function")) return;
+    const b = box(); if (!b) return;
+    const t = $id("cmpOscTable"), sum = $id("cmpOscSum"), foot = $id("cmpOscFoot"), gobar = $id("cmpOscGo"); t.textContent = ""; foot.textContent = ""; gobar.textContent = "";
+    const syms = cmpScopeNow(); if (!syms.length) { b.hidden = true; return; }
+    b.hidden = false;
+    const n = spanNow(), lab = n ? "최근 1년" : "저장된 전체";
+    const rows = oscOrder(syms.map(s => { const R = books[s].rows; return oscRow(s, safe(typeof skzTable === "function" ? skzTable : null, R, n), safe(typeof cczTable === "function" ? cczTable : null, R, n), safe(typeof pszTable === "function" ? pszTable : null, R, n)); }), orderNow());
+    const hr = make("tr");
+    [["종목", ""], ["%K", "지금 · 구간"], ["CCI 20", "지금 · 구간"], ["SAR", "방향 · 다음 자리"], ["가장 최근", "넘은 · 뒤집힌 날"]].forEach(h => {
+      const th = make("th"); th.scope = "col"; th.appendChild(document.createTextNode(h[0])); if (h[1]) th.appendChild(make("small", h[1])); hr.appendChild(th); });
+    t.appendChild(make("thead")).appendChild(hr); const tb = t.appendChild(make("tbody"));
+    rows.forEach(x => {
+      const tr = make("tr"), th = make("th"), go = make("button", null, "go"); th.scope = "row"; go.type = "button"; go.dataset.oscgo = x.sym; go.dataset.osck = x.last ? x.last.id[0] : "k";
+      go.title = x.sym + " 차트 탭 " + (x.last ? OSC_CARDS[x.last.id[0]] : OSC_CARDS.k) + " 칸에서 보기"; go.setAttribute("aria-label", go.title);
+      const dot = make("i"); dot.style.background = cmpColor(x.sym); go.appendChild(dot); go.appendChild(document.createTextNode(x.sym)); th.appendChild(go); tr.appendChild(th); tb.appendChild(tr);
+      if (x.k == null && x.c == null && x.dir == null) { const td = make("td", "고가 · 저가가 있는 저장 일봉이 " + x.have + "일뿐이라 아직 셀 수 없음" + (x.need ? "(" + x.need + "일부터)" : ""), "soft"); td.colSpan = 4; tr.appendChild(td); return; }
+      if (x.k == null) tr.appendChild(make("td", "–", "num")); else {
+        const on = x.kz !== "mid", td = make("td", x.k.toFixed(1), "num" + (on ? " osccon" : "")); td.appendChild(make("small", zk(x.kz) + " " + x.krun + "일째", "osczone"));
+        td.title = "스토캐스틱 슬로우 %K " + x.k.toFixed(2) + (x.kd != null ? " · %D " + x.kd.toFixed(2) : "") + " (" + ymd(x.kDate) + ")"; tr.appendChild(td); }
+      if (x.c == null) tr.appendChild(make("td", "–", "num")); else {
+        const on = x.cz !== "mid", td = make("td", sgn(x.c), "num" + (on ? " osccon" : "")); td.appendChild(make("small", zc(x.cz) + " " + x.crun + "일째", "osczone"));
+        td.title = "CCI 20 " + x.c.toFixed(2) + " (" + ymd(x.cDate) + ")"; tr.appendChild(td); }
+      if (x.dir == null) tr.appendChild(make("td", "–", "num")); else {
+        const td = make("td", (x.dir === 1 ? "오름" : "내림") + " " + x.srun + "일", "num"); td.appendChild(make("small", "다음 " + (x.gap >= 0 ? "−" : "+") + Math.abs(x.gap).toFixed(1) + "%", "osczone"));
+        td.title = "다음 거래일 SAR " + x.next.toFixed(2) + " · 마지막 종가에서 " + (x.gap >= 0 ? "아래 " : "위 ") + Math.abs(x.gap).toFixed(1) + "% (" + ymd(x.sDate) + ")"; tr.appendChild(td); }
+      const tl = make("td", null, "osclast");
+      if (!x.last) tl.textContent = lab + " 안 없음"; else {
+        tl.textContent = OSC_EVT[x.last.id]; tl.appendChild(make("small", x.last.since === 0 ? ymd(x.last.d) + " · 마지막 날" : ymd(x.last.d) + " · " + x.last.since + "거래일 전" + (x.last.after != null ? " · 뒤 " + sgn(x.last.after) + "%" : "")));
+        tl.title = ymd(x.last.d) + " " + OSC_EVT[x.last.id] + (x.last.after != null ? " — 그날 종가에서 마지막 종가까지 " + sgn(x.last.after) + "%" : ""); }
+      tr.appendChild(tl);
+    });
+    const C = oscCount(rows), last = rows.map(x => x.date).filter(Boolean).sort().pop(), names = L => (L.length ? "(" + L.join("·") + ")" : "");
+    sum.textContent = !(C.nk || C.nc || C.ns) ? "세 지표를 셀 수 있는 종목이 없습니다." : (last ? ymd(last) + " 일봉 기준 " : "")
+      + "%K 80 이상 " + C.kHi.length + "개" + names(C.kHi) + " · 20 이하 " + C.kLo.length + "개" + names(C.kLo) + " / " + C.nk + "개. "
+      + "CCI +100 이상 " + C.cHi.length + "개" + names(C.cHi) + " · −100 이하 " + C.cLo.length + "개" + names(C.cLo) + " / " + C.nc + "개. "
+      + "SAR 오름 쪽 " + C.sUp.length + "개 · 내림 쪽 " + C.sDn.length + "개" + names(C.sDn) + " / " + C.ns + "개.";
+    // 칸 바로가기: 지금 보는 종목(없으면 첫 줄) 차트 탭 세 칸
+    const first = rows.find(x => x.k != null || x.c != null || x.dir != null);
+    if (first) [["k", "스토캐스틱 칸"], ["c", "CCI 칸"], ["s", "SAR 칸"]].forEach(([k, t2]) => {
+      const bt = make("button", first.sym + " " + t2, "wbtn"); bt.type = "button"; bt.dataset.oscgo = first.sym; bt.dataset.osck = k; bt.title = first.sym + " 차트 탭 \"" + OSC_CARDS[k] + "\" 칸으로"; gobar.appendChild(bt); });
+    const odd = rows.filter(x => x.date && last && x.date !== last), short = rows.filter(x => x.total != null && n && x.total < n);
+    foot.textContent = (odd.length ? "마지막 거래일이 다른 종목: " + odd.map(x => x.sym + " " + ymd(x.date)).join(", ") + ". " : "")
+      + (short.length ? "기록이 1년보다 짧아 저장된 날만 센 종목: " + short.map(x => x.sym + " " + x.total + "일").join(", ") + ". " : "")
+      + "%K = 스토캐스틱 슬로우 14 · 3 · 3(최근 14거래일 고가 · 저가 범위 안 종가 자리를 3일 평균, 0~100). CCI 20 = 대표 가격((고가 + 저가 + 종가) ÷ 3)이 20일 평균에서 떨어진 정도를 평균 편차 × 0.015 로 나눈 값. "
+      + "SAR = 파라볼릭 SAR(와일더, 0.02 · 최대 0.2) — \"오름\"은 점이 가격 아래, \"내림\"은 위에 있다는 뜻, \"다음\"은 다음 거래일 SAR 이 마지막 종가에서 떨어진 거리(−는 아래). \"일째\" = 마지막 거래일까지 같은 구간(방향)이 이어진 거래일 수. "
+      + "\"가장 최근\" = " + lab + "(위 RSI 표의 1년 · 전체 단추와 같은 기간) 안에서 %K 가 20 · 80 을 되돌아 넘은 날, CCI 가 ±100 을 되돌아 넘은 날, SAR 이 뒤집힌 날 가운데 가장 늦은 하나와 그날 종가에서 마지막 종가까지 등락(배당 미반영). "
+      + "셈은 차트 탭 세 칸과 같은 함수이고, 그날 뒤 5 · 10 · 20거래일 움직임 표는 종목 이름(가장 최근 사건의 칸으로) 또는 아래 단추로 가서 봅니다. 줄 차례는 위 RSI · 밴드 표에 지금 보이는 차례(값 순일 뿐 순위가 아님). "
+      + "세 지표와 RSI · MFI 는 모두 같은 가격 기록에서 나와 서로 겹치므로 따로 센 근거가 아니며, 종목끼리도 같이 움직여 \"N개\"는 서로 독립인 셈이 아닙니다. 기준값은 널리 쓰는 관습값으로 고정했습니다. "
+      + "가격: 저장된 확정 일봉(분할 조정, 배당 미반영). 지금 위치를 잰 것일 뿐 앞으로의 방향이나 확률이 아니며 매수 · 매도 추천이 아닙니다.";
+  }
+  const later = () => { if (currentTab === "compare") { try { paint(); } catch (e) { /* 이 표가 실패해도 위 표들은 그대로 */ } } };
+  const prev = onShow.compare; onShow.compare = function () { if (prev) prev(); later(); };
+  document.addEventListener("click", e => { if (!e.target.closest) return; if (e.target.closest("[data-cscope],#cmpPick,#cmpZonSpan button,#cmpZonTable thead button")) setTimeout(later, 0); });
+  document.addEventListener("books-ready", () => setTimeout(later, 0));
+})();
