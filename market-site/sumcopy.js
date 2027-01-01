@@ -1,0 +1,94 @@
+// sumcopy.js — 기업 · ETF 정보(시장 탐색 "종목 정보") 의 "한눈 요약" 상자마다 "이 요약 글로 복사" 단추 (2027-01-01 23:31 개발 작업, 목록 9 사용성 · 로드맵 J).
+// 까닭: 기업 정보 화면에는 한눈 요약 상자가 여섯 종류(저장된 시세 · 재무 · 같은 산업 · 섹터 · 이 종목을 담은 ETF · ETF · 같은 종류 ETF) 있지만,
+//       그 숫자를 메모 · 블로그 · 쓰레드 글에 옮기려면 손으로 베껴야 했다(재무 표 내보내기 coexport.js 는 분기 · 연간 표만 내보냄).
+// 하는 일: #xCoView 안의 div.finsum 상자마다 목록(ul) 바로 뒤에 div.sumcp(단추 button.sumcpbtn + 알림 span.sumcpsay)를 넣는다.
+//   누르면 그 상자의 줄(li 의 .finsumk 이름 · .finsumv 값)을 화면 글자 그대로 모아 글로 만들어 복사한다. 접혀서 안 보이는 줄(li.coprx)도 모두 넣는다.
+//   <br> 은 " / ", 작은 글(small)은 괄호 "( … )" 로 바꾼다. 상자 아래 설명 줄(p.foot, 출처 · 셈 방법)과 복사 시각(KST) · 투자 안내 문구를 끝에 붙인다.
+//   새 계산 · 저장 · 외부 호출 없음(화면에 이미 있는 글자만 모음). 평가 · 전망 · 추천 아님.
+// 화면에 붙이는 법: company.js 가 #xCoView 를 innerHTML 로 다시 그릴 때마다(MutationObserver, subtree) 단추가 없는 상자에만 넣는다.
+//   단추는 상자 안에 있어 cowide.js(넓은 화면 두 단)가 상자를 옮겨도 따라간다. h2 · h3 · p.foot 를 만들지 않아 cosub · cohelp · ui.js "자세히 ▾" 에 영향 없음.
+//   sumCopyBuild 는 node 로 테스트할 수 있다(DOM 없이 줄 배열만 받음).
+const SUMCP_FOOT = "본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.";
+// ms → "YYYY-MM-DD HH:MM KST"
+function sumCopyKst(ms) {
+  const n = Number(ms); if (ms == null || !Number.isFinite(n)) return "";
+  const d = new Date(n + 9 * 3600 * 1000);
+  return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 16).replace("T", " ") + " KST";
+}
+// o = {sym, title, lines:[{k, v}], foot, now(ms)} → 복사할 글(줄이 하나도 없으면 "")
+function sumCopyBuild(o) {
+  const clean = t => String(t == null ? "" : t).replace(/\s+/g, " ").trim();
+  const L = (o && Array.isArray(o.lines) ? o.lines : []).map(x => ({ k: clean(x && x.k), v: clean(x && x.v) })).filter(x => x.k || x.v);
+  if (!L.length) return "";
+  const head = "[" + [clean(o.sym), clean(o.title) || "한눈 요약"].filter(Boolean).join(" · ") + "]";
+  const out = [head].concat(L.map(x => "- " + (x.k && x.v ? x.k + ": " + x.v : x.k || x.v)));
+  const foot = clean(o.foot);
+  if (foot) out.push("", "설명: " + foot);
+  const t = sumCopyKst(o.now);
+  out.push("", "복사 시각: " + (t || "모름") + " · 기업 정보 화면에 보이던 값 그대로(저장된 자료 기준)", SUMCP_FOOT);
+  return out.join("\n");
+}
+// 값 칸(.finsumv) 하나 → 글자. <br> → " / ", small → " (…)", 단추는 뺌
+function sumCopyCell(el) {
+  if (!el) return "";
+  const c = el.cloneNode(true);
+  c.querySelectorAll("button").forEach(b => b.remove());
+  c.querySelectorAll("br").forEach(b => b.replaceWith(" / "));
+  c.querySelectorAll("small").forEach(s => { const t = s.textContent.replace(/\s+/g, " ").trim(); s.replaceWith(t ? " (" + t + ")" : ""); });
+  return c.textContent;
+}
+// 상자(div.finsum) → sumCopyBuild 입력
+function sumCopyOf(box) {
+  const sym = typeof CO !== "undefined" && CO && CO.sym ? CO.sym : "";
+  const lines = Array.from(box.querySelectorAll(":scope > ul > li")).map(li => ({ k: sumCopyCell(li.querySelector(".finsumk")), v: sumCopyCell(li.querySelector(".finsumv")) }));
+  const foot = box.querySelector(":scope > p.foot");
+  return { sym, title: box.getAttribute("aria-label") || "한눈 요약", lines, foot: foot ? foot.textContent : "", now: Date.now() };
+}
+if (typeof module !== "undefined") module.exports = Object.assign(module.exports || {}, { SUMCP_FOOT, sumCopyKst, sumCopyBuild });
+
+(function sumCopyInit() {
+  if (typeof document === "undefined") return;
+  const view = document.getElementById("xCoView"); if (!view) return;
+  const st = document.createElement("style");
+  st.textContent = ".finsum .sumcp{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0 0}"
+    + ".finsum .sumcp button.sumcpbtn{font:inherit;font-size:12.5px;color:var(--text);background:none;border:1px solid var(--line);border-radius:10px;padding:6px 12px;min-height:36px;cursor:pointer}"
+    + ".finsum .sumcp .sumcpsay{font-size:12.5px;color:var(--soft);flex:1 1 160px;min-width:0}.finsum .sumcp .sumcpsay.ok{color:var(--up)}.finsum .sumcp .sumcpsay.warn{color:var(--ma5)}"
+    + ".finsum .sumcp textarea{display:block;width:100%;box-sizing:border-box;min-height:120px;font:inherit;font-size:12px;white-space:pre-wrap;margin-top:4px}";
+  document.head.appendChild(st);
+  function place() {
+    view.querySelectorAll("div.finsum").forEach(box => {
+      if (box.querySelector(":scope > .sumcp")) return;
+      const ul = box.querySelector(":scope > ul"); if (!ul) return;
+      const w = document.createElement("div"); w.className = "sumcp";
+      const b = document.createElement("button"); b.type = "button"; b.className = "sumcpbtn"; b.textContent = "이 요약 글로 복사";
+      b.setAttribute("aria-label", (box.getAttribute("aria-label") || "한눈 요약") + " 글로 복사");
+      const say = document.createElement("span"); say.className = "sumcpsay"; say.setAttribute("role", "status");
+      w.append(b, say);
+      // 저장된 시세 요약의 "더 보기" 단추(button.coprmore)가 있으면 그 뒤에 둔다
+      const more = box.querySelector(":scope > button.coprmore");
+      (more || ul).after(w);
+    });
+  }
+  view.addEventListener("click", async e => {
+    const b = e.target.closest("button.sumcpbtn"); if (!b) return;
+    const box = b.closest("div.finsum"), w = b.parentElement, say = w.querySelector(".sumcpsay"); if (!box || !say) return;
+    let t = ""; try { t = sumCopyBuild(sumCopyOf(box)); } catch (err) { t = ""; }
+    const old = w.querySelector("textarea"); if (old) old.remove();
+    if (!t) { say.textContent = "복사할 줄이 없습니다."; say.className = "sumcpsay warn"; return; }
+    let ok = false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (err) { ok = false; }
+    if (!ok) {
+      const ta = document.createElement("textarea"); ta.readOnly = true; ta.value = t; ta.setAttribute("aria-label", "복사할 글");
+      w.appendChild(ta);
+      try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (err) { ok = false; }
+      if (ok) ta.remove();
+    }
+    const n = box.querySelectorAll(":scope > ul > li").length;
+    say.textContent = ok ? "복사했습니다(" + n + "줄). 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 아래 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
+    say.className = "sumcpsay " + (ok ? "ok" : "warn");
+  });
+  let busy = false;
+  const mo = new MutationObserver(() => { if (busy) return; busy = true; try { place(); } catch (e) { /* 복사 단추만 빠짐 */ } busy = false; mo.takeRecords(); });
+  mo.observe(view, { childList: true, subtree: true });
+  try { place(); } catch (e) { /* 처음에는 화면이 비어 있음 */ }
+})();
