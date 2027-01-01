@@ -564,6 +564,82 @@ function finPdecSection(f, rows, splits) {
     + `두 점 모두 EPS 합이 0 보다 커야 나눌 수 있어, 적자 · 주가 저장 전 · 분할 전 기준 EPS 가 섞인 점은 빠집니다. '더 큰 쪽'은 두 변화의 크기(로그로 잰 값)를 견준 것으로, ${FIN_PDEC_EVEN}배 안이면 '비슷함'입니다. 분기 끝 날에는 그 분기 실적이 공시 전이었으므로 지금 돌아보고 맞춰 본 숫자입니다.${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 EPS 가 든 구간입니다." : ""} 어느 쪽이 컸는지는 지난 일의 나눔일 뿐 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finPdecSpan, finPdecOf, finPdecSection, FIN_PDEC_EVEN });
+// ── 이익 수익률과 미국 10년 국채 금리 견줌 (2027-01-01 12:10 개발 작업, 로드맵 P 보강) ──
+// 계산만: data/macro.json 의 10년 국채 수익률(y10)이 있는 날마다, 그날 저장 종가(같은 날짜 행만)와
+//   "그날보다 앞선 날에 SEC 에 접수(filed)됐거나 분기 끝에서 FIN_EY_LAG 일이 지난 분기"만으로 만든 최근 4분기 EPS 합(finTtm 과 같은 규칙)으로 이익 수익률 = EPS 합 ÷ 종가 × 100 을 셈하고,
+//   차이 = 이익 수익률 − 10년 금리(%p) 를 낸다. 접수일 기준이라 그날 아직 나오지 않은 실적은 쓰지 않는다(뒤에서 본 숫자 아님).
+// 그날까지 쓴 마지막 분기 뒤에 주식 분할이 있고 그 분할이 그날 이전이면(종가는 분할 조정, EPS 는 옛 기준) 그날은 셈하지 않는다.
+// 이익 수익률은 PER 의 뒤집은 값(1 ÷ PER)이다. 금리보다 높다 · 낮다는 싸다 · 비싸다는 평가나 전망 · 추천이 아니다.
+const FIN_EY_LAG = 90;   // 분기 끝 뒤 이 날 수가 지나면 공시됐다고 본다(미국 10-Q 마감 40~45일 · 10-K 60~90일 — 가장 늦은 마감). 파일의 filed 는 "가장 최근 접수"라 처음 공시일보다 늦을 수 있어 둘 중 이른 쪽을 쓴다
+const CO_MACRO = { state: "idle", d: null };   // state = "idle" | "loading" | "ok" | "failed", d = data/macro.json
+async function coLoadMacro() {
+  if (CO_MACRO.state !== "idle") return;
+  CO_MACRO.state = "loading";
+  try {
+    const res = await fetch("data/macro.json"); if (!res.ok) throw new Error("no file");
+    const j = await res.json(); if (!j || !Array.isArray(j.y10)) throw new Error("bad file");
+    CO_MACRO.d = j; CO_MACRO.state = "ok";
+  } catch (e) { CO_MACRO.state = "failed"; }
+  if (typeof currentTab !== "undefined" && currentTab === "explore" && typeof X !== "undefined" && X.mode === "company" && CO.sym && typeof paintCompany === "function") paintCompany();
+}
+function finEyOf(quarters, rows, splits, y10) {
+  const Q = (Array.isArray(quarters) ? quarters : []).filter(q => q && q.end);
+  const R = (Array.isArray(rows) ? rows : []).filter(r => r && !r.live && r.c > 0 && r.d);
+  const Y = (Array.isArray(y10) ? y10 : []).filter(y => y && y.d && typeof y.v === "number" && isFinite(y.v)).slice().sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+  if (!Q.length || !R.length || !Y.length) return null;
+  const byDay = new Map(R.map(r => [r.d, r])), SP = (Array.isArray(splits) ? splits : []).filter(s => s && s.date).map(s => s.date);
+  const r2 = v => Math.round(v * 100) / 100, pts = []; let miss = 0;
+  for (const y of Y) {
+    const row = byDay.get(y.d); if (!row) { miss++; continue; }
+    const known = Q.filter(q => (q.filed && q.filed < y.d) || Date.parse(y.d) - Date.parse(q.end) > FIN_EY_LAG * FIN_DAY), t = finTtm(known, "eps"), lq = known.length ? known[known.length - 1] : null;
+    const x = { d: y.d, px: row.c, y: y.v, eps: t ? t.val : null, qEnd: lq ? lq.end : null, derived: !!(t && t.derived), ey: null, gap: null, why: "" };
+    if (!t) x.why = known.length < 4 ? "접수된 분기 4개 안 됨" : known.slice(-4).some(q => q.eps_old) ? "분할 전 기준 섞임" : known.slice(-4).some(q => q.eps == null) ? "EPS 빠진 분기" : "분기 안 이어짐";
+    else if (SP.some(s => s > lq.end && s <= y.d)) x.why = "분할 뒤(EPS 옛 기준)";
+    else if (!(t.val > 0)) x.why = "적자";
+    else { x.ey = r2(t.val / row.c * 100); x.gap = r2(t.val / row.c * 100 - y.v); }
+    pts.push(x);
+  }
+  pts.forEach((x, i) => { x.newQ = i > 0 && x.qEnd !== pts[i - 1].qEnd; });
+  const ok = pts.filter(x => x.gap != null), n = ok.length;
+  const gs = ok.map(x => x.gap).sort((a, b) => a - b);
+  const med = n ? r2(n % 2 ? gs[(n - 1) / 2] : (gs[n / 2 - 1] + gs[n / 2]) / 2) : null;
+  const lo = n ? ok.reduce((a, b) => (b.gap < a.gap ? b : a)) : null, hi = n ? ok.reduce((a, b) => (b.gap > a.gap ? b : a)) : null;
+  return { pts, n, miss, med, lo, hi, above: ok.filter(x => x.gap > 0).length, first: n ? ok[0] : null, last: n ? ok[n - 1] : null, lastPt: pts.length ? pts[pts.length - 1] : null,
+    yFrom: Y[0].d, yTo: Y[Y.length - 1].d, rowLast: R[R.length - 1].d };
+}
+// 재무 칸 안 "이익 수익률과 미국 10년 국채 금리" 묶음(HTML 글자). rows = 저장 일봉, splits = index.json 의 그 종목 splits
+function finEySection(f, rows, splits) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : []; if (Q.length < 4) return "";
+  const head = `<h3 class="etfh finmh">이익 수익률과 미국 10년 국채 금리 <small>4분기 EPS 합 ÷ 종가 vs 10년물</small></h3>`;
+  if (CO_MACRO.state === "idle") { coLoadMacro(); return head + `<p class="cosoon">금리 자료를 불러오는 중…</p>`; }
+  if (CO_MACRO.state === "loading") return head + `<p class="cosoon">금리 자료를 불러오는 중…</p>`;
+  if (CO_MACRO.state === "failed") return head + `<p class="cosoon">금리 자료 파일(data/macro.json)을 읽지 못해 견주지 않았습니다.</p>`;
+  const M = CO_MACRO.d, o = finEyOf(Q, rows, splits, M.y10);
+  if (!o) return head + `<p class="cosoon">이 종목의 저장된 일봉 또는 금리 자료가 없어 견주지 않았습니다.</p>`;
+  const dd = d => (d ? d.slice(5).replace("-", "/") : ""), pc2 = v => (v == null ? "–" : v.toFixed(2) + "%");
+  const gp = v => (v == null ? "–" : `<span class="${v < 0 ? "down" : v > 0 ? "up" : ""}">${v > 0 ? "+" : v < 0 ? "\u2212" : ""}${Math.abs(v).toFixed(2)}%p</span>`);
+  const src = `금리 출처: ${esc(M.source || "–")} · ${esc(M.collected_at_kst || "–")} 한국시간에 받음.`;
+  if (!o.n) {
+    const w = o.lastPt ? o.lastPt.why : "같은 날짜의 종가 없음";
+    return head + `<p class="cosoon finey">금리 자료가 있는 ${dd(o.yFrom)}~${dd(o.yTo)} 동안 이익 수익률을 셈할 수 있는 날이 없습니다(${esc(w)}). 적자 회사는 이익 수익률이 없습니다.</p><p class="foot">${src}</p>`;
+  }
+  const L = o.last;
+  const sum = `<p class="cosoon finey">${dd(L.d)}: 이익 수익률 <b>${pc2(L.ey)}</b> <small>(EPS 합 ${finEps(L.eps)}${L.derived ? "*" : ""} ÷ 종가 $${L.px.toFixed(2)})</small> · 10년 국채 <b>${pc2(L.y)}</b> → 차이 <b>${gp(L.gap)}</b>`
+    + `<br><small>${dd(o.first.d)}~${dd(L.d)} 거래일 ${o.n}일: 차이 가운데 ${gp(o.med)} · 가장 작음 ${gp(o.lo.gap)}(${dd(o.lo.d)}) · 가장 큼 ${gp(o.hi.gap)}(${dd(o.hi.d)}) · 이익 수익률이 금리보다 높은 날 ${o.above}일${o.n < 20 ? " · 날이 적어 흐름으로 보기 어려움" : ""}</small>`
+    + (L.d < o.rowLast ? `<br><small>금리 자료가 ${dd(o.yTo)}까지라 그 뒤 종가(${dd(o.rowLast)}까지)는 견주지 않았습니다.</small>` : "") + `</p>`;
+  // 표: 처음 · 새 분기 실적이 접수된 다음 거래일 · 약 10거래일마다 · 마지막
+  const ok = o.pts.filter(x => x.gap != null || x.why), pick = ok.filter((x, i) => i === 0 || i === ok.length - 1 || x.newQ || i % 10 === 0);
+  const body = pick.slice().reverse().map(x => `<tr><td>${dd(x.d)}${x.newQ ? "<small>새 분기</small>" : ""}</td><td>$${x.px.toFixed(2)}</td><td>${finEps(x.eps)}${x.derived ? "*" : ""}</td>`
+    + (x.gap != null ? `<td>${pc2(x.ey)}</td><td>${pc2(x.y)}</td><td>${gp(x.gap)}</td>` : `<td colspan="3"><span class="conone">${esc(x.why)}</span></td>`) + `</tr>`).join("");
+  const anyStar = pick.some(x => x.derived) || L.derived;
+  return head + sum
+    + `<div class="tbl fintbl finey"><table aria-label="이익 수익률과 미국 10년 국채 금리"><thead><tr><th>날</th><th>종가</th><th>EPS 합</th><th>이익<br>수익률</th><th>10년<br>금리</th><th>차이</th></tr></thead><tbody class="num">${body}</tbody></table></div>`
+    + `<p class="foot">이익 수익률 = 최근 4분기 희석 EPS 합 ÷ 종가 × 100 으로, 위 배수(PER)를 뒤집은 값입니다(PER 20배 = 5%). 주가 1달러에 1년 동안 회사가 번 주당 이익이 몇 센트인지를 뜻하고, 같은 날의 미국 10년 국채 수익률과 나란히 놓아 차이(%p)를 적었습니다. `
+    + `EPS 합은 그날 이미 공시됐다고 확실히 말할 수 있는 분기만으로 만듭니다 — 파일에 적힌 SEC 접수일 다음 날부터, 또는 분기가 끝나고 ${FIN_EY_LAG}일(미국 공시 마감 가운데 가장 늦은 것)이 지난 날부터. 실제 발표는 이보다 빠를 수 있어 EPS 합이 늦게 바뀔 수는 있어도, 그날 몰랐던 실적을 미리 쓰지는 않습니다('새 분기' = 그날부터 EPS 합이 바뀜). 표는 처음 · 마지막 · 새 분기 날과 약 10거래일마다 한 줄씩만 보이고, 위 요약은 모든 거래일로 셈했습니다. `
+    + `종가는 분할 조정 · 배당 미조정 저장 종가(같은 날짜가 있는 날만${o.miss ? ", 종가 없는 금리 날 " + o.miss + "일 뺌" : ""}), 적자 · 분할 전 기준 EPS · 분기 안 이어짐 · 분할 뒤 날은 셈하지 않습니다.${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 EPS 가 든 합입니다." : ""} `
+    + `주식의 이익은 해마다 바뀌고 회사가 다 나눠 주지 않으며 국채는 만기까지 정해진 이자를 주므로 두 숫자는 성격이 다릅니다. 차이가 크다 · 작다는 싸다 · 비싸다는 평가가 아니며 전망 · 추천이 아닙니다. ${src}</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finEyOf, finEySection, coLoadMacro, CO_MACRO, FIN_EY_LAG });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -631,7 +707,8 @@ function finSection(s, isEtf) {
     + finNopSection(f)   // 2027-01-01 09:50 영업이익 중 순이익으로 남은 몫
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPerSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:10 주가와 최근 4분기 이익 견준 배수
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPsrSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:31 회사 전체 값과 최근 4분기 매출 견준 배수
-    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPdecSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })();   // 2027-01-01 11:50 주가 변화를 이익 · 배수로 나눠 보기
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPdecSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:50 주가 변화를 이익 · 배수로 나눠 보기
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finEySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })();   // 2027-01-01 12:10 이익 수익률과 미국 10년 국채 금리
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
