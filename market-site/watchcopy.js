@@ -405,7 +405,18 @@ function wacText(o) {
   L.push(XEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, WAC_NXD_SPAN, wacNxd, wacNxdShort, wacNxdLong, wacNxdNote, WAC_RTD_SPAN, wacRtd, wacRtdTail, wacRtdTailBoot, wacRtdTailPart, wacRtdShort, wacRtdLong, wacRtdNote, WAC_RKR_SPAN, wacRkr, wacRkrBoot, wacRkrBootTxt, wacRkrBootNote, wacRkrMartinTxt, wacRkrShort, wacRkrLong, wacRkrNote, WAC_MFZ_SPAN, wacMfz, wacMfzShort, wacMfzLong, wacMfzNote, WAC_GAP_SPAN, wacGap, wacGapCell, wacGapShort, wacGapLong, wacGapNote, wacText };
+// 2027-01-02 01:10 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — "관심종목 요약 · 반도체 · 8종목" / 묶음 없으면 "관심종목 요약 · 8종목" / 0종목 "관심종목 요약"
+function wacShareTitle(group, n) {
+  const g = String(group == null ? "" : group).replace(/\s+/g, " ").trim(), k = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  return "관심종목 요약" + (g ? " · " + g : "") + (k ? " · " + k + "종목" : "");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". symcopy.js sycShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function wacShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { WAC_SPANS, WAC_ASK, wacOne, wacSide, wacKindOf, wacKindNote, wacFeeOne, wacFeeNote, wacTe, wacTeNote, WAC_BIG_SPAN, wacBig, wacBigShort, wacBigLong, wacBigNote, WAC_NXD_SPAN, wacNxd, wacNxdShort, wacNxdLong, wacNxdNote, WAC_RTD_SPAN, wacRtd, wacRtdTail, wacRtdTailBoot, wacRtdTailPart, wacRtdShort, wacRtdLong, wacRtdNote, WAC_RKR_SPAN, wacRkr, wacRkrBoot, wacRkrBootTxt, wacRkrBootNote, wacRkrMartinTxt, wacRkrShort, wacRkrLong, wacRkrNote, WAC_MFZ_SPAN, wacMfz, wacMfzShort, wacMfzLong, wacMfzNote, WAC_GAP_SPAN, wacGap, wacGapCell, wacGapShort, wacGapLong, wacGapNote, wacText, wacShareTitle, wacShareOutcome };
 
 if (typeof document !== "undefined") (() => {
   const after = document.getElementById("watchList"); if (!after || typeof books === "undefined" || typeof watchItems !== "function") return;
@@ -413,12 +424,12 @@ if (typeof document !== "undefined") (() => {
   // 칸 모양(.wxbox · .wxpanel · .cxpbox)은 cmpexport.js 의 것을 그대로 쓴다
   const SHUT = "관심종목 한 번에 요약 ▾", box = mk("section", "wacBox", "wxbox cxpbox"), btn = mk("button", "wacBtn", "wbtn", SHUT), panel = mk("div", "wacPanel", "wxpanel");
   box.setAttribute("aria-label", "관심종목 한 번에 요약"); panel.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", "wacPanel");
-  const ta = mk("textarea", "wacText"), acts = mk("div", "", "cxpa"), copy = mk("button", "wacCopy", "wbtn on", "복사"), say = mk("span", "wacState", "wqstate"), note = mk("p", "wacNote", "wqnote");
+  const ta = mk("textarea", "wacText"), acts = mk("div", "", "cxpa"), copy = mk("button", "wacCopy", "wbtn on", "복사"), share = mk("button", "wacShare", "wbtn", "앱으로 보내기"), say = mk("span", "wacState", "wqstate"), note = mk("p", "wacNote", "wqnote");
   ta.readOnly = true; ta.rows = 12; ta.spellcheck = false; ta.style.whiteSpace = "pre-wrap"; ta.setAttribute("aria-label", "복사할 관심종목 요약 글"); say.setAttribute("role", "status");
   const opt = { long: false, ask: false }, E = { state: "idle", ev: null, div: null };
   const seg = (key, label, items) => { const s = mk("div", "", "seg"); s.setAttribute("role", "group"); s.setAttribute("aria-label", label);
     items.forEach(([v, w]) => { const b = mk("button", "", "", w); b.setAttribute("aria-pressed", String(opt[key] === v)); b.addEventListener("click", () => { opt[key] = v; [...s.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); fill(); }); s.appendChild(b); }); return s; };
-  acts.append(copy, say); panel.append(seg("long", "길이", [[false, "한 줄씩"], [true, "자세히"]]), seg("ask", "담을 것", [[false, "값만"], [true, "질문도 붙이기"]]), ta, acts, note); box.append(btn, panel); after.after(box);
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function"; acts.append(copy, share, say); panel.append(seg("long", "길이", [[false, "한 줄씩"], [true, "자세히"]]), seg("ask", "담을 것", [[false, "값만"], [true, "질문도 붙이기"]]), ta, acts, note); box.append(btn, panel); after.after(box);
   const kst = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ");
   const etDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   async function load() {
@@ -435,9 +446,10 @@ if (typeof document !== "undefined") (() => {
     const s = R.data.stocks.find(x => x && x.ticker === sym); if (!s) return null;
     return glThemeEtf(s, R.data.themes, typeof window.rteGot === "function" ? window.rteGot() : null, window.RTE || null, sym, rows, Date.now());
   } catch (e) { return null; } };
+  let cur = { group: "", n: 0 };   // 공유 창 제목용(마지막으로 채운 묶음 · 종목 수)
   function fill() {
     if (panel.hidden) return;
-    if (typeof watchReady !== "undefined" && !watchReady || E.state === "loading") { ta.value = ""; copy.disabled = true; note.textContent = "자료를 불러오는 중…"; return; }
+    if (typeof watchReady !== "undefined" && !watchReady || E.state === "loading") { ta.value = ""; copy.disabled = true; share.disabled = true; note.textContent = "자료를 불러오는 중…"; return; }
     const g = W.grpView || "", all = watchGroupFilter(watchItems(order, W.docs), g).map(x => x.sym), has = all.filter(s => books[s] && books[s].rows), today = etDay(), metas = (typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers) || [];
     const list = has.map(sym => { const b = books[sym], R = sycRows(b.rows), end = R[R.length - 1]; let live = null; try { live = end ? window.trlLiveOf(sym, end, end.c, 10) : null; } catch (e) { live = null; }
       return { sym, name: b.name, etf: b.type === "etf", rows: R, live, next: glNext(E.ev, E.div, sym, today), kind: kindOf(sym, b), fee: feeOf(sym, b), base: typeof window.dyfBaseDay === "function" ? window.dyfBaseDay(sym) : null, te: teOf(sym, b.rows) }; });
@@ -445,16 +457,32 @@ if (typeof document !== "undefined") (() => {
     const fed = glNext(E.ev, E.div, "", today).fed;
     const t = wacText({ list, none: all.filter(s => !has.includes(s)), group: g === WATCH_GROUP_NONE ? "묶음 없음" : g, q: books.QQQ ? books.QQQ.rows : null, today, kst, fed: fed ? fed.date : "", evOk: !!E.ev, divOk: !!E.div, source: cxpSource(metas, has), long: opt.long, ask: opt.ask, feeState: feeSt(), briefDay: typeof R !== "undefined" && R.data ? R.data.date_kst : "" });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    copy.disabled = !t;
+    copy.disabled = !t; share.disabled = !t; cur = { group: g === WATCH_GROUP_NONE ? "묶음 없음" : g, n: has.length };
     note.textContent = t ? (opt.ask ? "맨 앞에 Claude 에게 물을 말이 붙습니다. 대화에 붙여 넣으면 됩니다. " : "") + (g ? "지금 고른 묶음만 담았습니다. " : "") + "내 평균 단가 · 주식 수 · 손익 · 메모는 들어가지 않습니다. 종목은 내 순서대로이며 순위가 아닙니다." : "담을 종목이 없습니다. 저장 일봉이 있는 종목만 담을 수 있습니다.";
   }
   const toggle = open => { panel.hidden = !open; btn.setAttribute("aria-expanded", String(open)); btn.textContent = open ? "관심종목 요약 접기 ▴" : SHUT; say.textContent = ""; if (open) { load(); fill(); } };
   btn.addEventListener("click", () => toggle(panel.hidden));
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 01:10): 글상자와 같은 글을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: wacShareTitle(cur.group, cur.n), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = wacShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
   // 종목을 넣고 빼거나 묶음을 바꾸면 글도 다시 만든다(글을 손으로 고르는 동안은 그대로 둔다)
   // 자리: 목록 바로 아래. 백업 카드(mybackup.js)는 가져오기 칸(#wiBox)이 없으면 목록 바로 뒤를 지키므로, 그 칸이 생긴 뒤에만 옮긴다(서로 밀어내지 않게)
