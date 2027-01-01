@@ -9,6 +9,7 @@
 // 2026-12-25: "시장 몫 · 종목 몫" 표(#cmpMpcFoot 위)에도 같은 단추("mvp"). mvpcmp.js draw 가 고른 날(하루 · 오늘 · 5일 합) 그대로 넘긴다.
 // 2026-12-25: "이동평균선과의 거리" 표(#cmpMavFoot 위)에도 같은 단추("mav"). mavcmp.js 가 고른 보기(지금 거리 · 선을 넘은 횟수) 그대로 넘긴다.
 // 2026-12-25: "MACD" 표(#cmpMcxFoot 위, "mcx" — macdcmp.js 가 고른 신호선 · 0선 보기 그대로)와 "RSI · 볼린저 밴드" 표(#cmpZonFoot 위, "zon" — zonecmp.js)에도 같은 단추.
+// 2027-01-02 07:51 개발 작업: "RSI · 밴드 표"("zon") 글 · CSV 에 종목마다 스토캐스틱 %K · CCI 20 · 파라볼릭 SAR 한 줄 · 15칸(같은 칸 아래 osccmp.js 작은 표와 같은 셈, cxpZonOscOf · cxpZonOscLine · cxpZonOscCsv).
 // 2026-12-30 23:31 개발 작업: "RSI · 밴드 표"("zon") 글 · CSV 에 종목마다 MFI 14 한 줄 · 9칸(같은 칸 아래 mfzcmp.js 작은 표와 같은 셈, cxpZonMfcOf · cxpZonMfcLine · cxpZonMfcCsv).
 // 2026-12-25: "다음 종가가 얼마면 지표가 바뀌나" 표(#cmpFlpFoot 위, "flp" — flipcmp.js 가 고른 일봉 · 주봉과 경계 그대로)에도 같은 단추.
 // 2026-12-25: "고점에서 떨어지면 팔았다면" 표(#cmpTrlFoot 위, "trl" — trailcmp.js 가 고른 보기 · 폭 · 기간 · 견줄 가격 그대로)에도 같은 단추.
@@ -446,11 +447,11 @@ function cxpZonMfcLine(x) {
 }
 function cxpZonCsv(rows, o) {
   const m = o.zon;
-  return [["ticker", "name", "type", "price_date", "rsi14", "rsi_zone", "rsi_zone_days", "rsi_days_counted", "days_rsi_" + m.hi + "_or_more", "days_rsi_" + m.lo + "_or_less", "weekly_rsi14", "weekly_rsi_zone", "weekly_rsi_zone_weeks", "band_lower", "band_middle", "band_upper", "band_position_pct", "band_zone", "band_zone_days", "band_days_counted", "days_above_upper", "days_below_lower", "band_width_pct", "band_width_median_pct", "days_narrower_pct", "weekly_band_position_pct", "weekly_band_zone", "weekly_band_zone_weeks", "weekly_last_day", "weekly_last_week_unfinished", "mfi14", "mfi_zone", "mfi_zone_days", "mfi_days_lower_pct", "mfi_median", "mfi_days_counted", "days_mfi_" + cxpMfcHi() + "_or_more", "days_mfi_" + cxpMfcLo() + "_or_less", "mfi_rsi_same_side", "note"]]
+  return [["ticker", "name", "type", "price_date", "rsi14", "rsi_zone", "rsi_zone_days", "rsi_days_counted", "days_rsi_" + m.hi + "_or_more", "days_rsi_" + m.lo + "_or_less", "weekly_rsi14", "weekly_rsi_zone", "weekly_rsi_zone_weeks", "band_lower", "band_middle", "band_upper", "band_position_pct", "band_zone", "band_zone_days", "band_days_counted", "days_above_upper", "days_below_lower", "band_width_pct", "band_width_median_pct", "days_narrower_pct", "weekly_band_position_pct", "weekly_band_zone", "weekly_band_zone_weeks", "weekly_last_day", "weekly_last_week_unfinished", "mfi14", "mfi_zone", "mfi_zone_days", "mfi_days_lower_pct", "mfi_median", "mfi_days_counted", "days_mfi_" + cxpMfcHi() + "_or_more", "days_mfi_" + cxpMfcLo() + "_or_less", "mfi_rsi_same_side"].concat(CXP_OSC_COLS, ["note"])]
     .concat(rows.map(r => { const q = r.rsi != null, b = r.bzone != null, w = r.wk != null, v = r.bwZone != null, N = b ? r.T.now : null, cut = [r.zrun && r.zrun.cut ? "RSI" : "", r.brun && r.brun.cut ? "밴드" : ""].filter(Boolean);
       return [r.sym, r.name || null, r.etf ? "ETF" : "주식", r.date, cxpR2(r.rsi), cxpZ(r.zone, m.hi, m.lo), r.zrun ? r.zrun.n : null, q ? r.Q.total : null, r.nHi, r.nLo, cxpR2(r.wk), cxpZ(r.wkZone, m.hi, m.lo), w ? r.wkRun : null,
         N ? cxpR2(N.dn) : null, N ? cxpR2(N.m) : null, N ? cxpR2(N.up) : null, cxpR2(r.pb), cxpB(r.bzone), r.brun ? r.brun.n : null, b ? r.total : null, r.nUp, r.nDn, cxpR2(r.w), cxpR2(r.wMed), cxpR2(r.wRank), cxpR2(r.bw), cxpB(r.bwZone), v ? r.bwRun : null,
-        w ? r.wkD : v ? r.bwD : null, w ? (r.wkPart ? "Y" : "N") : v ? (r.bwPart ? "Y" : "N") : null].concat(cxpZonMfcCsv(r.mfc), [[cxpZonNote(r, o), cut.length ? cut.join(" · ") + " 이어진 날수는 센 기간 첫날부터라 더 길 수 있음" : "", r.mfc && r.mfc.run && r.mfc.run.cut ? "MFI 이어진 날수는 센 기간 첫날부터라 더 길 수 있음" : "", cxpZonMfcWhy(r.mfc)].filter(Boolean).join(" / ") || null]); }));
+        w ? r.wkD : v ? r.bwD : null, w ? (r.wkPart ? "Y" : "N") : v ? (r.bwPart ? "Y" : "N") : null].concat(cxpZonMfcCsv(r.mfc), cxpZonOscCsv(r.osc), [[cxpZonNote(r, o), cut.length ? cut.join(" · ") + " 이어진 날수는 센 기간 첫날부터라 더 길 수 있음" : "", r.mfc && r.mfc.run && r.mfc.run.cut ? "MFI 이어진 날수는 센 기간 첫날부터라 더 길 수 있음" : "", cxpZonMfcWhy(r.mfc), cxpZonOscWhy(r.osc)].filter(Boolean).join(" / ") || null]); }));
 }
 // CSV MFI 9칸(없으면 빈칸)과 셀 수 없는 까닭(note 에 덧붙임)
 function cxpZonMfcCsv(x) {
@@ -458,6 +459,44 @@ function cxpZonMfcCsv(x) {
   return [cxpR2(x.mfi), cxpMfcZ(x.zone), x.run ? x.run.n : null, cxpR2(x.pct), cxpR2(x.med), x.total, x.nHi, x.nLo, x.same == null ? null : x.same ? "Y" : "N"];
 }
 function cxpZonMfcWhy(x) { return x && x.mfi == null ? cxpZonMfcLine(x).trim() : ""; }
+// 2027-01-02 07:51 개발 작업: "zon" 내보내기에 스토캐스틱 %K · CCI 20 · 파라볼릭 SAR — 같은 칸 아래 작은 표(osccmp.js)와 같은 셈을 그대로 부른다
+// (stochzone.js skzTable · ccizone.js cczTable · sarzone.js pszTable · osccmp.js oscRow). 새 계산 없음. 기간은 위 RSI 표의 1년 · 전체(o.zon.span) 그대로.
+// 함수가 없으면(파일을 못 불렀으면) null → 글 · CSV 의 이 칸만 비고 나머지는 그대로. 세 표 가운데 하나가 실패하면 그 지표 칸만 빈다(oscRow 와 같음).
+function cxpZonOscOf(rows, span) {
+  if (typeof oscRow !== "function" || !Array.isArray(rows)) return null;
+  const one = f => { try { return typeof f === "function" ? f(rows, span) : null; } catch (e) { return null; } };
+  try {
+    return oscRow("", one(typeof skzTable === "function" ? skzTable : null), one(typeof cczTable === "function" ? cczTable : null), one(typeof pszTable === "function" ? pszTable : null));
+  } catch (e) { return null; }
+}
+const CXP_OSC_EVT = { kup: "%K 20 위로", kdown: "%K 80 아래로", cup: "CCI \u2212100 위로", cdown: "CCI +100 아래로", sup: "SAR 오름 전환", sdown: "SAR 내림 전환" };
+const cxpOscEvt = id => (typeof OSC_EVT !== "undefined" && OSC_EVT[id]) || CXP_OSC_EVT[id] || id;
+const cxpOscKz = z => (z === "hi" ? "80 이상" : z === "lo" ? "20 이하" : "20~80"), cxpOscCz = z => (z === "hi" ? "+100 이상" : z === "lo" ? "\u2212100 이하" : "±100 안");
+const cxpOscS = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(1);
+// 글 한 줄(셀 수 없으면 까닭). x = oscRow 결과 또는 없음
+function cxpZonOscLine(x) {
+  if (!x) return null;
+  if (x.k == null && x.c == null && x.dir == null) return "   스토캐스틱 · CCI · SAR 셀 수 없음(고가 · 저가가 있는 저장 일봉 " + x.have + "일" + (x.need ? ", " + x.need + "일부터" : "") + ")";
+  const a = [];
+  a.push(x.k == null ? "%K –" : "%K " + x.k.toFixed(1) + "(" + cxpOscKz(x.kz) + " " + x.krun + "일째)");
+  a.push(x.c == null ? "CCI –" : "CCI " + cxpOscS(x.c) + "(" + cxpOscCz(x.cz) + " " + x.crun + "일째)");
+  a.push(x.dir == null ? "SAR –" : "SAR " + (x.dir === 1 ? "오름" : "내림") + " " + x.srun + "일째(다음 " + (x.gap >= 0 ? "\u2212" : "+") + Math.abs(x.gap).toFixed(1) + "%)");
+  let t = "   " + a.join(" · ");
+  if (x.last) t += " · 가장 최근 " + cxpOscEvt(x.last.id) + " " + x.last.d + (x.last.since === 0 ? "(마지막 날)" : "(" + x.last.since + "거래일 전" + (x.last.after != null ? ", 뒤 " + cxpOscS(x.last.after) + "%" : "") + ")");
+  else if (x.total != null) t += " · 기간 안 넘은 · 뒤집힌 날 없음";
+  return t;
+}
+const CXP_OSC_COLS = ["stoch_k", "stoch_d", "stoch_zone", "stoch_zone_days", "cci20", "cci_zone", "cci_zone_days", "sar_direction", "sar_direction_days", "sar_next", "sar_gap_pct", "latest_cross_event", "latest_cross_date", "latest_cross_days_ago", "latest_cross_after_pct"];
+// CSV 15칸(없으면 빈칸). sar_gap_pct: +는 다음 SAR 이 마지막 종가 아래(화면 "다음 −x%"), −는 위
+function cxpZonOscCsv(x) {
+  const out = Array(CXP_OSC_COLS.length).fill(null); if (!x) return out;
+  if (x.k != null) { out[0] = cxpR2(x.k); out[1] = cxpR2(x.kd); out[2] = cxpOscKz(x.kz); out[3] = x.krun; }
+  if (x.c != null) { out[4] = cxpR2(x.c); out[5] = cxpOscCz(x.cz); out[6] = x.crun; }
+  if (x.dir != null) { out[7] = x.dir === 1 ? "오름" : "내림"; out[8] = x.srun; out[9] = cxpR2(x.next); out[10] = cxpR2(x.gap); }
+  if (x.last) { out[11] = cxpOscEvt(x.last.id); out[12] = x.last.d; out[13] = x.last.since; out[14] = cxpR2(x.last.after); }
+  return out;
+}
+function cxpZonOscWhy(x) { return x && x.k == null && x.c == null && x.dir == null ? cxpZonOscLine(x).trim() : ""; }
 function cxpZonLines(rows, o) {
   const m = o.zon, last = cxpLastD(rows), L = [], p0 = v => (v == null ? "–" : Math.round(v) + "%").replace("-", "\u2212");
   L.push(o.scope + " RSI · 볼린저 밴드", rows.length + "종목 · " + o.sort + (last ? " · " + last + " 정규장 종가 기준" : "") + " · 실시간 아님", "");
@@ -469,12 +508,14 @@ function cxpZonLines(rows, o) {
       L.push("   밴드 폭 " + r.w.toFixed(1) + "%(가운데 값 " + r.wMed.toFixed(1) + "%" + (r.wRank == null ? "" : ", 더 좁았던 날 " + p0(r.wRank)) + ")");
     }
     const mf = cxpZonMfcLine(r.mfc); if (mf) L.push(mf);
+    const os = cxpZonOscLine(r.osc); if (os) L.push(os);   // 2027-01-02 07:51: 스토캐스틱 · CCI · SAR(osccmp.js 작은 표와 같은 셈)
     const n = cxpZonNote(r, o); if (n) L.push("   * " + n);
   });
   L.push("", "RSI = 14일(Wilder 방식). 밴드 = 20일 평균 ± 표준편차의 2배, 위치는 하단 0% · 상단 100%. 밴드 폭 = (상단 \u2212 하단) ÷ 20일 평균. 날 수와 가운데 값은 " + cxpSpanT(m.span) + " 기준.",
     "주봉은 월~금 한 주의 마지막 종가로 같은 셈을 한 값" + (rows.some(r => r.wkPart || r.bwPart) ? "(마지막 주가 덜 끝나 있으면 주가 끝날 때 바뀔 수 있음)" : "") + ". " + m.hi + " · " + m.lo + ", 20일 · 2배는 널리 쓰는 관습값.",
     "지금 위치를 잰 것일 뿐 신호나 앞으로의 방향 · 확률이 아님. 종목끼리 함께 움직여 서로 독립이 아님.");
   if (rows.some(r => r.mfc)) L.splice(L.length - 1, 0, "MFI = 14일 자금 흐름 지수(대표 가격 (고가 + 저가 + 종가) ÷ 3 × 거래량, 오른 날 흐름 ÷ (오른 날 + 내린 날 흐름) × 100). 더 낮았던 날 = " + cxpSpanT(m.span) + " 가운데 지금보다 MFI 가 낮았던 날의 몫, " + cxpMfcHi() + " · " + cxpMfcLo() + " 은 관습값. \"같은 쪽 · 구간 다름\" = 같은 날 RSI(" + m.hi + " · " + m.lo + ")와 같은 쪽 구간인지 — MFI 와 RSI 는 같은 가격 기록에서 나와 서로 겹치므로 따로 센 근거가 아님.");
+  if (rows.some(r => r.osc)) L.splice(L.length - 1, 0, "%K = 스토캐스틱 슬로우 14 · 3 · 3(0~100, 80 · 20 관습값). CCI 20 = 대표 가격이 20일 평균에서 떨어진 정도 ÷ (평균 편차 × 0.015), ±100 관습값. SAR = 파라볼릭 SAR(와일더, 0.02 · 최대 0.2) — 오름은 점이 가격 아래, \"다음\"은 다음 거래일 SAR 이 마지막 종가에서 떨어진 거리(\u2212는 아래). \"가장 최근\" = " + cxpSpanT(m.span) + " 안에서 %K 가 20 · 80, CCI 가 ±100 을 되돌아 넘은 날과 SAR 이 뒤집힌 날 가운데 가장 늦은 하나, \"뒤\"는 그날 종가에서 마지막 종가까지 등락(배당 미반영). 이 지표들과 RSI · MFI 는 같은 가격 기록에서 나와 서로 겹치므로 따로 센 근거가 아님.");
   return L;
 }
 // ── "다음 종가가 얼마면 지표가 바뀌나" 표 (2026-12-25 12:14 회차에 더함) ──
@@ -1818,7 +1859,7 @@ function cxpShareOutcome(err) {
   const n = typeof err === "string" ? err : err && err.name;
   return n === "AbortError" ? "cancel" : "copy";
 }
-if (typeof module !== "undefined") module.exports = { cxpShareTitle, cxpShareOutcome, cxpDfcCsv, cxpDfcLines, cxpDfcNote, cxpDfcPct, cxpUdcCsv, cxpUdcLines, cxpUdcNote, cxpUdcPct, cxpMxcCsv, cxpMxcLines, cxpMxcNote, cxpMxcPct, cxpKrcCsv, cxpKrcLines, cxpKrcNote, cxpKrcPct, cxpHdcCsv, cxpHdcLines, cxpHdcNote, cxpHdcPct, cxpStcCsv, cxpStcLines, cxpStcNote, cxpStcPct, cxpVrcCsv, cxpVrcLines, cxpVrcNote, cxpVrcSize, cxpDccCsv, cxpDccLines, cxpDccNote, cxpDpcCsv, cxpDpcLines, cxpDpcNote, cxpHlcCsv, cxpHlcLines, cxpHlcNote, cxpWycCsv, cxpWycLines, cxpWycNote, cxpWkcCsv, cxpWkcLines, cxpWkcNote, cxpGpcCsv, cxpGpcLines, cxpGpcNote, cxpVspCsv, cxpVspLines, cxpVspNote, cxpYtdCsv, cxpYtdLines, cxpYtdNote, cxpYtdSpan, cxpRkrMartinBootCsv, cxpDstBoot, cxpDstBootTxt, cxpDstEs, cxpDstEsLine, cxpH24Kst, cxpH24Lines, cxpH24Csv, CXP_FMTS, cxpFeeVal, cxpFeeCsvOn, cxpFeeLine, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpZonMfcOf, cxpZonMfcLine, cxpZonMfcCsv, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cxpAdxCsv, cxpAdxLines, cxpAdxNote, cxpCdlCsv, cxpCdlLines, cxpCdlNote, cxpBmvCsv, cxpBmvLines, cxpBmvNote, cxpNxdCell, cxpNxdNote, cxpNxdCsv, cxpNxdLines, cxpDstPlace, cxpDstNote, cxpDstCsv, cxpDstLines, cmpExpText };
+if (typeof module !== "undefined") module.exports = { cxpShareTitle, cxpShareOutcome, cxpDfcCsv, cxpDfcLines, cxpDfcNote, cxpDfcPct, cxpUdcCsv, cxpUdcLines, cxpUdcNote, cxpUdcPct, cxpMxcCsv, cxpMxcLines, cxpMxcNote, cxpMxcPct, cxpKrcCsv, cxpKrcLines, cxpKrcNote, cxpKrcPct, cxpHdcCsv, cxpHdcLines, cxpHdcNote, cxpHdcPct, cxpStcCsv, cxpStcLines, cxpStcNote, cxpStcPct, cxpVrcCsv, cxpVrcLines, cxpVrcNote, cxpVrcSize, cxpDccCsv, cxpDccLines, cxpDccNote, cxpDpcCsv, cxpDpcLines, cxpDpcNote, cxpHlcCsv, cxpHlcLines, cxpHlcNote, cxpWycCsv, cxpWycLines, cxpWycNote, cxpWkcCsv, cxpWkcLines, cxpWkcNote, cxpGpcCsv, cxpGpcLines, cxpGpcNote, cxpVspCsv, cxpVspLines, cxpVspNote, cxpYtdCsv, cxpYtdLines, cxpYtdNote, cxpYtdSpan, cxpRkrMartinBootCsv, cxpDstBoot, cxpDstBootTxt, cxpDstEs, cxpDstEsLine, cxpH24Kst, cxpH24Lines, cxpH24Csv, CXP_FMTS, cxpFeeVal, cxpFeeCsvOn, cxpFeeLine, cxpCorrPairCsv, cxpCorrKindNote, cxpEtkFull, cxpEtkMap, cxpEtkCsv, cxpCsvJoin, cxpEtkNote, cxpKindFull, cxpKindTag, cxpKindCsvOn, cxpKindNote, cxpPct, cxpR2, cxpFill, cxpSource, cxpFinCsv, cxpFinLines, cxpFinNote, cxpRelCsv, cxpRelLines, cxpRelNote, cxpRkrCsv, cxpRkrLines, cxpRkrNote, cxpCorrPairs, cxpCorrCsv, cxpCorrPairCsv, cxpCorrLines, cxpMvpNote, cxpMvpCsv, cxpMvpLines, cxpMavNote, cxpMavCsv, cxpMavLines, cxpMcxNote, cxpMcxCsv, cxpMcxLines, cxpZonNote, cxpZonCsv, cxpZonLines, cxpZonMfcOf, cxpZonMfcLine, cxpZonMfcCsv, cxpZonOscOf, cxpZonOscLine, cxpZonOscCsv, cxpFlpNote, cxpFlpCsv, cxpFlpLines, cxpTrlNote, cxpTrlCsv, cxpTrlLines, cxpEmvNote, cxpEmvCsv, cxpEmvLines, cxpAvxCsv, cxpAvxLines, cxpTgdCsv, cxpTgdLines, cxpAdxCsv, cxpAdxLines, cxpAdxNote, cxpCdlCsv, cxpCdlLines, cxpCdlNote, cxpBmvCsv, cxpBmvLines, cxpBmvNote, cxpNxdCell, cxpNxdNote, cxpNxdCsv, cxpNxdLines, cxpDstPlace, cxpDstNote, cxpDstCsv, cxpDstLines, cmpExpText };
 
 let cmpExpGive = () => {};
 if (typeof document !== "undefined") (() => {
@@ -1845,6 +1886,7 @@ if (typeof document !== "undefined") (() => {
         let fee = null; if (kind === "ret" && b && b.type === "etf" && typeof xFeeOf === "function") { try { const f = xFeeOf(r.sym); fee = f ? f.er : null; } catch (e) { fee = null; } }
         const o = Object.assign({ name: m ? m.name : "", etf: !!b && b.type === "etf", base: basis(r.sym), kind: kd, etk: ek, fee }, r);
         if (kind === "zon" && b && now.zon) o.mfc = cxpZonMfcOf(b.rows, now.zon.span);   // 2026-12-30 23:31: MFI 14(mfzcmp.js 작은 표와 같은 셈)
+        if (kind === "zon" && b && now.zon) o.osc = cxpZonOscOf(b.rows, now.zon.span);   // 2027-01-02 07:51: 스토캐스틱 · CCI · SAR(osccmp.js 작은 표와 같은 셈)
         return o; });
       const feeState = typeof EKF !== "undefined" && EKF ? EKF.state : "failed";
       const t = cmpExpText(kind, rows, fmt, { sort: now.sort, scope: now.scope, days: now.days, span: now.span, months: now.months, med: now.med, view: now.view, got: now.got, left: now.left, n: now.n, ref: now.ref, sec: now.sec, mode: now.mode, corr: now.corr, mv: now.mv, mav: now.mav, mcx: now.mcx, zon: now.zon, flp: now.flp, trl: now.trl, emv: now.emv, avx: now.avx, tgd: now.tgd, adx: now.adx, cdl: now.cdl, bmv: now.bmv, nxd: now.nxd, dst: now.dst, ytd: now.ytd, vsp: now.vsp, hlc: now.hlc, dpc: now.dpc, dcc: now.dcc, vrc: now.vrc, stc: now.stc, hdc: now.hdc, krc: now.krc, mxc: now.mxc, gpc: now.gpc, wkc: now.wkc, wyc: now.wyc, udc: now.udc, dfc: now.dfc, h24: now.h24, feeState, source: cxpSource(metas, rows.map(r => r.sym)) });
