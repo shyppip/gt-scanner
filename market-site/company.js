@@ -1007,6 +1007,79 @@ function finRankSection(f) {
     + `${anyOld ? "EPS 는 주식 수 기준이 다른 기간(분할 전 값 등, 위 표 '기준 다름')을 빼고 셌습니다. " : ""}${anyStar ? "* 는 '연간 − 앞의 3개 분기'로 계산한 값입니다. " : ""}8개 · 5개 안의 순위일 뿐 그 전 기간은 보지 않았습니다. SEC 공시 값을 견준 것이며 지난 일의 정리일 뿐 전망 · 평가 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finRankOf, finRankSection, FIN_RANK_KEYS });
+// ── EPS 변화를 순이익 · 주식 수로 나눠 보기 (2027-01-01 14:10 개발 작업, 로드맵 P 보강) ──
+// (1 + EPS 변화) = (1 + 순이익 변화) ÷ (1 + 주식 수 변화). 주식 수 = 순이익 ÷ 희석 EPS 로 되짚은 어림값(finSharesOf 와 같은 생각).
+// 주식 수가 줄면(자사주 매입) EPS 가 순이익보다 더 늘고, 늘면(주식 보상 · 발행) 덜 는다. '주식 수 몫' = (1 + EPS 변화) ÷ (1 + 순이익 변화) − 1.
+// 두 기간 모두 순이익 > 0 · EPS > 0 이고 EPS 기준이 같을 때(eps_old 아님)만. EPS 가 센트로 반올림돼 있어 주식 수 변화가
+// 반올림 폭(0.005 ÷ EPS 두 기간 합) 안이면 "반올림 폭 안 — 구분 어려움". 짝 = 끝 날짜 365일 전 ±20일(finYoy 와 같은 규칙).
+const FIN_EPD_HALF = 0.005;
+function finEpdRow(a, b) {
+  const r1 = v => Math.round(v * 10) / 10, d = [].concat(a.derived || [], b.derived || []);
+  const x = { end: a.end, from: b.end, g: null, gNi: null, gSh: null, fx: null, tol: null, dir: "", why: "", derived: d.indexOf("eps") >= 0 || d.indexOf("ni") >= 0 };
+  if (a.eps == null || b.eps == null || a.ni == null || b.ni == null) { x.why = "값 빠짐"; return x; }
+  if (a.eps_old || b.eps_old) { x.why = "EPS 기준 다름"; return x; }
+  if (!(a.ni > 0) || !(b.ni > 0) || !(a.eps > 0) || !(b.eps > 0)) { x.why = "적자 낀 기간"; return x; }
+  const g = a.eps / b.eps - 1, gn = a.ni / b.ni - 1, gs = (a.ni / a.eps) / (b.ni / b.eps) - 1, fx = (1 + g) / (1 + gn) - 1;
+  const tol = FIN_EPD_HALF / a.eps + FIN_EPD_HALF / b.eps;
+  x.g = r1(g * 100); x.gNi = r1(gn * 100); x.gSh = r1(gs * 100); x.fx = r1(fx * 100); x.tol = Math.round(tol * 1000) / 10;
+  x.dir = Math.abs(gs) <= tol ? "flat" : gs < 0 ? "down" : "up";
+  return x;
+}
+function finEpdOf(quarters, annual) {
+  const Q = Array.isArray(quarters) ? quarters : [], A = Array.isArray(annual) ? annual : [];
+  const pairs = L => {
+    const out = [];
+    L.forEach(a => {
+      const t = Date.parse(a.end) - 365 * FIN_DAY, b = L.find(r => r !== a && Math.abs(Date.parse(r.end) - t) <= 20 * FIN_DAY);
+      if (b) out.push(finEpdRow(a, b));
+    });
+    return out;
+  };
+  let ttm = null;
+  if (Q.length >= 8) {
+    const P = Q.slice(0, Q.length - 4), e0 = finTtm(Q, "eps"), e1 = finTtm(P, "eps"), n0 = finTtm(Q, "ni"), n1 = finTtm(P, "ni");
+    if (e0 && e1 && n0 && n1 && Math.abs((Date.parse(e0.end) - Date.parse(e1.end)) / FIN_DAY - 365) <= 20) {
+      const mk = (E, N) => ({ end: E.end, eps: E.val, ni: N.val, derived: [].concat(E.derived ? ["eps"] : [], N.derived ? ["ni"] : []) });
+      ttm = finEpdRow(mk(e0, n0), mk(e1, n1));
+      // 4분기 EPS 합의 반올림 폭은 분기 4개분
+      if (ttm.g != null) { const tol = 4 * (FIN_EPD_HALF / e0.val + FIN_EPD_HALF / e1.val); ttm.tol = Math.round(tol * 1000) / 10; ttm.dir = Math.abs(ttm.gSh / 100) <= tol ? "flat" : ttm.gSh < 0 ? "down" : "up"; }
+    } else if (Q.some(r => r.eps_old)) ttm = { why: "EPS 기준 다름" };
+  }
+  const q = pairs(Q), an = pairs(A), ok = q.filter(x => x.g != null);
+  return { q, a: an, ttm, cnt: { n: ok.length, down: ok.filter(x => x.dir === "down").length, up: ok.filter(x => x.dir === "up").length, flat: ok.filter(x => x.dir === "flat").length } };
+}
+const FIN_EPD_DIR = { down: "주식 수 줄어 EPS 를 더 올림", up: "주식 수 늘어 EPS 를 덜 올림", flat: "주식 수 변화가 반올림 폭 안 — 구분 어려움" };
+// 재무 칸 안 "EPS 변화를 순이익 · 주식 수로 나눠 보기" 묶음(HTML 글자)
+function finEpdSection(f) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : [], A = f && Array.isArray(f.annual) ? f.annual : [];
+  if (Q.length < 5 && A.length < 2) return "";
+  const head = `<h3 class="etfh finepdh">EPS 변화를 순이익 · 주식 수로 나눠 보기 <small>1년 전 대비 · EPS 변화 = 순이익 변화 ÷ 주식 수 변화</small></h3>`;
+  const o = finEpdOf(Q, A);
+  if (!o.q.length && !o.a.length && !(o.ttm && o.ttm.g != null)) return head + `<p class="cosoon">1년 전 같은 기간과 짝지을 수 있고 순이익 · EPS 가 모두 0 보다 큰 분기 · 연도가 없어 셈하지 않았습니다(적자 · EPS 빠짐 · 분할 전 기준 EPS 는 나눌 수 없음).</p>`;
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const pc = v => `<b class="${tone(v)}">${finPct(v)}</b>`;
+  const T = o.ttm;
+  const top = T && T.g != null
+    ? `최근 4분기 합(${finWhen(T.end)} 끝) vs 1년 전 4분기 합(${finWhen(T.from)} 끝)${T.derived ? "*" : ""}<br>EPS ${pc(T.g)} = 순이익 ${pc(T.gNi)} ÷ 주식 수 ${pc(T.gSh)} · 주식 수 몫 ${pc(T.fx)}<br><b>${esc(FIN_EPD_DIR[T.dir])}</b> <small>(반올림 폭 ±${T.tol.toFixed(1)}%)</small>`
+    : T && T.why ? `최근 4분기 합: <span class="conone">${esc(T.why)}</span> — 합으로는 나누지 않았습니다.`
+    : `최근 4분기 합과 그 1년 전 4분기 합이 모두 이어지지 않아(분기 8개 필요) 합으로는 셈하지 않았습니다.`;
+  const c = o.cnt;
+  const sum = `<p class="cosoon fincs finepd">${top}${c.n ? `<br><small>분기 견줌 ${c.n}번: 주식 수 줄어듦 ${c.down}번 · 늘어남 ${c.up}번 · 구분 어려움 ${c.flat}번</small>` : ""}</p>`;
+  const rowHtml = x => `<tr><td>${finWhen(x.end)}${x.derived ? "*" : ""}<small>← ${finWhen(x.from)}</small></td>`
+    + (x.g != null
+      ? `<td class="${tone(x.g)}">${finPct(x.g)}</td><td class="${tone(x.gNi)}">${finPct(x.gNi)}</td><td><span class="${tone(x.gSh)}">${finPct(x.gSh)}</span><small>${x.dir === "flat" ? "구분 어려움" : "±" + x.tol.toFixed(1) + "% 폭"}</small></td><td class="${tone(x.fx)}">${finPct(x.fx)}</td>`
+      : `<td colspan="4"><span class="conone">${esc(x.why)}</span></td>`) + `</tr>`;
+  const tbl = (L, label) => L.length ? `<div class="tbl fintbl finepd"><table aria-label="${label}"><thead><tr><th>끝난 달</th><th>EPS</th><th>순이익</th><th>주식 수</th><th>주식 수 몫</th></tr></thead><tbody class="num">${L.slice().reverse().map(rowHtml).join("")}</tbody></table></div>` : "";
+  const anyStar = o.q.concat(o.a).some(x => x.derived) || (T && T.derived);
+  return head + sum
+    + (o.q.length ? `<p class="foot">분기 — 1년 전 같은 분기와 견줌</p>` + tbl(o.q, "분기 EPS 변화 나눔") : "")
+    + (o.a.length ? `<p class="foot">연간 — 앞 회계연도와 견줌</p>` + tbl(o.a, "연간 EPS 변화 나눔") : "")
+    + `<p class="foot">EPS(희석 주당순이익) = 순이익 ÷ 주식 수라서 (1 + EPS 변화) = (1 + 순이익 변화) ÷ (1 + 주식 수 변화)입니다. 예: 순이익 +10%, 주식 수 −5%(자사주 매입 등)이면 EPS 는 1.10 ÷ 0.95 = 1.158배, +15.8%이고 '주식 수 몫'은 +5.3%입니다. `
+    + `주식 수는 회사가 낸 주식 수 표가 아니라 순이익 ÷ 희석 EPS 로 되짚은 어림값이라, EPS 가 센트로 반올림된 만큼(표의 '±% 폭') 어긋날 수 있고 그 폭 안의 변화는 '구분 어려움'으로 둡니다. 4분기 합은 분기 EPS 를 더한 값이라 폭을 4배로 잡았습니다. `
+    + `두 기간 모두 순이익 · EPS 가 0 보다 커야 나눌 수 있어 적자가 낀 기간은 '적자 낀 기간', 분할 전 기준 EPS 가 낀 기간은 'EPS 기준 다름'으로 둡니다. '←' 뒤는 견준 1년 전 기간이 끝난 해·달입니다. `
+    + `${anyStar ? "* 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 기간입니다. " : ""}SEC 공시 값을 나눈 것이며 지난 일의 나눔일 뿐 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finEpdRow, finEpdOf, finEpdSection, FIN_EPD_HALF, FIN_EPD_DIR });
 
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
@@ -1081,7 +1154,8 @@ function finSection(s, isEtf) {
     + (() => { try { return finIncSection(f); } catch (e) { return ""; } })()   // 2027-01-01 12:50 늘어난 매출 중 영업이익으로 남은 몫
     + (() => { try { return finMixSection(f); } catch (e) { return ""; } })()   // 2027-01-01 13:10 이익 변화를 매출 · 이익률로 나눠 보기
     + (() => { try { return finSeaSection(f); } catch (e) { return ""; } })()   // 2027-01-01 13:31 분기마다 매출 크기 — 계절 차이 보기
-    + (() => { try { return finRankSection(f); } catch (e) { return ""; } })();   // 2027-01-01 13:50 가장 최근 기간은 지난 기간들 중 어디쯤
+    + (() => { try { return finRankSection(f); } catch (e) { return ""; } })()   // 2027-01-01 13:50 가장 최근 기간은 지난 기간들 중 어디쯤
+    + (() => { try { return finEpdSection(f); } catch (e) { return ""; } })();   // 2027-01-01 14:10 EPS 변화를 순이익 · 주식 수로 나눠 보기
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
