@@ -452,6 +452,62 @@ function finPerSection(f, rows, splits) {
     + `종가는 분할 조정 · 배당 미조정, EPS 는 SEC 공시 값입니다. 4분기가 이어지지 않거나 분할 전 기준('기준 다름') EPS 가 섞이면, 또는 EPS 합이 0 이하(적자)면 배수를 셈하지 않습니다. 같은 셈이 비교 탭 '재무 견주기 → 주가와 견주기'의 PER 입니다.${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 EPS 가 든 합(주식 수가 변하면 어림값)입니다." : ""} 배수가 높거나 낮다는 것은 싸다 · 비싸다는 평가가 아니며 전망 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finPerOf, finPerSection });
+// ── 회사 전체 값과 최근 4분기 매출 견준 배수(PSR) 흐름 (2027-01-01 11:31 개발 작업, 로드맵 P 보강) ──
+// 계산만: 분기마다 그 분기 끝 날(또는 그 앞 7일 안 마지막 거래일)의 저장 종가 × 그 분기 주식 수 ÷ 그 분기까지 최근 4분기 매출 합(finTtm(…, "rev")).
+// 주식 수 = finShareRange(순이익 ÷ (희석 EPS ± 0.005))의 가운데 — "주식 수 흐름"(finSharesOf)과 같은 규칙으로, 어림 폭(hi ÷ lo)이 FIN_SHR_SHARP 넘거나 '기준 다름'(eps_old) · 연간에서 빼서 만든 분기(derived)면 쓰지 않는다.
+// 배수의 어림 폭 = 주식 수 lo · hi 로 각각 셈한 값. 적자 분기도 순이익 ÷ EPS 로 주식 수는 되짚을 수 있다(매출 배수는 적자와 상관없음).
+// 맨 위 "지금" 줄 = 가장 최근 확정 종가 × 최근 4분기 가운데 되짚을 수 있는 가장 최근 분기 주식 수 ÷ 최근 4분기 매출(비교 탭 fincmp.js 의 PSR 과 같은 셈 — 단 그쪽은 주식 수를 못 구하면 시가총액으로 되짚음).
+// 마지막 공시 분기 뒤 주식 분할이 있으면 배수를 내지 않는다(finPerOf · fincmp.js 와 같은 규칙). 배수가 높다 · 낮다는 평가 · 추천이 아니다.
+function finPsrOf(quarters, rows, splits) {
+  const Q = Array.isArray(quarters) ? quarters : [], R = (Array.isArray(rows) ? rows : []).filter(r => r && !r.live && r.c > 0 && r.d), r2 = v => Math.round(v * 100) / 100;
+  if (!Q.length || !R.length) return null;
+  const lq = Q[Q.length - 1], split = (Array.isArray(splits) ? splits : []).some(s => s && s.date && s.date > lq.end);
+  const pxAt = end => { let a = null; for (const r of R) { if (r.d <= end) a = r; else break; } return a && Date.parse(end) - Date.parse(a.d) <= 7 * FIN_DAY ? a : null; };
+  const shOf = r => { const I = finShareRange(r), der = (r.derived || []).indexOf("eps") >= 0 || (r.derived || []).indexOf("ni") >= 0;
+    if (!r || r.eps == null || r.ni == null) return { why: "주식 수 못 구함(EPS · 순이익 빠짐)" };
+    if (r.eps_old) return { why: "분할 전 기준 EPS" };
+    if (der) return { why: "연간에서 빼서 만든 분기" };
+    if (!I || I === "bad" || !(I.hi / I.lo <= FIN_SHR_SHARP)) return { why: "주식 수 어림 폭 큼" };
+    return { lo: I.lo, hi: I.hi, mid: (I.lo + I.hi) / 2 }; };
+  const noRev = L => (L.some(r => r.rev == null) ? "매출 빠진 분기" : "분기 안 이어짐");
+  const one = (rev, px, day, end, q, L) => {
+    const x = { end, day: px ? day : null, px: px || null, rev: rev ? rev.val : null, derived: !!(rev && rev.derived), sh: null, psr: null, lo: null, hi: null, why: "" };
+    const S = shOf(q); if (S.mid) x.sh = S.mid;
+    if (!rev) x.why = noRev(L); else if (!(rev.val > 0)) x.why = "매출 합 0 이하"; else if (!S.mid) x.why = S.why; else if (!px) x.why = "주가 저장 전";
+    else { x.psr = r2(px * S.mid / rev.val); x.lo = r2(px * S.lo / rev.val); x.hi = r2(px * S.hi / rev.val); }
+    return x;
+  };
+  const pts = [];
+  for (let i = 3; i < Q.length; i++) { const e = finTtm(Q.slice(0, i + 1), "rev"), p = pxAt(Q[i].end); pts.push(one(e, p && p.c, p && p.d, Q[i].end, Q[i], Q.slice(i - 3, i + 1))); }
+  const L4 = Q.slice(-4), sq = L4.slice().reverse().find(r => shOf(r).mid) || lq;   // "지금" 주식 수 = 최근 4분기 가운데 되짚을 수 있는 가장 최근 분기(fincmp.js fncShares 와 같은 규칙)
+  const last = R[R.length - 1], now = one(finTtm(Q, "rev"), last.c, last.d, lq.end, sq, L4); now.shEnd = sq.end;
+  const ks = pts.map(x => x.psr).filter(v => v != null).sort((a, b) => a - b), n = ks.length;
+  const med = n ? r2(n % 2 ? ks[(n - 1) / 2] : (ks[n / 2 - 1] + ks[n / 2]) / 2) : null;
+  pts.forEach((x, i) => { const b = i ? pts[i - 1] : null; x.chg = b && b.psr != null && x.psr != null ? r2(x.psr - b.psr) : null; });
+  return { split, pts, now, n, med, lo: n ? ks[0] : null, hi: n ? ks[n - 1] : null };
+}
+// 재무 칸 안 "회사 전체 값과 최근 4분기 매출 견준 배수" 묶음(HTML 글자). rows = 저장 일봉(books[sym].rows), splits = index.json 의 그 종목 splits
+function finPsrSection(f, rows, splits) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : []; if (Q.length < 4) return "";
+  const head = `<h3 class="etfh finmh">회사 전체 값과 최근 4분기 매출 견준 배수 <small>PSR · 종가 × 주식 수 ÷ 4분기 매출 합</small></h3>`;
+  const o = finPsrOf(Q, rows, splits);
+  if (!o) return head + `<p class="cosoon">이 종목의 저장된 일봉이 없어 배수를 셈하지 않았습니다.</p>`;
+  if (o.split) return head + `<p class="cosoon">가장 최근 공시 분기 뒤에 주식 분할이 있어(종가는 분할 조정, 주식 수는 분할 전 기준) 배수를 셈하지 않았습니다. 다음 분기 공시 뒤에 다시 보입니다.</p>`;
+  const bx = v => (v == null ? "–" : v.toFixed(2) + "배"), px = v => (v == null ? "–" : "$" + v.toFixed(2)), dd = d => (d ? d.slice(5).replace("-", "/") : "");
+  const amt = v => (v == null ? "–" : finAmt(v, finDec([{ rev: v }])) + "억");
+  const N = o.now, sg = v => (v == null ? "" : `<small class="${v < 0 ? "down" : v > 0 ? "up" : ""}">${v > 0 ? "+" : v < 0 ? "\u2212" : ""}${Math.abs(v).toFixed(2)}</small>`);
+  const rg = x => (x.lo != null && x.hi != null && x.lo !== x.hi ? `<small>${x.lo.toFixed(2)}~${x.hi.toFixed(2)}</small>` : "");
+  const sum = `<p class="cosoon finpsrs">지금(${dd(N.day)} 종가 ${px(N.px)} × 주식 수 ${N.sh ? finShrN(N.sh) + "억 주" + (N.shEnd && N.shEnd !== Q[Q.length - 1].end ? "(" + finWhen(N.shEnd) + " 분기)" : "") : "–"} ÷ 최근 4분기 매출 ${amt(N.rev)}${N.derived ? "*" : ""}): <b>${N.psr != null ? bx(N.psr) : "셈 안 함(" + N.why + ")"}</b>${N.psr != null ? " " + rg(N) : ""}`
+    + (o.n ? `<br><small>아래 분기 끝 ${o.n}개 가운데 값 ${bx(o.med)} · 가장 낮음 ${bx(o.lo)} · 가장 높음 ${bx(o.hi)}${o.n < 4 ? " · 분기가 적어 흐름으로 보기 어려움" : ""}</small>` : `<br><small>분기 끝 배수는 셈할 수 있는 분기가 없습니다(표의 까닭 칸).</small>`) + `</p>`;
+  const body = o.pts.slice().reverse().map(x => `<tr><td>${finWhen(x.end)}${x.derived ? "*" : ""}</td><td>${x.px == null ? "–" : px(x.px) + `<small>${dd(x.day)}</small>`}</td><td>${amt(x.rev)}</td>`
+    + `<td>${x.psr != null ? bx(x.psr) + sg(x.chg) + rg(x) : `<span class="conone">${x.why}</span>`}</td></tr>`).join("");
+  const anyStar = o.pts.some(x => x.derived) || N.derived;
+  return head + sum
+    + `<div class="tbl fintbl finpsr"><table aria-label="회사 전체 값과 최근 4분기 매출 견준 배수"><thead><tr><th>끝난 달</th><th>분기 끝 종가</th><th>4분기 매출 합</th><th>배수</th></tr></thead><tbody class="num">${body}</tbody></table></div>`
+    + `<p class="foot">배수(PSR) = 회사 전체 값(종가 × 그 분기 주식 수) ÷ 그 분기까지 최근 4분기 매출 합(소수 둘째 자리)으로, 회사 전체 값이 1년치 매출의 몇 배인지입니다. 이익이 아니라 매출로 견주므로 적자 회사도 셈할 수 있습니다. 주식 수는 그 분기 순이익 ÷ 희석 EPS 로 되짚은 어림값이라(위 '주식 수 흐름'과 같은 규칙) 작은 회색 범위(EPS 반올림 폭)만큼 어긋날 수 있고, 어림 폭이 ±${((FIN_SHR_SHARP - 1) / 2 * 100).toFixed(0)}% 넘는 분기 · 분할 전 기준 · 연간에서 빼서 만든 분기는 셈하지 않습니다. 분기 끝 종가는 그 분기가 끝난 날(쉬는 날이면 그 앞 7일 안 마지막 거래일)의 저장 종가, 작은 ± 는 바로 앞 분기 배수와의 차이입니다. 분기가 끝난 날에는 그 분기 실적이 아직 공시 전이었으므로 지금 돌아보고 맞춰 본 숫자입니다. `
+    + `종가는 분할 조정 · 배당 미조정, 매출 · 순이익 · EPS 는 SEC 공시 값(금액 단위 억 달러)입니다. '지금' 줄은 최근 4분기 가운데 주식 수를 되짚을 수 있는 가장 최근 분기의 주식 수를 씁니다(가장 최근 분기가 아니면 괄호에 그 분기). 비교 탭 '재무 견주기 → 주가와 견주기'의 PSR 도 같은 셈이지만, 그쪽은 주식 수 어림 폭을 조금 더 넓게(±2.5%) 받아 다른 분기의 주식 수를 쓰면 몇 % 다를 수 있습니다.${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 매출이 든 합입니다." : ""} 배수가 높거나 낮다는 것은 싸다 · 비싸다는 평가가 아니며 전망 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finPsrOf, finPsrSection });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -517,7 +573,8 @@ function finSection(s, isEtf) {
     + finTtmRollSection(f)   // 2027-01-01 08:10 최근 4분기 합 흐름
     + finAccelSection(f)   // 2027-01-01 09:31 매출 성장 빨라짐 · 느려짐
     + finNopSection(f)   // 2027-01-01 09:50 영업이익 중 순이익으로 남은 몫
-    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPerSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })();   // 2027-01-01 11:10 주가와 최근 4분기 이익 견준 배수
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPerSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:10 주가와 최근 4분기 이익 견준 배수
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPsrSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })();   // 2027-01-01 11:31 회사 전체 값과 최근 4분기 매출 견준 배수
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
