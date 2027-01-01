@@ -508,6 +508,62 @@ function finPsrSection(f, rows, splits) {
     + `종가는 분할 조정 · 배당 미조정, 매출 · 순이익 · EPS 는 SEC 공시 값(금액 단위 억 달러)입니다. '지금' 줄은 최근 4분기 가운데 주식 수를 되짚을 수 있는 가장 최근 분기의 주식 수를 씁니다(가장 최근 분기가 아니면 괄호에 그 분기). 비교 탭 '재무 견주기 → 주가와 견주기'의 PSR 도 같은 셈이지만, 그쪽은 주식 수 어림 폭을 조금 더 넓게(±2.5%) 받아 다른 분기의 주식 수를 쓰면 몇 % 다를 수 있습니다.${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 매출이 든 합입니다." : ""} 배수가 높거나 낮다는 것은 싸다 · 비싸다는 평가가 아니며 전망 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finPsrOf, finPsrSection });
+// ── 주가 변화를 이익 · 배수로 나눠 보기 (2027-01-01 11:50 개발 작업, 로드맵 P 보강) ──
+// 계산만: finPerOf 의 분기 끝 점(종가 · 최근 4분기 EPS 합 · PER)과 "지금" 점을 이어, 두 점 사이 주가 변화를
+//   (1 + 주가 변화) = (1 + 4분기 EPS 합 변화) × (1 + 배수 변화) 로 나눈다. 배수 변화는 반올림 전 값(종가 ÷ EPS 합)으로 셈한다.
+// 두 점 모두 EPS 합이 0 보다 커야(배수가 있어야) 나눈다. 바로 이웃한 분기 끝끼리(80~100일)만 한 줄로, 그 밖에 "1년 전 분기 끝 → 지금" · "처음 → 지금" 두 줄을 맨 위에 둔다.
+// 더 큰 쪽 = |ln(1+이익 변화)| 와 |ln(1+배수 변화)| 중 큰 쪽(둘 차이가 FIN_PDEC_EVEN 배 안이면 "비슷함"). 어느 쪽이 좋다 · 나쁘다는 평가 · 전망 · 추천이 아니다.
+const FIN_PDEC_EVEN = 1.25;
+function finPdecSpan(a, b, label) {
+  if (!a || !b || a.per == null || b.per == null || !(a.eps > 0) || !(b.eps > 0) || !(a.px > 0) || !(b.px > 0)) return null;
+  const r1 = v => Math.round(v * 10) / 10, p = b.px / a.px - 1, e = b.eps / a.eps - 1, m = (1 + p) / (1 + e) - 1;
+  const le = Math.abs(Math.log(1 + e)), lm = Math.abs(Math.log(1 + m));
+  const big = Math.max(le, lm) < 0.005 ? "거의 안 변함" : le >= lm * FIN_PDEC_EVEN ? "이익" : lm >= le * FIN_PDEC_EVEN ? "배수" : "비슷함";
+  return { label, from: a.day || a.end, to: b.day || b.end, fromEnd: a.end, toEnd: b.end, px0: a.px, px1: b.px, eps0: a.eps, eps1: b.eps, per0: a.px / a.eps, per1: b.px / b.eps,
+    price: r1(p * 100), eps: r1(e * 100), mult: r1(m * 100), big, derived: !!(a.derived || b.derived) };
+}
+function finPdecOf(quarters, rows, splits) {
+  const o = finPerOf(quarters, rows, splits); if (!o) return null;
+  if (o.split) return { split: true, spans: [], tops: [] };
+  const P = o.pts, N = Object.assign({}, o.now, { isNow: true }), spans = [];
+  for (let i = 1; i < P.length; i++) {
+    const g = (Date.parse(P[i].end) - Date.parse(P[i - 1].end)) / FIN_DAY;
+    if (g < 80 || g > 100) continue;
+    const s = finPdecSpan(P[i - 1], P[i], "q"); if (s) spans.push(s);
+  }
+  const lastP = P.length ? P[P.length - 1] : null, s2 = finPdecSpan(lastP, N, "now"); if (s2) spans.push(s2);
+  const ok = P.filter(x => x.per != null), tops = [];
+  const yr = P.length >= 5 ? P[P.length - 5] : null;   // 가장 최근 분기 끝의 4분기 전(1년 전) 분기 끝
+  const t1 = finPdecSpan(yr, N, "year"); if (t1) tops.push(t1);
+  const first = ok.length ? ok[0] : null;
+  if (first && (!yr || first.end !== yr.end)) { const t2 = finPdecSpan(first, N, "all"); if (t2) tops.push(t2); }
+  return { split: false, spans, tops, now: N, nValid: ok.length, yrWhy: yr ? (yr.per == null ? yr.why : "") : "분기 끝 점이 5개보다 적음" };
+}
+// 재무 칸 안 "주가 변화를 이익 · 배수로 나눠 보기" 묶음(HTML 글자). rows = 저장 일봉, splits = index.json 의 그 종목 splits
+function finPdecSection(f, rows, splits) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : []; if (Q.length < 5) return "";
+  const head = `<h3 class="etfh finmh">주가 변화를 이익 · 배수로 나눠 보기 <small>주가 = 4분기 EPS 합 × PER</small></h3>`;
+  const o = finPdecOf(Q, rows, splits);
+  if (!o) return head + `<p class="cosoon">이 종목의 저장된 일봉이 없어 나눠 보지 않았습니다.</p>`;
+  if (o.split) return head + `<p class="cosoon">가장 최근 공시 분기 뒤에 주식 분할이 있어(종가는 분할 조정, EPS 는 분할 전 기준) 나눠 보지 않았습니다. 다음 분기 공시 뒤에 다시 보입니다.</p>`;
+  if (!o.spans.length && !o.tops.length) return head + `<p class="cosoon">배수(PER)가 있는 점이 둘 이상 이어지지 않아 나눠 볼 수 없습니다. 적자(4분기 EPS 합 0 이하)이거나 주가 저장 전 · 분할 전 기준 EPS 가 섞인 분기뿐입니다(위 '주가와 최근 4분기 이익 견준 배수' 표의 까닭 칸).</p>`;
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : ""), pc = v => `<span class="${tone(v)}">${finPct(v)}</span>`;
+  const dd = d => (d ? d.slice(2).replace(/-/g, ".") : ""), nm = s => (s.label === "now" ? finWhen(s.fromEnd) + " 끝 → 지금" : s.label === "year" ? "1년 전 분기 끝(" + finWhen(s.fromEnd) + ") → 지금" : s.label === "all" ? "처음(" + finWhen(s.fromEnd) + ") → 지금" : finWhen(s.fromEnd) + " → " + finWhen(s.toEnd));
+  const bigTxt = s => (s.big === "이익" ? "이익 쪽이 더 큼" : s.big === "배수" ? "배수 쪽이 더 큼" : s.big);
+  const line = s => `<b>${nm(s)}</b>${s.derived ? "*" : ""}: 주가 ${pc(s.price)} = 이익 ${pc(s.eps)} × 배수 ${pc(s.mult)} <small>(${bigTxt(s)} · 배수 ${s.per0.toFixed(1)} → ${s.per1.toFixed(1)}배)</small>`;
+  const sum = o.tops.length ? `<p class="cosoon finpdecs">${o.tops.map(line).join("<br>")}</p>` : `<p class="cosoon finpdecs"><small>1년 전 분기 끝 → 지금은 셈하지 않았습니다(${o.yrWhy || "배수 없음"}).</small></p>`;
+  const cnt = k => o.spans.filter(s => s.big === k).length;
+  const sum2 = o.spans.length ? `<p class="cosoon"><small>아래 ${o.spans.length}개 구간 가운데 이익 쪽이 더 큼 ${cnt("이익")} · 배수 쪽이 더 큼 ${cnt("배수")} · 비슷함 ${cnt("비슷함")}${cnt("거의 안 변함") ? " · 거의 안 변함 " + cnt("거의 안 변함") : ""}${o.spans.length < 4 ? " · 구간이 적어 흐름으로 보기 어려움" : ""}</small></p>` : "";
+  const nmT = s => finWhen(s.fromEnd) + "→<br>" + (s.label === "now" ? "지금" : finWhen(s.toEnd));
+  const body = o.spans.slice().reverse().map(s => `<tr><td title="${dd(s.from)} ~ ${dd(s.to)} 종가">${nmT(s)}${s.derived ? "*" : ""}</td><td>${pc(s.price)}</td><td>${pc(s.eps)}</td><td>${pc(s.mult)}<small>${s.per0.toFixed(1)}→${s.per1.toFixed(1)}</small></td><td>${s.big === "이익" ? "이익" : s.big === "배수" ? "배수" : s.big}</td></tr>`).join("");
+  const anyStar = o.spans.concat(o.tops).some(s => s.derived);
+  return head + sum + sum2
+    + (body ? `<div class="tbl fintbl finpdec"><table aria-label="주가 변화를 이익 · 배수로 나눠 보기"><thead><tr><th>구간</th><th>주가</th><th>이익</th><th>배수</th><th>더 큰 쪽</th></tr></thead><tbody class="num">${body}</tbody></table></div>` : "")
+    + `<p class="foot">주가는 '최근 4분기 EPS 합(이익) × 배수(PER)'이므로, 두 때 사이 주가 변화는 (1 + 주가 변화) = (1 + 이익 변화) × (1 + 배수 변화)로 나눠집니다. 예: 이익 +25% 에 배수 +20% 면 주가 1.25 × 1.20 = 1.50, +50% 입니다. 이익 변화 = 4분기 EPS 합이 늘어난 몫(회사가 번 돈 쪽), 배수 변화 = 같은 이익에 시장이 매긴 값이 달라진 몫(기대 · 분위기 쪽)입니다. `
+    + `점은 위 '주가와 최근 4분기 이익 견준 배수' 표와 같은 분기 끝 종가 · EPS 합이고(구간 칸의 25.10 등은 분기가 끝난 달, 실제 종가 날짜는 그 표에 있음), 지금은 가장 최근 확정 종가입니다(가장 최근 분기 끝 뒤로는 새 실적이 없어 이익 변화가 0 이고 배수만 변합니다). 배수 변화는 표의 반올림 전 값으로 셈해 표의 배수끼리 나눈 값과 조금 다를 수 있습니다. `
+    + `두 점 모두 EPS 합이 0 보다 커야 나눌 수 있어, 적자 · 주가 저장 전 · 분할 전 기준 EPS 가 섞인 점은 빠집니다. '더 큰 쪽'은 두 변화의 크기(로그로 잰 값)를 견준 것으로, ${FIN_PDEC_EVEN}배 안이면 '비슷함'입니다. 분기 끝 날에는 그 분기 실적이 공시 전이었으므로 지금 돌아보고 맞춰 본 숫자입니다.${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 EPS 가 든 구간입니다." : ""} 어느 쪽이 컸는지는 지난 일의 나눔일 뿐 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finPdecSpan, finPdecOf, finPdecSection, FIN_PDEC_EVEN });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -574,7 +630,8 @@ function finSection(s, isEtf) {
     + finAccelSection(f)   // 2027-01-01 09:31 매출 성장 빨라짐 · 느려짐
     + finNopSection(f)   // 2027-01-01 09:50 영업이익 중 순이익으로 남은 몫
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPerSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:10 주가와 최근 4분기 이익 견준 배수
-    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPsrSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })();   // 2027-01-01 11:31 회사 전체 값과 최근 4분기 매출 견준 배수
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPsrSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:31 회사 전체 값과 최근 4분기 매출 견준 배수
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPdecSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })();   // 2027-01-01 11:50 주가 변화를 이익 · 배수로 나눠 보기
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
