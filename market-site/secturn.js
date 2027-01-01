@@ -113,7 +113,21 @@ function sctInText(Q, fmt, o) {
   L.push("", "차례는 시가총액이 큰 순일 뿐 추천 순위가 아닙니다." + (o.cap ? " 시가총액 기준일: " + o.cap : ""), "출처: 시세 요약(Alpaca, 분할 조정 · 배당 미반영). 지난 등락을 나눠 본 것일 뿐 앞으로도 그런다는 뜻이 아님(검증하지 않음).", o.foot);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { sctInText, sctZoom, sctR1, sctCell, sctBuild, sctInside, sctPlace, sctTags, sctNums, SCT_GROUPS };
+// 2027-01-02 04:31 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — "<섹터 · 테마 이름> 안의 회사 흐름" · 표(CSV)면 그 표시 · 회사 N곳.
+// 이름이 비면 kind("섹터" | "테마", 그 밖은 "섹터"), fmt 가 "csv" 가 아니면 형식 칸 빠짐, 0 · 숫자 아님은 회사 칸 빠짐. etfkind.js ekxShareTitle 과 같은 모양
+function sctShareTitle(name, kind, fmt, n) {
+  const nm = String(name == null ? "" : name).replace(/\s+/g, " ").trim() || (kind === "테마" ? "테마" : "섹터"), parts = [nm + " 안의 회사 흐름"], k = Math.floor(Number(n));
+  if (fmt === "csv") parts.push("표(CSV)");
+  if (isFinite(k) && k > 0) parts.push("회사 " + k + "곳");
+  return parts.join(" · ");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". etfkind.js ekxShareOutcome 과 같은 규칙
+function sctShareOutcome(err) {
+  if (err == null) return "ok";
+  const nm = typeof err === "string" ? err : err && err.name;
+  return nm === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { sctInText, sctZoom, sctR1, sctCell, sctBuild, sctInside, sctPlace, sctTags, sctNums, SCT_GROUPS, sctShareTitle, sctShareOutcome };
 
 if (typeof document !== "undefined") (function () {
   const pane = document.getElementById("xSecView"); if (!pane || typeof X === "undefined" || typeof window.paintSectors !== "function") return;
@@ -183,14 +197,35 @@ if (typeof document !== "undefined") (function () {
     const b = btn(box, S.exp ? "이 회사들 값 내보내기 접기 \u25b4" : "이 회사들 값 내보내기 \u25be", "exp"); b.className = "wbtn"; b.style.cssText = "align-self:flex-start;min-height:40px"; b.setAttribute("aria-expanded", String(S.exp)); if (!S.exp) return;
     const d = add(box, "div", null, "sctp"), g = add(d, "div", null, "seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", "내보낼 모양"); g.style.alignSelf = "flex-start"; [["text", "글"], ["csv", "표(CSV)"]].forEach(([v, t]) => btn(g, t, "fmt:" + v, S.fmt === v));
     const ta = add(d, "textarea"); ta.id = "sctText"; ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글"); ta.style.whiteSpace = S.fmt === "csv" ? "pre" : "pre-wrap"; ta.value = sctInText(Q, S.fmt, o);
-    const a = add(d, "div", null, "scts"); a.style.alignItems = "center"; btn(a, "복사", "copy").className = "wbtn on"; const m = add(a, "span", null, "wqstate"); m.id = "sctSay"; m.setAttribute("role", "status");
+    const a = add(d, "div", null, "scts"); a.style.alignItems = "center"; const cb = btn(a, "복사", "copy"); cb.className = "wbtn on"; cb.disabled = !ta.value;
+    const sb = btn(a, "앱으로 보내기", "share"); sb.className = "wbtn"; sb.id = "sctShare"; sb.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function"; sb.disabled = !ta.value;   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+    sb.dataset.title = sctShareTitle(o.name, o.kind, S.fmt, Q.rows.length);
+    const m = add(a, "span", null, "wqstate"); m.id = "sctSay"; m.setAttribute("role", "status");
     add(d, "p", "회사 " + Q.rows.length + "곳을 모두 적습니다" + (S.fmt === "csv" ? ". 표 프로그램에 붙여 넣을 때 쓰세요. 시가총액은 10억 달러, 없는 값은 빈칸입니다." : "(위에서 접어 둔 회사도 들어갑니다)."));
   }
-  async function copyText() {
-    const ta = document.getElementById("sctText"), m = document.getElementById("sctSay"); if (!ta || !m) return; const t = ta.value; let ok = false;
+  // 복사 도우미(복사 단추 · 보내기가 막혔을 때 함께 씀)
+  async function copyRaw(ta, t) {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  }
+  async function copyText() {
+    const ta = document.getElementById("sctText"), m = document.getElementById("sctSay"); if (!ta || !m) return; const t = ta.value; if (!t) return;
+    const ok = await copyRaw(ta, t);
     m.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; m.className = "wqstate " + (ok ? "ok" : "warn");
+  }
+  // 앱으로 보내기(2027-01-02 04:31): 글상자와 같은 글(고른 모양 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  async function shareText() {
+    const ta = document.getElementById("sctText"), m = document.getElementById("sctSay"), sb = document.getElementById("sctShare"); if (!ta || !m) return; const t = ta.value;
+    if (!t) { m.textContent = "보낼 글이 없습니다."; m.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: (sb && sb.dataset.title) || sctShareTitle("", "", S.fmt, 0), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = sctShareOutcome(err);
+    if (r === "ok") { m.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; m.className = "wqstate ok"; return; }
+    if (r === "cancel") { m.textContent = "보내기를 취소했습니다."; m.className = "wqstate"; return; }
+    const ok = await copyRaw(ta, t);
+    m.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; m.className = "wqstate " + (ok ? "ok" : "warn");
   }
   // 한 섹터(테마) 안의 회사 그림
   const SHOW = 12;
@@ -244,6 +279,7 @@ if (typeof document !== "undefined") (function () {
     if (k === "go") { if (S.by === "theme") { const t = (THEME.list || []).find(x => x.id === S.pick); if (t) exploreShowTheme(t); } else exploreShow(S.pick, "all"); return; }
     if (k === "co") { openCompany(S.sym); return; }
     if (k === "copy") { copyText(); return; }
+    if (k === "share") { shareText(); return; }
     if (k === "exp") S.exp = !S.exp; if (k === "fmt") S.fmt = v; if (["in", "back", "by"].includes(k)) S.exp = false;
     if (k === "zoom") S.zoom = !S.zoom; if (["in", "back", "by"].includes(k)) S.zoom = false;
     if (k === "in") { S.inn = S.pick; S.sym = ""; S.more = {}; } if (k === "back") S.inn = S.sym = ""; if (k === "sym") S.sym = S.sym === v ? "" : v; if (k === "more") S.more[v] = !S.more[v];
