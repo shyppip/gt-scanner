@@ -1432,6 +1432,7 @@ function etfHeldSection(s, isEtf) {
   const rows = r.found.map(f => `<li><button type="button" data-co-open="${esc(f.etf)}"><span class="cpn"><b>${esc(f.etf)}</b><small>${esc(etfs[f.etf].name || "")}</small></span><span class="num">${etfPct(f.w)}</span><span class="etfrk num">${f.rank}위</span></button></li>`).join("");
   const miss = r.absent.length ? ` ${r.absent.map(a => esc(a.etf) + "는 비중 큰 " + a.of + "개 안에 없음" + (a.total ? "(전체 " + a.total + "개 중 나머지는 자료 없음)" : "")).join(", ")}.` : "";
   return head
+    + (() => { try { return etfHeldSumSection(s, r.found); } catch (e) { return ""; } })()   // 2027-01-01 16:31 담은 ETF 한눈 요약
     + (rows ? `<ul class="copeers etfheld">${rows}</ul>` : `<p class="cosoon">수집된 ETF 의 비중 큰 보유 항목에 이 종목은 없습니다.</p>`)
     + `<p class="foot">비중은 그 ETF 자산 가운데 이 종목이 차지하는 몫(%)이고, 순위는 그 ETF 안에서의 크기 순서입니다.${miss}${r.noStock.length ? " " + esc(r.noStock.join("·")) + "는 스왑(파생 계약)·현금으로 운용해 종목을 직접 담지 않아 여기서 찾지 않았습니다." : ""}${bad.length ? " " + esc(bad.join("·")) + " 자료 파일은 읽지 못했습니다." : ""} 보유 항목 이름을 시장 탐색 종목 목록의 회사 이름과 글자가 같을 때만 맞췄습니다. 출처는 각 ETF 의 'ETF 구성' 칸과 같습니다(구성 기준일 미표시). ETF 를 누르면 그 ETF 의 기업 정보로 바뀝니다. 매수·매도 추천이 아닙니다.</p>`
     + (() => { try { return etfHeldMoveSection(s, r.found, etfs); } catch (e) { return ""; } })();   // 2027-01-01 16:10 담은 ETF 등락과 이 종목 몫
@@ -1813,6 +1814,58 @@ function etfHeldMoveSection(s, found, etfs) {
     + `<p class="foot">큰 글자 = 그 ETF 자체 등락률(시세 요약, ${esc(day)} 종가${from ? ", 21거래일은 " + esc(from.slice(5).replace("-", "/")) + " 종가부터" : ""}). "≈" = 비중 × ${esc(s)} 등락률 ÷ 100 — ETF 값을 몇 %p 움직였을지 어림한 몫(ETF 정보 "상위 보유 종목의 최근 움직임"과 같은 셈). 나머지 = ETF 등락률 − 이 종목 몫으로, 다른 보유 항목 몫과 어림 오차가 섞인 값입니다. 비중은 ETF 자료를 받은 날 값이라 기간 시작 때와 다를 수 있고, 배당 · 보수 · 환율은 넣지 않았습니다.${lev.length ? " " + esc(lev.join("·")) + "는 레버리지 ETF 라 하루 배수로 움직여 이 단순 곱과 더 다릅니다." : ""} 지난 움직임일 뿐 앞으로의 등락이나 매수 · 매도 신호가 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { etfHeldMoveOf, etfHeldMoveSection });
+// ── 이 종목을 담은 ETF 한눈 요약 (2027-01-01 16:31 개발 작업, 후보 6 · 9 · 로드맵 R 보강) ──
+// "이 종목을 담은 ETF" 큰 칸(h2) 바로 아래 상자. ① 담은 곳 수 · 비중 가장 큰 곳 · 1위로 담은 곳 ② 기간(전일 · 5 · 21거래일)마다 이 종목 어림 몫이 가장 큰(절댓값) ETF 와 그 ETF 등락률.
+// 새 셈 없음 — etfHeldBy 의 found(비중 · 순위)와 etfHeldMoveOf 의 c · e 를 그대로 고른다. "자세히" → 접힌 "최근 등락과 이 종목 몫" 칸을 펼쳐 그 자리로. 평가 · 전망 · 추천 아님.
+const ETF_HSUM_GO = { mv: "이 종목을 담은 ETF 들의 최근 등락과 이 종목 몫" };
+// sym · found([{etf, w, rank}]) · snap(시세 요약 items | null) → null | {n, top{etf,w,rank}, first[etf], lines:[{id:"held"}, {id:"mv", why?, k:{chg|r5|r21: null | {etf, e, c, w}}}]}
+function etfHeldSumOf(sym, found, snap) {
+  if (!Array.isArray(found) || !found.length) return null;
+  let top = null; found.forEach(f => { if (isFinite(f.w) && (!top || f.w > top.w)) top = f; });
+  const first = found.filter(f => f.rank === 1).map(f => f.etf);
+  const out = { n: found.length, top: top ? { etf: top.etf, w: top.w, rank: top.rank } : null, first, lines: [{ id: "held" }] };
+  if (!snap) return out;
+  const m = etfHeldMoveOf(sym, found, snap); if (!m) return out;
+  if (m.why) { out.lines.push({ id: "mv", why: m.why }); return out; }
+  const k = {};
+  ETF_MV_K.forEach(([key]) => {
+    let best = null;
+    m.rows.forEach(r => { if (r.why || r.c[key] == null || r.e[key] == null) return; if (!best || Math.abs(r.c[key]) > Math.abs(best.c)) best = { etf: r.etf, e: r.e[key], c: r.c[key], w: r.w }; });
+    k[key] = best;
+  });
+  out.lines.push(ETF_MV_K.some(([key]) => k[key]) ? { id: "mv", k } : { id: "mv", why: "견줄 ETF 등락 값 없음" });
+  return out;
+}
+function etfHeldSumSection(s, found) {
+  const snap = typeof X !== "undefined" && X.snapState === "ok" && X.snap && X.snap.items ? X.snap.items : null;
+  const o = etfHeldSumOf(s, found, snap); if (!o) return "";
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const sv = t => `<small>${t}</small>`;
+  const day = snap && X.snap.as_of ? esc(X.snap.as_of.slice(5).replace("-", "/")) + " 종가 기준" : "";
+  const txt = L => {
+    if (L.id === "held") return `<b>${o.n}곳</b>` + (o.top ? ` · 비중 가장 큰 곳 <b>${esc(o.top.etf)} ${etfPct(o.top.w)}</b>(${o.top.rank}위)` : "")
+      + sv(o.first.length ? `이 종목이 가장 큰 보유 항목(1위)인 곳: ${o.first.map(esc).join(" · ")}` : "어느 ETF 에서도 가장 큰 보유 항목(1위)은 아님");
+    if (L.why) return `<span class="conone">${esc(L.why)}</span>`;
+    return ETF_MV_K.map(([key, nm]) => { const b = L.k[key]; return b ? `${nm} <b>${esc(b.etf)}</b> <span class="${tone(b.e)}">${etfMvPc(b.e)}</span> 중 ≈ <b class="${tone(b.c)}">${etfPp(b.c)}</b>` : `${nm} –`; }).join("<br>")
+      + sv(`기간마다 이 종목 몫(비중 × 등락률 ÷ 100)이 가장 큰 곳 · ${day} · 어림`);
+  };
+  const name = { held: "담은 곳", mv: "이 종목 몫이 가장 큰 ETF" };
+  const li = o.lines.map(L => `<li><span class="finsumk">${name[L.id]}</span><span class="finsumv">${txt(L)}</span>${ETF_HSUM_GO[L.id] ? `<button type="button" class="finsumgo" data-etfhsum="${L.id}" aria-label="${esc(ETF_HSUM_GO[L.id])} 칸 펼쳐 보기">자세히</button>` : ""}</li>`).join("");
+  const wait = !snap ? (typeof X !== "undefined" && X.snapState === "failed" ? " 시세 요약 파일을 읽지 못해 몫 줄은 없습니다." : " 시세 요약을 읽는 중이면 몫 줄은 다 읽은 뒤 생깁니다.") : "";
+  return `<div class="finsum etfhsum" role="group" aria-label="이 종목을 담은 ETF 한눈 요약"><p class="finsumh"><b>한눈 요약</b> <small>아래 목록 · 접힌 등락 칸 숫자 모음 · "자세히"를 누르면 그 칸이 펼쳐짐</small></p><ul>${li}</ul>`
+    + `<p class="foot">아래 목록 · 등락 칸과 같은 값입니다(새 셈 없음). 비중은 ETF 자료를 받은 날 값이고 몫은 어림입니다.${wait} 지난 숫자를 모은 것이며 좋다 · 나쁘다는 평가 · 전망 · 매수 · 매도 추천이 아닙니다.</p></div>`;
+}
+function etfHsumGo(id) {
+  const want = ETF_HSUM_GO[id], box = typeof document !== "undefined" ? document.getElementById("xCoView") : null; if (!want || !box) return;
+  const own = h => { let t = ""; h.childNodes.forEach(n => { if (n.nodeType === 3 || (n.nodeType === 1 && !/^(SMALL|BUTTON|A)$/.test(n.tagName))) t += n.textContent; }); return t.replace(/\s+/g, " ").trim(); };
+  const h = Array.from(box.querySelectorAll("h3")).find(x => own(x) === want); if (!h) return;
+  if (h.getAttribute("aria-expanded") === "false") h.click();
+  const bar = document.getElementById("coJump"), off = bar && !bar.hidden ? bar.offsetHeight : 0;
+  const y = Math.max(0, Math.round(scrollY + h.getBoundingClientRect().top - off - 6));
+  try { scrollTo({ top: y, behavior: "smooth" }); } catch (e) { scrollTo(0, y); }
+  try { h.focus({ preventScroll: true }); } catch (e) { /* 자리만 옮김 */ }
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { ETF_HSUM_GO, etfHeldSumOf, etfHeldSumSection, etfHsumGo });
 // ── ETF 정보 한눈 요약 (2027-01-01 14:50 개발 작업, 후보 6 · 9 · 로드맵 R 보강) ──
 // ETF 정보 아래 작은 칸(h3)이 많아 휴대폰에서는 접혀 있다(cosub.js). 자주 보는 여섯 칸의 맨 위 숫자를 기본 정보 바로 아래 한 상자에 모아 늘 보이게 하고,
 // 줄마다 "자세히" 단추로 그 작은 칸을 펼쳐 그 자리로 간다. 새 셈은 없다 — 시세 요약 값 · etfConcOf · etfFeeCost · etfLiqOf · etfDivSrc/etfDivYear/etfDivPct · 섹터 파일 값을 그대로 쓴다.
@@ -2957,6 +3010,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     if (csg) { coPsumGo(csg.dataset.copsum); return; }
     const ksg = e.target.closest("button[data-coksum]");   // 2027-01-01 15:51 같은 종류 ETF 한눈 요약 "자세히"
     if (ksg) { coKsumGo(ksg.dataset.coksum); return; }
+    const hsg = e.target.closest("button[data-etfhsum]");   // 2027-01-01 16:31 담은 ETF 한눈 요약 "자세히"
+    if (hsg) { etfHsumGo(hsg.dataset.etfhsum); return; }
     const b = e.target.closest("button[data-co]"); if (!b) return;
     const act = b.dataset.co, x = X.data ? X.data.items.find(v => v.sym === CO.sym) : null;
     if (act === "back") { X.msg = ""; closeCompany(); }
