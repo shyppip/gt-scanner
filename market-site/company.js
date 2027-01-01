@@ -1433,7 +1433,8 @@ function etfHeldSection(s, isEtf) {
   const miss = r.absent.length ? ` ${r.absent.map(a => esc(a.etf) + "는 비중 큰 " + a.of + "개 안에 없음" + (a.total ? "(전체 " + a.total + "개 중 나머지는 자료 없음)" : "")).join(", ")}.` : "";
   return head
     + (rows ? `<ul class="copeers etfheld">${rows}</ul>` : `<p class="cosoon">수집된 ETF 의 비중 큰 보유 항목에 이 종목은 없습니다.</p>`)
-    + `<p class="foot">비중은 그 ETF 자산 가운데 이 종목이 차지하는 몫(%)이고, 순위는 그 ETF 안에서의 크기 순서입니다.${miss}${r.noStock.length ? " " + esc(r.noStock.join("·")) + "는 스왑(파생 계약)·현금으로 운용해 종목을 직접 담지 않아 여기서 찾지 않았습니다." : ""}${bad.length ? " " + esc(bad.join("·")) + " 자료 파일은 읽지 못했습니다." : ""} 보유 항목 이름을 시장 탐색 종목 목록의 회사 이름과 글자가 같을 때만 맞췄습니다. 출처는 각 ETF 의 'ETF 구성' 칸과 같습니다(구성 기준일 미표시). ETF 를 누르면 그 ETF 의 기업 정보로 바뀝니다. 매수·매도 추천이 아닙니다.</p>`;
+    + `<p class="foot">비중은 그 ETF 자산 가운데 이 종목이 차지하는 몫(%)이고, 순위는 그 ETF 안에서의 크기 순서입니다.${miss}${r.noStock.length ? " " + esc(r.noStock.join("·")) + "는 스왑(파생 계약)·현금으로 운용해 종목을 직접 담지 않아 여기서 찾지 않았습니다." : ""}${bad.length ? " " + esc(bad.join("·")) + " 자료 파일은 읽지 못했습니다." : ""} 보유 항목 이름을 시장 탐색 종목 목록의 회사 이름과 글자가 같을 때만 맞췄습니다. 출처는 각 ETF 의 'ETF 구성' 칸과 같습니다(구성 기준일 미표시). ETF 를 누르면 그 ETF 의 기업 정보로 바뀝니다. 매수·매도 추천이 아닙니다.</p>`
+    + (() => { try { return etfHeldMoveSection(s, r.found, etfs); } catch (e) { return ""; } })();   // 2027-01-01 16:10 담은 ETF 등락과 이 종목 몫
 }
 
 // "ETF 구성" 칸 맨 위 한 줄: 내 관심종목 중 이 ETF 의 비중 큰 보유 항목에 든 것과 그 비중 합(2026-12-20 00:30)
@@ -1771,6 +1772,47 @@ function etfMoveSection(s, d, smap) {
     + `<p class="foot">큰 글자 = 그 회사 주가 등락률(시세 요약, ${esc(day)} 종가${from ? ", 21거래일은 " + esc(from.slice(5).replace("-", "/")) + " 종가부터" : ""}). 작은 글자 ≈ 비중 × 등락률 ÷ 100 — ETF 값을 몇 %p 움직였을지 어림한 몫입니다. 비중은 ETF 자료를 받은 날(${esc(d.fetched_utc || "–")} UTC) 값이라 기간 시작 때와 다를 수 있고, 배당 · 환율 · 보수는 넣지 않았습니다. 그래서 합과 ETF 실제 등락률은 맞지 않는 것이 보통이며, 나머지 차이는 위 목록 밖 종목 몫과 어림 오차입니다.${m.skip ? ` 티커를 하나로 정하지 못했거나 시세 요약에 없는 ${m.skip}곳은 뺐습니다.` : ""}${lev ? " 레버리지 ETF 는 하루 배수로 움직여 이 단순 곱과 더 다릅니다." : ""} 지난 움직임일 뿐 앞으로의 등락이나 매수 · 매도 신호가 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { etfMoveOf, etfMvPc });
+// ── 이 종목을 담은 ETF 들의 최근 등락과 이 종목 어림 몫 (2027-01-01 16:10 개발 작업, 목록 6 ETF 정보 · 3 종목 비교 · 로드맵 O · R 보강) ──
+// "이 종목을 담은 ETF" 목록은 비중 · 순위만 있어, 그 ETF 들이 최근 얼마나 움직였고 그중 이 종목이 몇 %p 를 보탰는지는 ETF 를 하나씩 열어 봐야 했다.
+// 값 = 시세 요약(market_snapshot.json)의 ETF 자체 전일 · 5 · 21거래일 등락률, 이 종목 어림 몫 = 비중 × 이 종목 등락률 ÷ 100(%p — etfMoveOf 와 같은 셈),
+// 나머지 = ETF 등락률 − 이 종목 몫(그 밖 보유 항목 몫 + 어림 오차). 비중은 ETF 파일을 받은 날 값, 배당 · 보수 · 환율 넣지 않은 단순 곱(어림, 예측 아님).
+// 이 종목이나 ETF 가 시세 요약에 없거나 check(40% 이상 변동 확인 필요)면 그 줄 값 대신 까닭.
+// found(etfHeldBy 의 found) · snap(시세 요약 items) · sym → {me, why, rows:[{etf, w, rank, e:{k}, c:{k}, rest:{k}, why}]}
+function etfHeldMoveOf(sym, found, snap) {
+  if (!Array.isArray(found) || !found.length || !snap) return null;
+  const q = snap[sym], me = q && !q.check ? q : null;
+  const why = !q ? "시세 요약에 없음" : q.check ? "확인 필요(40% 이상 변동)" : null;
+  const rows = found.map(f => {
+    const eq = snap[f.etf], row = { etf: f.etf, w: f.w, rank: f.rank, e: {}, c: {}, rest: {}, why: null };
+    if (!eq) row.why = "ETF 가 시세 요약에 없음"; else if (eq.check) row.why = "ETF 확인 필요(40% 이상 변동)";
+    ETF_MV_K.forEach(([k]) => {
+      const e = eq && !eq.check && eq[k] != null && isFinite(eq[k]) ? eq[k] : null;
+      const c = me && me[k] != null && isFinite(me[k]) && isFinite(f.w) ? Math.round(f.w * me[k]) / 100 : null;
+      row.e[k] = e; row.c[k] = c; row.rest[k] = e != null && c != null ? Math.round((e - c) * 100) / 100 : null;
+    });
+    return row;
+  });
+  return { me, why, rows };
+}
+function etfHeldMoveSection(s, found, etfs) {
+  const snapOk = typeof X !== "undefined" && X.snapState === "ok" && X.snap && X.snap.items;
+  if (!Array.isArray(found) || !found.length) return "";
+  const head = `<h3 class="etfh etfhmh">이 종목을 담은 ETF 들의 최근 등락과 이 종목 몫 <small>${snapOk ? esc(X.snap.as_of.slice(5).replace("-", "/")) + " 종가 기준 · 어림" : "시세 요약"}</small></h3>`;
+  if (!snapOk) return head + `<p class="cosoon">${typeof X !== "undefined" && X.snapState === "failed" ? "시세 요약 파일을 읽지 못해 ETF 등락을 보일 수 없습니다." : "시세 요약을 불러오는 중…"}</p>`;
+  const m = etfHeldMoveOf(s, found, X.snap.items); if (!m) return "";
+  const tone = v => (v > 0 ? "up" : v < 0 ? "down" : "");
+  const cell = (r, k) => r.why ? "" : `<td class="num ${tone(r.e[k])}">${etfMvPc(r.e[k])}${r.c[k] == null ? "" : `<small style="white-space:nowrap">≈ ${etfPp(r.c[k])}</small>`}${r.rest[k] == null ? "" : `<small style="white-space:nowrap;opacity:.7">${etfPp(r.rest[k])}</small>`}</td>`;
+  const body = m.rows.map(r => `<tr><td><button type="button" class="etftk" data-co-open="${esc(r.etf)}">${esc(r.etf)}</button><small>비중 ${etfPct(r.w)} · ${r.rank}위</small></td>${r.why ? `<td colspan="${ETF_MV_K.length}"><span class="conone">${esc(r.why)}</span></td>` : ETF_MV_K.map(([k]) => cell(r, k)).join("")}</tr>`).join("");
+  const meRow = m.me ? `<tr><td><b>${esc(s)} 자체</b><small>실제 등락률</small></td>${ETF_MV_K.map(([k]) => `<td class="num ${tone(m.me[k])}"><b>${etfMvPc(m.me[k])}</b></td>`).join("")}</tr>` : "";
+  const lev = m.rows.filter(r => etfs && etfs[r.etf] && etfs[r.etf].leverage && etfs[r.etf].leverage !== 1).map(r => r.etf);
+  const from = Object.values(X.snap.items).map(q => q && q.r21_from).find(Boolean), day = X.snap.as_of.slice(5).replace("-", "/");
+  return head
+    + (m.why ? `<p class="cosoon">${esc(s)} 값: <span class="conone">${esc(m.why)}</span> — ETF 등락만 보이고 이 종목 몫은 셈하지 않았습니다.</p>` : "")
+    + `<p class="cosoon etfhml">칸마다 큰 글자 = ETF 등락률 · 가운데 "≈" = 이 종목(${esc(s)})이 보탠 어림 몫 · 아래 흐린 글자 = 나머지(그 밖 보유 항목 몫 + 어림 오차)</p>`
+    + `<div class="tbl fintbl etfmv etfhm"><table aria-label="이 종목을 담은 ETF 들의 최근 등락률과 이 종목 어림 몫"><thead><tr><th>ETF</th>${ETF_MV_K.map(([, n]) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${body}${meRow}</tbody></table></div>`
+    + `<p class="foot">큰 글자 = 그 ETF 자체 등락률(시세 요약, ${esc(day)} 종가${from ? ", 21거래일은 " + esc(from.slice(5).replace("-", "/")) + " 종가부터" : ""}). "≈" = 비중 × ${esc(s)} 등락률 ÷ 100 — ETF 값을 몇 %p 움직였을지 어림한 몫(ETF 정보 "상위 보유 종목의 최근 움직임"과 같은 셈). 나머지 = ETF 등락률 − 이 종목 몫으로, 다른 보유 항목 몫과 어림 오차가 섞인 값입니다. 비중은 ETF 자료를 받은 날 값이라 기간 시작 때와 다를 수 있고, 배당 · 보수 · 환율은 넣지 않았습니다.${lev.length ? " " + esc(lev.join("·")) + "는 레버리지 ETF 라 하루 배수로 움직여 이 단순 곱과 더 다릅니다." : ""} 지난 움직임일 뿐 앞으로의 등락이나 매수 · 매도 신호가 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { etfHeldMoveOf, etfHeldMoveSection });
 // ── ETF 정보 한눈 요약 (2027-01-01 14:50 개발 작업, 후보 6 · 9 · 로드맵 R 보강) ──
 // ETF 정보 아래 작은 칸(h3)이 많아 휴대폰에서는 접혀 있다(cosub.js). 자주 보는 여섯 칸의 맨 위 숫자를 기본 정보 바로 아래 한 상자에 모아 늘 보이게 하고,
 // 줄마다 "자세히" 단추로 그 작은 칸을 펼쳐 그 자리로 간다. 새 셈은 없다 — 시세 요약 값 · etfConcOf · etfFeeCost · etfLiqOf · etfDivSrc/etfDivYear/etfDivPct · 섹터 파일 값을 그대로 쓴다.
