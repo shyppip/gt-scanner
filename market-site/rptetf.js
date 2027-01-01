@@ -14,6 +14,7 @@
 // 13:31 개발 작업: 받은 뒤 단추 줄에 "글로 복사" — 테마마다 위 파란 줄과 같은 값을 글로 묶어 복사(블로그 · 메모에 붙여 넣기용). 글은 rteText, 새로 부르는 일 없음.
 // 14:10 개발 작업: window.RTE · window.rteGot() 만 더함 — rptcopy.js "보고서 글 한 번에 복사"가 받은 일봉으로 rteText 를 부름.
 // 15:31 개발 작업: rteGot() 이 아직 받은 값이 없으면 저장해 둔 값을 먼저 되살림(보고서 탭을 안 열어도 차트 탭 glance.js 가 읽게).
+// 2027-01-02 04:51 개발 작업: "글로 복사" 옆 "앱으로 보내기"(휴대폰 공유 창) — 같은 글(rteText)을 navigator.share 로. 닫으면 취소 알림, 막히면 같은 글을 대신 복사(rteShareTitle · rteShareOutcome).
 // 단순 종가 등락률(배당 미포함)이며 지나간 움직임일 뿐 앞으로의 움직임이나 매수 · 매도 판단을 뜻하지 않는다.
 (function () {
   // ── 계산부(화면 없이 node 로 시험 가능) ──
@@ -135,7 +136,21 @@
     if (o.busy || !w) return { why: "", pre: "" };
     return { why: w, pre: o.rows ? "마지막 시도는 실패 · " : "테마 ETF 일봉: " };
   }
-  const RTE = { rteEtfOf, rteBaseDay, rteRows, rteMove, rteNone, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk, rteText, rtePack, rteUnpack, rteSayOf, RTE_KEEP_H };
+  // (2027-01-02 04:51 개발 작업) "앱으로 보내기" 공유 창 제목 — "테마 ETF 브리핑 뒤 움직임 · 기준일 2026-12-17 · ETF 4개"
+  //   day 가 YYYY-MM-DD 가 아니면 기준일 칸 빠짐, n 은 소수점 아래 버림 · 0 · 숫자 아님이면 개수 칸 빠짐. 세기만 함(새 판단 없음)
+  function rteShareTitle(day, n) {
+    const parts = ["테마 ETF 브리핑 뒤 움직임"], d = String(day == null ? "" : day).trim(), k = Math.floor(+n);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) parts.push("기준일 " + d);
+    if (isFinite(k) && k > 0) parts.push("ETF " + k + "개");
+    return parts.join(" · ");
+  }
+  // 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". rptcopy.js rpbShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+  function rteShareOutcome(err) {
+    if (err == null) return "ok";
+    const n = typeof err === "string" ? err : err && err.name;
+    return n === "AbortError" ? "cancel" : "copy";
+  }
+  const RTE = { rteShareTitle, rteShareOutcome, rteEtfOf, rteBaseDay, rteRows, rteMove, rteNone, rteRange, rteBenchHi, rteBench, rtePct, rtePp, rteAsk, rteText, rtePack, rteUnpack, rteSayOf, RTE_KEEP_H };
   if (typeof module !== "undefined" && module.exports) module.exports = RTE;
   if (typeof document === "undefined") return;
 
@@ -155,7 +170,7 @@
     + ".rteline b{font-weight:600;color:var(--ink)}.rteline b.up{color:var(--up)}.rteline b.dn{color:var(--down)}.rteline b.rtenone{color:var(--soft)}.rteline .rtewarn{color:var(--warn,#e0a83a)}"
     + ".rtesub{display:block;margin-top:2px;font-size:12px;color:var(--soft)}"
     + ".rtecopy{display:flex;flex-direction:column;gap:4px;flex:1 1 100%;min-width:0}.rtecopy textarea{width:100%;box-sizing:border-box;min-height:120px;font-size:12px;white-space:pre-wrap}"
-    + ".rtecopy .rtesay{margin:0;font-size:12px;color:var(--soft)}";
+    + ".rtecopy .rtesay{margin:0;font-size:12px;color:var(--soft)}.rtebar button[hidden]{display:none!important}";
   document.head.appendChild(css);
   const usd = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const md = d => +d.slice(5, 7) + "/" + +d.slice(8, 10);
@@ -248,13 +263,16 @@
         const b = mk("button", "wbtn", "테마 ETF 움직임 받기"); b.type = "button"; b.dataset.rte = "load";
         const c = mk("button", "wbtn", "글로 복사"); c.type = "button"; c.dataset.rte = "copy"; c.hidden = true;
         c.title = "아래 테마 ETF 움직임을 글로 묶어 복사합니다(블로그 · 메모에 붙여 넣기)";
+        const sh = mk("button", "wbtn", "앱으로 보내기"); sh.type = "button"; sh.dataset.rte = "share"; sh.hidden = true;
+        sh.title = "아래 테마 ETF 움직임 글을 휴대폰 공유 창으로 메모 · 메신저 앱에 바로 보냅니다";
         const cw = mk("div", "rtecopy"); cw.hidden = true;
         const ta = mk("textarea"); ta.readOnly = true; ta.rows = 8; ta.setAttribute("aria-label", "테마 ETF 움직임 글");
         cw.appendChild(ta); cw.appendChild(mk("p", "rtesay"));
-        bar.appendChild(b); bar.appendChild(c); bar.appendChild(mk("p", "rtemsg")); bar.appendChild(cw);
+        bar.appendChild(b); bar.appendChild(c); bar.appendChild(sh); bar.appendChild(mk("p", "rtemsg")); bar.appendChild(cw);
         ol.before(bar);
       }
       const cb = bar.querySelector('button[data-rte="copy"]'); if (cb) cb.hidden = !S.rows;
+      const sb = bar.querySelector('button[data-rte="share"]'); if (sb) sb.hidden = !S.rows || typeof navigator === "undefined" || typeof navigator.share !== "function";
       say(bar, d);
       const themes = d.themes || [];
       items.forEach((li, i) => { if (themes[i]) lineFor(li, themes[i]); });
@@ -279,19 +297,38 @@
     } finally { S.busy = false; paint(); }
   }
 
+  // 클립보드 → 막히면 글상자 선택 후 execCommand. 복사 · 보내기(대신 복사)가 같이 씀
+  async function copyRaw(ta, t) {
+    let ok = false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
+    if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  }
   async function copyText(bar) {
     const d = data(), cw = bar && bar.querySelector(".rtecopy"); if (!cw || !S.rows) return;
     const ta = cw.querySelector("textarea"), say = cw.querySelector(".rtesay"), t = rteText(d, S.rows, S.day, S.at);
     cw.hidden = false; ta.value = t; ta.scrollTop = 0;
     if (!t) { say.textContent = "글로 만들 테마 ETF 값이 없습니다."; return; }
-    let ok = false;
-    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
-    if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    const ok = await copyRaw(ta, t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
+  }
+  // 앱으로 보내기: 복사와 같은 글을 글상자에도 보여 주고 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  async function shareText(bar) {
+    const d = data(), cw = bar && bar.querySelector(".rtecopy"); if (!cw || !S.rows) return;
+    const ta = cw.querySelector("textarea"), say = cw.querySelector(".rtesay"), t = rteText(d, S.rows, S.day, S.at);
+    cw.hidden = false; ta.value = t; ta.scrollTop = 0;
+    if (!t) { say.textContent = "보낼 테마 ETF 값이 없습니다."; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: rteShareTitle(S.day, d ? etfs(d).length : 0), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = rteShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; return; }
+    const ok = await copyRaw(ta, t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
   }
   document.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest('button[data-rte]'); if (!b) return;
-    if (b.dataset.rte === "load") load(); else if (b.dataset.rte === "copy") copyText(b.closest(".rtebar"));
+    if (b.dataset.rte === "load") load(); else if (b.dataset.rte === "copy") copyText(b.closest(".rtebar")); else if (b.dataset.rte === "share") shareText(b.closest(".rtebar"));
   });
   const host = document.getElementById("reportBody");
   if (host && typeof MutationObserver === "function") new MutationObserver(() => setTimeout(paint, 0)).observe(host, { childList: true });
