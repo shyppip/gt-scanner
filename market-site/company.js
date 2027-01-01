@@ -317,6 +317,53 @@ function finTtmRollSection(f) {
     + `<p class="foot">각 줄 = 그 분기와 바로 앞 3개 분기, 모두 4개 분기의 값을 더한 것(위 '최근 4분기' 칸과 같은 셈, 맨 위 줄이 그 값)입니다. 한 분기 값은 계절에 따라 오르내리지만 4개 분기 합은 그 영향이 빠져 큰 흐름을 보기 쉽습니다. 4개 분기가 이어지지 않거나 값이 빠지면 그 줄은 '–'. 작은 % 는 바로 앞 분기의 4분기 합 대비 변화이고, 앞 값이 0 이하(적자)이면 계산하지 않습니다. 순이익률 = 4분기 합 순이익 ÷ 4분기 합 매출 × 100. 금액 단위 억 달러, SEC 공시 값.${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 분기가 든 합입니다." : ""} 회사가 낸 숫자를 더한 것이며 전망 · 평가 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finTtmRollOf, finTtmRollSection });
+// ── 매출 성장 빨라짐 · 느려짐 (2027-01-01 09:31 개발 작업, 로드맵 P 보강): 분기마다 매출 1년 전 대비 % 가 앞 분기보다 커졌는지 ──
+// 계산만(회사 SEC 분기 값 그대로): 앞 분기 대비 = 이 분기 매출 ÷ 바로 앞 분기 매출 − 1(끝난 날 간격 80~100일, 앞 값 > 0).
+// 1년 전 대비 = finYoy(분기, i, "rev")(끝난 날이 365일 전 ±20일, 1년 전 값 > 0). 빨라짐 · 느려짐(%p) = 이 분기 1년 전 대비 − 바로 앞 분기 1년 전 대비
+// (두 분기 모두 1년 전 대비가 있고 간격 80~100일일 때만, 소수 첫째 자리로 반올림). |차이| < FIN_ACC_FLAT %p 면 "거의 같음".
+// 이익이 매출보다 = 영업이익 1년 전 대비 − 매출 1년 전 대비(%p, 1년 전 영업이익이 0 이하면 계산 안 함). 전망이 아니라 지난 분기끼리 견준 것이다.
+const FIN_ACC_FLAT = 0.5;
+function finAccelOf(quarters) {
+  const Q = Array.isArray(quarters) ? quarters : [], r1 = v => (v == null || !isFinite(v) ? null : Math.round(v * 10) / 10);
+  const near = (a, b) => { const g = (Date.parse(a.end) - Date.parse(b.end)) / FIN_DAY; return g >= 80 && g <= 100; };
+  const rows = Q.map((r, i) => {
+    const p = i ? Q[i - 1] : null, d = r.derived || [];
+    const qoq = p && near(r, p) && r.rev != null && p.rev != null && p.rev > 0 ? (r.rev / p.rev - 1) * 100 : null;
+    return { end: r.end, rev: r.rev, qoq: r1(qoq), yoy: r1(finYoy(Q, i, "rev")), opYoy: r1(finYoy(Q, i, "op")), derived: d.indexOf("rev") >= 0 || d.indexOf("op") >= 0 };
+  });
+  rows.forEach((x, i) => {
+    const p = i ? rows[i - 1] : null;
+    x.acc = p && x.yoy != null && p.yoy != null && near(Q[i], Q[i - 1]) ? r1(x.yoy - p.yoy) : null;
+    x.dir = x.acc == null ? "" : Math.abs(x.acc) < FIN_ACC_FLAT ? "flat" : x.acc > 0 ? "up" : "down";
+    x.lev = x.opYoy != null && x.yoy != null ? r1(x.opYoy - x.yoy) : null;
+  });
+  const withAcc = rows.filter(x => x.acc != null), last = rows.slice().reverse().find(x => x.yoy != null) || null;
+  return { rows, last, nYoy: rows.filter(x => x.yoy != null).length, nAcc: withAcc.length,
+    up: withAcc.filter(x => x.dir === "up").length, down: withAcc.filter(x => x.dir === "down").length, flat: withAcc.filter(x => x.dir === "flat").length };
+}
+const FIN_ACC_DIR = { up: "빨라짐", down: "느려짐", flat: "거의 같음" };
+// 재무 칸 안 "매출 성장 빨라짐 · 느려짐" 묶음(HTML 글자). 분기 · 연간 고르기와 상관없이 분기 값으로만 셈
+function finAccelSection(f) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : []; if (Q.length < 5) return "";
+  const o = finAccelOf(Q), head = `<h3 class="etfh finmh">매출 성장 빨라짐 · 느려짐 <small>분기 · 1년 전 대비 % 의 변화</small></h3>`;
+  if (o.nYoy < 2) return head + `<p class="cosoon">1년 전 같은 분기와 견줄 수 있는 분기가 ${o.nYoy}개뿐이라(필요 2개) 빨라졌는지 셈하지 않았습니다.</p>`;
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const pp = v => (v == null ? "–" : finMpp(v));
+  const L = o.last, P = o.rows[o.rows.indexOf(L) - 1];
+  const sum = `<p class="cosoon finacs">가장 최근 분기(${finWhen(L.end)}) 매출 1년 전 대비 <b class="${tone(L.yoy)}">${finPct(L.yoy)}</b>`
+    + (L.acc == null ? "" : ` — 앞 분기(${finWhen(P.end)} ${finPct(P.yoy)})보다 <b class="${L.dir === "flat" ? "" : tone(L.acc)}">${FIN_ACC_DIR[L.dir]} ${finMpp(L.acc)}</b>`)
+    + (o.nAcc ? `<br><small>견준 ${o.nAcc}개 분기: 빨라짐 ${o.up} · 느려짐 ${o.down} · 거의 같음 ${o.flat}</small>` : "") + `</p>`;
+  const body = o.rows.filter(x => x.yoy != null).reverse().map(x => `<tr><td>${finWhen(x.end)}${x.derived ? "*" : ""}</td>`
+    + `<td class="${tone(x.qoq)}">${finPct(x.qoq)}</td>`
+    + `<td class="${tone(x.yoy)}">${finPct(x.yoy)}${x.acc == null ? "" : `<small class="${x.dir === "flat" ? "" : tone(x.acc)}">${FIN_ACC_DIR[x.dir]} ${finMpp(x.acc)}</small>`}</td>`
+    + `<td class="${tone(x.lev)}">${x.opYoy == null ? "–" : finPct(x.opYoy)}${x.lev == null ? "" : `<small class="${tone(x.lev)}">매출보다 ${pp(x.lev)}</small>`}</td></tr>`).join("");
+  const anyStar = o.rows.some(x => x.derived), noOp = o.rows.every(x => x.opYoy == null);
+  return head + sum
+    + `<div class="tbl fintbl finac"><table aria-label="매출 성장 빨라짐 느려짐"><thead><tr><th>끝난 달</th><th>매출 앞 분기 대비</th><th>매출 1년 전 대비</th><th>영업이익 1년 전 대비</th></tr></thead><tbody class="num">${body}</tbody></table></div>`
+    + `<p class="foot">'앞 분기 대비'는 바로 앞 분기 매출과의 변화로 계절(연말 대목 등)에 따라 크게 오르내립니다. '1년 전 대비'는 1년 전 같은 분기와의 변화(위 분기 표의 작은 % 와 같은 셈, 소수 첫째 자리)이고, 그 아래 작은 글 '빨라짐 · 느려짐'은 이 분기 1년 전 대비 % 에서 바로 앞 분기 1년 전 대비 % 를 뺀 차이(%p)입니다 — 차이가 ${FIN_ACC_FLAT}%p 보다 작으면 '거의 같음'. `
+    + `'매출보다'는 영업이익 1년 전 대비 % − 매출 1년 전 대비 %(%p)로, + 면 이익이 매출보다 빨리 늘었다는 뜻입니다. 1년 전 값이 0 이하(적자)이거나 분기가 이어지지 않으면 '–'.${noOp ? " 이 회사는 영업이익을 SEC 자료에 내지 않아 그 칸이 비어 있습니다." : ""}${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 분기입니다." : ""} 분기가 ${Q.length}개뿐이라 견준 횟수가 적습니다. SEC 공시 값을 나눗셈한 것이며 앞으로의 실적 전망 · 평가 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finAccelOf, finAccelSection, FIN_ACC_FLAT });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -379,7 +426,8 @@ function finSection(s, isEtf) {
     + finMarginSection(rows, mode)
     + finCagrSection(f)   // 2027-01-01 07:31 연간 성장 속도
     + finSharesSection(f)   // 2027-01-01 07:50 주식 수 흐름
-    + finTtmRollSection(f);   // 2027-01-01 08:10 최근 4분기 합 흐름
+    + finTtmRollSection(f)   // 2027-01-01 08:10 최근 4분기 합 흐름
+    + finAccelSection(f);   // 2027-01-01 09:31 매출 성장 빨라짐 · 느려짐
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
@@ -1842,6 +1890,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".tbl.fintbl.fincg th:first-child,.tbl.fintbl.fincg td:first-child{width:30%}.tbl.fintbl.fincg th{white-space:normal}"
     // 2027-01-01 07:50 주식 수 흐름(finSharesSection)
     + ".cosoon.finshrs{font-size:12.5px;line-height:1.6}.cosoon.finshrs b{font-weight:600}.cosoon.finshrs b.up{color:var(--up)}.cosoon.finshrs b.down{color:var(--down)}.cosoon.finshrs small{color:var(--soft)}.tbl.fintbl.finshr th{white-space:normal}"
+    // 2027-01-01 09:31 매출 성장 빨라짐 · 느려짐(finAccelSection)
+    + ".cosoon.finacs{font-size:12.5px;line-height:1.6}.cosoon.finacs b{font-weight:600}.cosoon.finacs b.up{color:var(--up)}.cosoon.finacs b.down{color:var(--down)}.cosoon.finacs small{color:var(--soft)}.tbl.fintbl.finac th{white-space:normal}.tbl.fintbl.finac td small.up{color:var(--up)}.tbl.fintbl.finac td small.down{color:var(--down)}"
     // 2027-01-01 08:10 최근 4분기 합 흐름(finTtmRollSection)
     + ".cosoon.fintrs{font-size:12.5px;line-height:1.6}.cosoon.fintrs b{font-weight:600}.cosoon.fintrs b.up{color:var(--up)}.cosoon.fintrs b.down{color:var(--down)}.tbl.fintbl.fintr th{white-space:normal}"
     + ".xsort.copsort{margin:2px 0 8px}.xsort.copsort small{font-size:11.5px;color:var(--soft);white-space:normal}.copeers .num.copsv{display:flex;flex-direction:column;align-items:flex-end;gap:1px}"
