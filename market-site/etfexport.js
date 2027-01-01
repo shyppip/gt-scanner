@@ -66,7 +66,22 @@ function etfxText(d, o) {
   L.push("출처: " + src + " · " + (d.fetched_utc || "–") + " UTC 받음" + (d.collected_at_kst ? "(" + d.collected_at_kst + " 한국시간)" : "") + ". " + (d.asof_note ? d.asof_note + ". " : "") + "구성 정보를 옮긴 것이며 전망·평가·추천이 아닙니다.", ETFX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { ETFX_FMTS, ETFX_SPANS, etfxRows, etfxText, etfxCell };
+// 2027-01-02 02:50 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — 티커 · ETF 이름 · "구성 표" · 범위 · 보유 항목 수.
+// 예: "QQQ Invesco QQQ Trust 구성 표 · 보유 항목 10개" / "SPY 구성 표 · 섹터 · 나라까지 · 보유 항목 10개" / 0 개면 개수 빠짐, 티커가 없으면 "ETF 구성 표"
+function etfxShareTitle(sym, name, span, n) {
+  const c = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim(), k = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  const head = [c(sym), c(name)].filter(Boolean).join(" "), parts = [head ? head + " 구성 표" : "ETF 구성 표"];
+  if (span === "all") parts.push("섹터 · 나라까지");
+  if (k) parts.push("보유 항목 " + k + "개");
+  return parts.join(" · ");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". coexport.js coexShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function etfxShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { ETFX_FMTS, ETFX_SPANS, etfxRows, etfxText, etfxCell, etfxShareTitle, etfxShareOutcome };
 
 if (typeof document !== "undefined") (() => {
   const view = document.getElementById("xCoView");
@@ -83,8 +98,9 @@ if (typeof document !== "undefined") (() => {
     opts.forEach(([v, w]) => { const b = mk("button", "", "", w); b.dataset.v = v; b.setAttribute("aria-pressed", String(v === get())); b.addEventListener("click", () => { put(v); [...g.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); say.textContent = ""; fill(); }); g.appendChild(b); });
     return g; };
   const ta = mk("textarea", "etfxText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 ETF 구성 글");
-  const acts = mk("div", "", "etfxa"), copy = mk("button", "etfxCopy", "wbtn on", "복사"), note = mk("p", "etfxNote", "wqnote");
-  acts.append(copy, say);
+  const acts = mk("div", "", "etfxa"), copy = mk("button", "etfxCopy", "wbtn on", "복사"), share = mk("button", "etfxShare", "wbtn", "앱으로 보내기"), note = mk("p", "etfxNote", "wqnote");
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+  acts.append(copy, share, say);
   panel.append(seg("형식", ETFX_FMTS, () => fmt, v => { fmt = v; }), seg("범위", ETFX_SPANS, () => span, v => { span = v; }), ta, acts, note);
   box.append(btn, panel);
   const dOf = () => { const d = CO.sym && ETF_STATE.d ? ETF_STATE.d[CO.sym] : null; return d && typeof d === "object" && Array.isArray(d.top) ? d : null; };
@@ -93,7 +109,7 @@ if (typeof document !== "undefined") (() => {
     if (panel.hidden) return;
     const d = dOf(), t = d ? etfxText(d, { fmt, span, smap: smapOf(), now: Date.now() }) : "";
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; ta.hidden = !t; copy.disabled = !t;
+    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; ta.hidden = !t; copy.disabled = !t; share.disabled = !t;
     const n = d ? d.top.length : 0, ns = d && Array.isArray(d.sectors) ? d.sectors.length : 0, nc = d && Array.isArray(d.countries) ? d.countries.length : 0;
     note.textContent = !t ? "내보낼 구성 값이 없습니다."
       : "보유 항목 " + n + "개" + (span === "all" ? " · 섹터 " + ns + "개 · 나라 " + nc + "개" : "")
@@ -118,11 +134,27 @@ if (typeof document !== "undefined") (() => {
   const mo = new MutationObserver(() => { if (busy) return; busy = true; try { place(); } catch (e) { /* 내보내기 단추만 빠짐 */ } busy = false; mo.takeRecords(); });
   mo.observe(view, { childList: true });
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? LBL + " ▾" : LBL + " 접기 ▴"; say.textContent = ""; fill(); });
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 02:50): 글상자와 같은 글(고른 형식 · 범위 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    const d = dOf(); let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: etfxShareTitle(d ? d.sym : "", d ? d.name : "", span, d ? d.top.length : 0), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = etfxShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
   try { place(); } catch (e) { /* 처음에는 화면이 비어 있음 */ }
 })();
