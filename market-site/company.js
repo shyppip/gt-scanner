@@ -864,6 +864,96 @@ function finMixSection(f) {
     + `${anyStar ? "* 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 기간입니다. " : ""}SEC 공시 값을 나눈 것이며 지난 일의 나눔일 뿐 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finMixRow, finMixOf, finMixSection, FIN_MIX_EVEN });
+// ── 2027-01-01 13:31 개발 작업: 재무 칸 "분기마다 매출 크기 — 계절 차이 보기" ──
+// ① 회계연도 안 몫: 연간 매출(SEC)이 있고 그 해 4분기가 모두 있는 해만, 분기 매출 ÷ 연간 매출.
+// ② 추세 뺀 계절 지수: 분기 매출 ÷ 앞뒤 2분기씩 중심 이동평균(2×4, 양 끝 분기는 절반 무게). 앞뒤 2분기가 이어져 있어야(끝 날짜 간격 80~100일) 셈한다.
+// 몇 번째 분기인지는 그 분기 끝 날짜가 든 회계연도(연간 자료 start~end)의 시작부터 몇 달째인지로 정하고, 마지막 연간 자료 뒤 분기는 마지막 회계연도 끝에서 91.31일씩 세어 정한다.
+const FIN_SEA_EVEN = 0.06;   // 계절 지수 가장 큰 − 가장 작은 값이 이보다 작으면 "분기마다 차이 작음"
+const FIN_SEA_MEAN = 0.03;   // 네 분기 지수의 평균이 1 에서 이만큼 넘게 벗어나면 추세가 빨라지거나 꺾여 지수가 흔들렸을 수 있다는 안내
+function finSeaPos(end, annual) {
+  const A = (Array.isArray(annual) ? annual : []).filter(a => a && a.start && a.end).slice().sort((x, y) => Date.parse(x.end) - Date.parse(y.end));
+  const e = Date.parse(end);
+  if (!isFinite(e) || !A.length) return null;
+  const a = A.find(r => e >= Date.parse(r.start) - 7 * FIN_DAY && e <= Date.parse(r.end) + 7 * FIN_DAY);
+  if (a) {
+    const p = Math.round((e - Date.parse(a.start)) / FIN_DAY / 91.31);
+    return p >= 1 && p <= 4 ? { pos: p, fy: a.end, done: true } : null;
+  }
+  const last = A[A.length - 1], k = Math.round((e - Date.parse(last.end)) / FIN_DAY / 91.31);
+  if (k < 1) return null;
+  return { pos: ((k - 1) % 4) + 1, fy: null, done: false };
+}
+function finSeaOf(quarters, annual) {
+  const Q = (Array.isArray(quarters) ? quarters : []).slice().sort((x, y) => Date.parse(x.end) - Date.parse(y.end));
+  const A = Array.isArray(annual) ? annual : [];
+  const r4 = v => Math.round(v * 1000) / 1000;
+  const rows = Q.map(q => { const p = finSeaPos(q.end, A); return { end: q.end, rev: q.rev == null ? null : q.rev, pos: p ? p.pos : null, fy: p ? p.fy : null, derived: (q.derived || []).indexOf("rev") >= 0, cma: null, idx: null }; });
+  const gap = (i, j) => { const d = (Date.parse(rows[j].end) - Date.parse(rows[i].end)) / FIN_DAY; return d >= 80 && d <= 100; };
+  for (let i = 2; i + 2 < rows.length; i++) {
+    let ok = true;
+    for (let j = i - 2; j < i + 2; j++) if (!gap(j, j + 1)) ok = false;
+    for (let j = i - 2; j <= i + 2; j++) if (!(rows[j].rev > 0)) ok = false;
+    if (!ok) continue;
+    const c = (0.5 * rows[i - 2].rev + rows[i - 1].rev + rows[i].rev + rows[i + 1].rev + 0.5 * rows[i + 2].rev) / 4;
+    rows[i].cma = c; rows[i].idx = r4(rows[i].rev / c);
+  }
+  // 회계연도 안 몫
+  const years = [];
+  A.forEach(a => {
+    if (!(a.rev > 0)) return;
+    const inY = rows.filter(r => r.fy === a.end && r.pos != null);
+    const by = [1, 2, 3, 4].map(p => inY.find(r => r.pos === p) || null);
+    if (by.some(r => !r || r.rev == null)) return;
+    const sh = by.map(r => Math.round(r.rev / a.rev * 1000) / 10);
+    const sum = by.reduce((t, r) => t + r.rev, 0);
+    years.push({ fy: a.end, start: a.start, rev: a.rev, q: by.map(r => ({ end: r.end, rev: r.rev, share: Math.round(r.rev / a.rev * 1000) / 10, derived: r.derived })), top: sh.indexOf(Math.max(...sh)) + 1, low: sh.indexOf(Math.min(...sh)) + 1, spread: Math.round((Math.max(...sh) - Math.min(...sh)) * 10) / 10, sumOk: Math.abs(sum / a.rev - 1) <= 0.005 });
+  });
+  // 계절 지수 — 위치별 (보통 한 번씩)
+  const pos = [1, 2, 3, 4].map(p => { const L = rows.filter(r => r.pos === p && r.idx != null); return { pos: p, n: L.length, idx: L.length ? r4(L.reduce((t, r) => t + r.idx, 0) / L.length) : null, ends: L.map(r => r.end) }; });
+  const got = pos.filter(p => p.idx != null);
+  let verdict = null;
+  if (got.length === 4) {
+    const mx = got.reduce((a, b) => (b.idx > a.idx ? b : a)), mn = got.reduce((a, b) => (b.idx < a.idx ? b : a));
+    const w = r4(mx.idx - mn.idx);
+    const mean = r4(got.reduce((t, p) => t + p.idx, 0) / 4);
+    verdict = { hi: mx.pos, lo: mn.pos, width: w, even: w < FIN_SEA_EVEN, mean, shaky: Math.abs(mean - 1) > FIN_SEA_MEAN };
+  }
+  return { rows, years, pos, verdict };
+}
+// 재무 칸 안 "분기마다 매출 크기 — 계절 차이 보기" 묶음(HTML 글자)
+function finSeaSection(f) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : [], A = f && Array.isArray(f.annual) ? f.annual : [];
+  if (Q.length < 4 || !A.length) return "";
+  const head = `<h3 class="etfh finseah">분기마다 매출 크기 — 계절 차이 보기 <small>회계연도 안 몫 · 추세 뺀 계절 지수</small></h3>`;
+  const o = finSeaOf(Q, A);
+  if (!o.years.length && !o.pos.some(p => p.idx != null)) return head + `<p class="cosoon">분기 네 개가 모두 든 회계연도도, 앞뒤 2분기가 이어진 분기도 없어 셈하지 않았습니다.</p>`;
+  const dec = finDec(Q), x3 = v => (v == null ? "–" : v.toFixed(3));
+  const V = o.verdict;
+  const idxLine = o.pos.map(p => `${p.pos}분기 <b>${x3(p.idx)}</b>`).join(" · ");
+  const vText = !V ? "네 분기 모두의 지수가 나오지 않아 견주지 않았습니다."
+    : V.even ? `가장 큰 분기와 작은 분기의 차이 ${V.width.toFixed(3)} — 분기마다 차이 작음(${FIN_SEA_EVEN} 미만)`
+    : `${V.hi}분기가 가장 크고 ${V.lo}분기가 가장 작음(차이 ${V.width.toFixed(3)})`;
+  const yr = o.years.length ? o.years[o.years.length - 1] : null;
+  const yText = yr ? `<br>회계연도(${finWhen(yr.fy)} 끝) 안 몫: ${yr.q.map((q, i) => `${i + 1}분기 ${q.share.toFixed(1)}%`).join(" · ")} — 가장 큰 ${yr.top}분기 · 작은 ${yr.low}분기(차이 ${yr.spread.toFixed(1)}%p)` : "";
+  const shaky = V && V.shaky ? `<br><small class="conone">네 지수의 평균이 ${V.mean.toFixed(3)}로 1 에서 ${FIN_SEA_MEAN} 넘게 벗어남 — 이 기간 매출 추세가 빨라지거나 꺾여 지수가 흔들렸을 수 있습니다(계절 차이로 읽기 어려움).</small>` : "";
+  const sum = `<p class="cosoon fincs finsea">추세 뺀 계절 지수(1.000 = 그 무렵 보통 분기): ${idxLine}<br><small>${esc(vText)}</small>${shaky}${yText}</p>`;
+  const yTbl = o.years.length ? `<p class="foot">회계연도 안 몫 — 그 해 매출 중 각 분기가 낸 몫</p><div class="tbl fintbl finsea"><table aria-label="회계연도 안 분기 매출 몫"><thead><tr><th>회계연도 끝</th><th>1분기</th><th>2분기</th><th>3분기</th><th>4분기</th></tr></thead><tbody class="num">`
+    + o.years.slice().reverse().map(y => `<tr><td>${finWhen(y.fy)}${y.q.some(q => q.derived) ? "*" : ""}<small>매출 ${finAmt(y.rev, dec)}억$</small></td>${y.q.map((q, i) => `<td>${i + 1 === y.top ? "<b>" : ""}${q.share.toFixed(1)}%${i + 1 === y.top ? "</b>" : ""}<small>${finWhen(q.end)} · ${finAmt(q.rev, dec)}</small></td>`).join("")}</tr>`).join("")
+    + `</tbody></table></div>` : `<p class="foot">분기 네 개가 모두 든 회계연도가 없어 '회계연도 안 몫'은 셈하지 않았습니다.</p>`;
+  const iRows = o.rows.filter(r => r.idx != null);
+  const iTbl = iRows.length ? `<p class="foot">계절 지수 — 분기 매출 ÷ 앞뒤 2분기씩 중심 이동평균</p><div class="tbl fintbl finsea"><table aria-label="분기 계절 지수"><thead><tr><th>끝난 달</th><th>몇 분기</th><th>매출(억$)</th><th>중심 평균</th><th>지수</th></tr></thead><tbody class="num">`
+    + iRows.slice().reverse().map(r => `<tr><td>${finWhen(r.end)}${r.derived ? "*" : ""}</td><td>${r.pos == null ? "–" : r.pos + "분기"}</td><td>${finAmt(r.rev, dec)}</td><td>${finAmt(r.cma, dec)}</td><td><b>${x3(r.idx)}</b></td></tr>`).join("")
+    + `</tbody></table></div>` : "";
+  const anyStar = o.rows.some(r => r.derived && (r.idx != null || o.years.some(y => y.q.some(q => q.end === r.end))));
+  const once = o.pos.every(p => p.n <= 1);
+  return head + sum + yTbl + iTbl
+    + `<p class="foot">'몇 분기'는 회사 회계연도(SEC 연간 자료의 시작 ~ 끝) 안에서 몇 번째 분기인지입니다(달력 분기와 다를 수 있음). 회계연도 안 몫은 빨리 크는 회사일수록 뒤 분기 몫이 커 보여 계절 차이와 성장이 섞입니다. `
+    + `그래서 계절 지수는 그 분기 앞뒤 2분기씩(양 끝은 절반 무게) 다섯 분기의 평균으로 나눠 꾸준한 추세를 덜어 낸 값입니다. 예: 매출 100 · 100 · 120 · 100 · 100 이면 가운데 분기 지수는 120 ÷ 105 = 1.143. `
+    + `${once ? "분기 자료가 8개뿐이라 분기마다 지수를 한 번씩만 잰 것이어서, 그 해의 일(신제품 · 일회성 매출)과 해마다 되풀이되는 계절 차이를 가려낼 수 없습니다. " : ""}추세가 갑자기 꺾이거나 빨라진 때는 이 지수도 흔들립니다. `
+    + `${anyStar ? "* 는 '연간 − 앞의 3개 분기'로 계산한 분기가 든 줄입니다. " : ""}SEC 공시 매출을 나눈 것이며 지난 일의 정리일 뿐 전망 · 평가 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finSeaPos, finSeaOf, finSeaSection, FIN_SEA_EVEN, FIN_SEA_MEAN });
+
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -935,7 +1025,8 @@ function finSection(s, isEtf) {
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finEySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 12:10 이익 수익률과 미국 10년 국채 금리
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPaySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 12:31 최근 1년 배당이 이익에서 차지한 몫
     + (() => { try { return finIncSection(f); } catch (e) { return ""; } })()   // 2027-01-01 12:50 늘어난 매출 중 영업이익으로 남은 몫
-    + (() => { try { return finMixSection(f); } catch (e) { return ""; } })();   // 2027-01-01 13:10 이익 변화를 매출 · 이익률로 나눠 보기
+    + (() => { try { return finMixSection(f); } catch (e) { return ""; } })()   // 2027-01-01 13:10 이익 변화를 매출 · 이익률로 나눠 보기
+    + (() => { try { return finSeaSection(f); } catch (e) { return ""; } })();   // 2027-01-01 13:31 분기마다 매출 크기 — 계절 차이 보기
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
