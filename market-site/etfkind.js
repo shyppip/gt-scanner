@@ -509,6 +509,21 @@ function ekxText(rows, fmt, o) {
   L.push(typeof XEX_FOOT !== "undefined" ? XEX_FOOT : "본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
   return L.join("\n");
 }
+// 2027-01-02 04:10 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — "ETF 종류별 표" · 고른 형식(글이면 빠짐) · 종류 N가지 / ETF N개 · 같은 지수 한 번만이면 그 표시.
+// EKX_FMTS 에 없는 형식 · 0 · 숫자 아님은 그 칸 빠짐. bvsexport.js bxvShareTitle 과 같은 모양
+function ekxShareTitle(fmt, n, dedupe) {
+  const hit = EKX_FMTS.find(x => x[0] === fmt), parts = ["ETF 종류별 표"], k = Math.floor(Number(n));
+  if (hit && fmt !== "text") parts.push(hit[1]);
+  if (hit && isFinite(k) && k > 0) parts.push(fmt === "etf" ? "ETF " + k + "개" : "종류 " + k + "가지");
+  if (dedupe === true) parts.push("같은 지수 한 번만");
+  return parts.join(" · ");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". bvsexport.js bxvShareOutcome 과 같은 규칙
+function ekxShareOutcome(err) {
+  if (err == null) return "ok";
+  const nm = typeof err === "string" ? err : err && err.name;
+  return nm === "AbortError" ? "cancel" : "copy";
+}
 let ekxPaint = () => {};
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
@@ -519,14 +534,15 @@ if (typeof document !== "undefined") (() => {
   const seg = mk("div", "", "seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "내보낼 모양");
   EKX_FMTS.forEach(([v, w]) => { const b = mk("button", "", "", w); b.dataset.ekxf = v; b.setAttribute("aria-pressed", String(v === fmt)); b.addEventListener("click", () => { fmt = v; [...seg.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); fill(); }); seg.appendChild(b); });
   const ta = mk("textarea", "ekxText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글");
-  const acts = mk("div", "", "ekxa"), copy = mk("button", "ekxCopy", "wbtn on", "복사"), say = mk("span", "ekxState", "wqstate"), note = mk("p", "ekxNote", "wqnote"); say.setAttribute("role", "status");
-  acts.append(copy, say); panel.append(seg, ta, acts, note); box.append(btn, panel);
+  const acts = mk("div", "", "ekxa"), copy = mk("button", "ekxCopy", "wbtn on", "복사"), share = mk("button", "ekxShare", "wbtn", "앱으로 보내기"), say = mk("span", "ekxState", "wqstate"), note = mk("p", "ekxNote", "wqnote"); say.setAttribute("role", "status");
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+  acts.append(copy, share, say); panel.append(seg, ta, acts, note); box.append(btn, panel);
   function fill() {
     if (panel.hidden || !now) return;
     const D = (typeof X !== "undefined" && X.data) || {}, snap = now.snapOk ? X.snap : null;
     const t = ekxText(now.rows, fmt, { snap: snap ? snap.items : null, asOf: snap ? snap.as_of : null, ref: now.ref, sort: now.sort, etfs: now.st.etfs, aum: now.st.aum, etfSource: D.etf_source || "etfdb", seen: D.etf_seen_utc || "", snapSource: snap ? snap.source : "", dedupe: !!now.dedupe, fees: EKF.state === "ok" ? EKF.m : null });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    ta.style.whiteSpace = fmt === "text" ? "pre-wrap" : "pre"; copy.disabled = !t;
+    ta.style.whiteSpace = fmt === "text" ? "pre-wrap" : "pre"; copy.disabled = !t; share.disabled = !t;
     const n = fmt === "etf" ? now.rows.reduce((s, r) => s + r.n, 0) : now.rows.length;
     note.textContent = "지금 정렬 그대로 " + (fmt === "etf" ? "ETF " + n + "개(종류 차례 · 종류 안은 운용자산 큰 순)" : "종류 " + n + "가지") + " · "
       + (snap ? snap.as_of + " 종가 기준 · 실시간 아님" : "시세 요약이 없어 수익률은 빠짐")
@@ -534,11 +550,29 @@ if (typeof document !== "undefined") (() => {
       + " · 종류는 펀드 이름 기준(운용사 공식 분류 아님)";
   }
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? SHUT : "ETF 종류별 표 내보내기 접기 ▴"; say.textContent = ""; fill(); });
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  // 복사 도우미(복사 단추 · 보내기가 막혔을 때 함께 씀)
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 04:10): 글상자와 같은 글(고른 형식 · 정렬 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    const n = !now ? 0 : fmt === "etf" ? now.rows.reduce((s, r) => s + r.n, 0) : now.rows.length;
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: ekxShareTitle(fmt, n, !!(now && now.dedupe)), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = ekxShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
   ekxPaint = (rows, info) => {
     now = Object.assign({ rows }, info);
@@ -546,4 +580,4 @@ if (typeof document !== "undefined") (() => {
     box.hidden = !rows.length; fill();
   };
 })();
-if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells, ekIqr, ekIqrText, EK_IQR_MIN, ekxIqrCells, ekxIqrLine, EKX_IQR_HEAD, EK_IQR_SORTS, ekIqrWidth, ekIqrSortOf, ekMoveTop, ekMovesOf, ekMoveLine, EK_MV_TOP, EK_MV_NOTE, ekxMvLine };
+if (typeof module !== "undefined") module.exports = { ekAgg, ekStats, ekSort, ekxText, EKX_FMTS, ekIdxKey, ekDedupe, EKD_RULES, ekfOf, ekfPct, ekVolAll, ekVolOne, ekTurnText, ekEtfVol, ekEtfVolText, EK_SORTS, EK_SNAP_SORTS, ekMemSort, EK_MSORTS, ekDvTop, ekDvTopText, ekDvTopCells, ekIqr, ekIqrText, EK_IQR_MIN, ekxIqrCells, ekxIqrLine, EKX_IQR_HEAD, EK_IQR_SORTS, ekIqrWidth, ekIqrSortOf, ekMoveTop, ekMovesOf, ekMoveLine, EK_MV_TOP, EK_MV_NOTE, ekxMvLine, ekxShareTitle, ekxShareOutcome };
