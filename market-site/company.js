@@ -288,6 +288,59 @@ function coBetaSpy() {
   if (typeof books !== "undefined" && books.SPY && books.SPY.rows) return books.SPY.rows;
   try { if (typeof NXDS === "undefined") return null; if (!NXDS.st && typeof nxdSpyLoad === "function") nxdSpyLoad(coBetaAgain); return Array.isArray(NXDS.spy) ? NXDS.spy : null; } catch (e) { return null; }
 }
+// 2027-01-01 20:31 저장된 시세 칸 "배당 더한 등락" 보강(coTotFacts, 목록 9 사용성 · 로드맵 O): 저장 종가는 배당 미반영이라 배당을 주는 종목은
+// 실제로 들고 있던 사람의 몫(주가 + 받은 배당)보다 등락률이 낮게 보였다(glossary "배당 미반영"). 이제 63거래일 · 1년 창마다 배당을 다시 산 것으로 친 등락을 함께 보인다.
+// rows = 저장된 일봉(오래된 것부터, 분할 조정 · 배당 미반영), hist = [{ex, amount}](회사 · 운용사가 발표한 배당만, 분할 조정 안 함),
+// splits = index.json 의 그 종목 splits([{date}] 또는 ["YYYY-MM-DD"]), coverFrom = 배당 기록이 덮는 가장 이른 날(창 시작이 이보다 앞이면 "배당 기록 모자람", null 이면 따지지 않음).
+// 창 n(CO_TOT_N = 63 · 252) = 저장 거래일 n+1 개: f = n 거래일 전 행, L = 마지막 행. 배당락일(ex)이 (f.d, L.d] 안인 배당마다
+// 그 날(없으면 그 뒤 첫 저장 거래일) 종가 Ce 로 (Ce + 배당) ÷ Ce 를 곱함(배당을 그날 종가로 다시 산 셈, 세금 · 수수료 없음).
+// pr = L.c ÷ f.c − 1, tr = L.c ÷ f.c × 곱 − 1, add = tr − pr (%p), sum = 배당 합, cnt = 횟수. 창 안에 분할이 끼면(종가는 분할 조정, 배당은 안 됨) 셈하지 않는다.
+// 돌려주는 값 { w: [{n, pr, tr, add, sum, cnt, from, to}] 또는 {n, tr:null, why}, last, yld(1년 배당 합 ÷ 마지막 종가 × 100 | null) }. 행 3개 미만이면 null.
+const CO_TOT_N = [63, 252];
+function coTotFacts(rows, hist, splits, coverFrom) {
+  const R = (Array.isArray(rows) ? rows : []).filter(r => r && !r.live && r.d && r.c > 0);
+  if (R.length < 3) return null;
+  const H = (Array.isArray(hist) ? hist : []).filter(h => h && h.ex && typeof h.amount === "number" && isFinite(h.amount) && h.amount > 0);
+  const SP = (Array.isArray(splits) ? splits : []).map(x => (typeof x === "string" ? x : x && x.date)).filter(Boolean);
+  const L = R.length - 1, lbl = n => n === 252 ? "1년" : n + "거래일";
+  const w = CO_TOT_N.map(n => {
+    if (R.length < n + 1) return { n, tr: null, why: lbl(n) + ": 저장된 거래일 " + R.length + "개 — " + (n + 1) + "개 이상 필요" };
+    const f = R[L - n], from = f.d, to = R[L].d;
+    if (coverFrom && from < coverFrom) return { n, tr: null, why: lbl(n) + ": 배당 기록 모자람(" + from + " 시작, 기록은 " + coverFrom + "부터 덮음)" };
+    if (SP.some(s => s > from && s <= to)) return { n, tr: null, why: lbl(n) + ": 창 안에 주식 분할이 있어 셈하지 않음" };
+    let k = 1, sum = 0, cnt = 0;
+    H.filter(h => h.ex > from && h.ex <= to).forEach(h => {
+      let i = L - n + 1; while (i <= L && R[i].d < h.ex) i++;
+      if (i > L) return;
+      k *= (R[i].c + h.amount) / R[i].c; sum += h.amount; cnt++;
+    });
+    const pr = (R[L].c / f.c - 1) * 100, tr = (R[L].c / f.c * k - 1) * 100;
+    return { n, pr, tr, add: tr - pr, sum: Math.round(sum * 10000) / 10000, cnt, from, to };
+  });
+  const y = w[w.length - 1];
+  return { w, last: R[L].d, yld: y.tr != null ? y.sum / R[L].c * 100 : null };
+}
+// 배당 기록 고르기: 주식 = data/dividends.json(CO_DIVS, 기록 첫 배당락일 − FIN_PAY_COVER 일부터 덮는다고 봄), ETF = data/etf_dividends.json(CO_SDIV, 2025-01-01 부터 받음).
+// → {st:"ok", hist, coverFrom, src, none} | {st:"wait"} | {st:"unk"}. 두 파일은 한 번씩만 읽고, 읽으면 기업 정보를 다시 그림(coLoadDivs · coSdivLoad).
+function coTotSrc(sym) {
+  if (CO_DIVS.state === "idle") coLoadDivs();
+  if (typeof CO_SDIV !== "undefined" && CO_SDIV.state === "idle" && typeof coSdivLoad === "function") coSdivLoad();
+  const sd = typeof CO_SDIV !== "undefined" ? CO_SDIV : { state: "failed" };
+  const D = CO_DIVS.state === "ok" ? CO_DIVS.d : null, E = sd.state === "ok" ? sd.j : null;
+  const inL = (j, k) => !!(j && Array.isArray(j[k]) && j[k].indexOf(sym) >= 0), sT = (j, r) => esc((r && r.source) || "Alpha Vantage DIVIDENDS") + " · " + esc((r && r.fetched_kst) || (j && j.updated_at_kst) || "–") + " 한국시간에 받음";
+  const rec = D && D.symbols[sym];
+  if (rec && Array.isArray(rec.history)) {
+    const ex = rec.history.map(h => h && h.ex).filter(Boolean).sort();
+    const cf = ex.length ? new Date(Date.parse(ex[0]) - FIN_PAY_COVER * FIN_DAY).toISOString().slice(0, 10) : null;
+    return { st: "ok", hist: rec.history, coverFrom: cf, src: "data/dividends.json(" + sT(D, rec) + ")", none: false };
+  }
+  const er = E && E.symbols && E.symbols[sym];
+  if (er && Array.isArray(er.history)) return { st: "ok", hist: er.history, coverFrom: "2025-01-01", src: "data/etf_dividends.json(" + sT(E, er) + ", 2025-01-01 이후 배당락만)", none: false };
+  if (inL(D, "checked_none")) return { st: "ok", hist: [], coverFrom: null, src: "data/dividends.json(" + sT(D, null) + ") — 발표된 배당 없음", none: true };
+  if (inL(E, "checked_none")) return { st: "ok", hist: [], coverFrom: null, src: "data/etf_dividends.json(" + sT(E, null) + ") — 분배 기록 없음", none: true };
+  if (CO_DIVS.state === "loading" || sd.state === "loading") return { st: "wait" };
+  return { st: "unk" };
+}
 // 시가총액 순위: 회사 한 곳을 한 번만 세어(firms = uniqueCompanies 결과) 이 종목보다 시가총액이 큰 회사 수 + 1.
 // 돌려주는 값 { rank, total } — 시가총액이 없으면 null
 function capRank(firms, x) {
@@ -434,6 +487,7 @@ function finBars(vals, w = 150, h = 54) {
 }
 if (typeof module !== "undefined") module.exports = { pctOver, priceFacts, capRank, peersOf, profileFacts, finPeriods, finMergeTags, finShareRange, finEpsBasis, finBuild, finTtm, finYoy, finMargin, finDec, finAmt, finEps, finPct, finWhen, finBars, FIN_Q, FIN_A };
 if (typeof module !== "undefined") Object.assign(module.exports, { coYearFacts, CO_YEAR_N });
+if (typeof module !== "undefined") Object.assign(module.exports, { coTotFacts, coTotSrc, CO_TOT_N });
 if (typeof module !== "undefined") Object.assign(module.exports, { coStreakFacts, CO_STK_MIN });   // 2027-01-01 18:50
 if (typeof module !== "undefined") Object.assign(module.exports, { coMonthFacts, CO_MON_N });   // 2027-01-01 19:10
 if (typeof module !== "undefined") Object.assign(module.exports, { coGapFacts, CO_GAP_MIN });   // 2027-01-01 19:31
@@ -3203,6 +3257,12 @@ function paintCompany() {
     let bt = null; try { const sr = s !== "SPY" ? coBetaSpy() : null; bt = sr ? coBetaFacts(b.rows, sr) : null; } catch (e) { bt = null; }   // 2027-01-01 17:31 SPY 대비 베타 · 상관
     let rl = null; try { const sr = s !== "SPY" ? coBetaSpy() : null; rl = sr ? coRelFacts(b.rows, sr) : null; } catch (e) { rl = null; }   // 2027-01-01 20:10 SPY 보다 더 · 덜 오른 정도
     const rlp = v => v == null ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%p";
+    let tt = null, ts = null; try { ts = coTotSrc(s); if (ts.st === "ok") { const mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; tt = coTotFacts(b.rows, ts.hist, mt ? mt.splits : null, ts.coverFrom); } } catch (e) { tt = null; }   // 2027-01-01 20:31 배당 더한 등락
+    const tc = w => cell((w.n === 252 ? "1년" : w.n + "거래일") + " 배당 더함", w.tr == null ? "–" : signed(w.tr), w.tr == null ? "" : w.tr < 0 ? "down" : "up");
+    const tY = tt ? tt.w[tt.w.length - 1] : null;
+    const totHtml = !ts || ts.st === "unk" ? "" : ts.st === "wait" ? `<h3 class="etfh cogrp">배당 더한 등락</h3><p class="cosoon cotot">배당 자료를 불러오는 중…</p>`
+      : !tt ? "" : `<h3 class="etfh cogrp">배당 더한 등락</h3><dl class="stats cogrpdl">${tt.w.map(tc).join("") + cell("1년 배당이 더한 몫", tY.tr == null ? "–" : rlp(tY.add), tY.tr != null && tY.add > 0 ? "up" : "") + cell("1년 배당 합", tY.tr == null ? "–" : ts.none ? "없음" : "$" + tY.sum.toFixed(tY.sum < 1 ? 4 : 2) + " · " + tY.cnt + "번" + (tt.yld != null ? " (" + tt.yld.toFixed(2) + "%)" : ""))}</dl>`
+        + `<p class="foot cotot">배당 더함 = 그 기간 배당락일마다 받은 배당을 그날 종가로 다시 샀다고 친 등락률(세금 · 수수료 없음). 위 다른 칸은 모두 배당을 뺀 종가 등락입니다.${tt.w.map(w => w.tr != null ? " · " + (w.n === 252 ? "1년" : w.n + "거래일") + " " + esc(w.from) + "~" + esc(w.to) + " 종가만 " + signed(w.pr) + " → 배당 더함 " + signed(w.tr) + "(배당 " + w.cnt + "번)" : " · " + esc(w.why)).join("")}.${ts.none ? " 이 종목은 확인한 기록에 배당이 없어 두 값이 같습니다." : " 1년 배당 합의 괄호는 마지막 종가 대비 몫(지난 1년 값이며 앞으로 같은 배당을 준다는 뜻이 아님)."} 배당은 회사 · 운용사가 발표한 것만, 배당락일 기준, 분할 조정 안 한 금액이라 창 안에 분할이 끼면 셈하지 않습니다. 지나간 값이며 전망 · 추천이 아닙니다. 배당 출처: ${ts.src}.</p>`;
     const rc = w => cell((w.n === 252 ? "1년" : w.n + "거래일") + " SPY 대비", rlp(w.gap), w.gap == null ? "" : w.gap < 0 ? "down" : "up");
     const bc = w => w && w.beta != null ? cell(w.n === 252 ? "1년 베타(SPY)" : w.n + "거래일 베타(SPY)", w.beta.toFixed(2)) + cell(w.n === 252 ? "1년 상관(SPY)" : w.n + "거래일 상관(SPY)", w.corr.toFixed(2)) : cell((w && w.n === 252 ? "1년" : (w ? w.n : 60) + "거래일") + " 베타(SPY)", "–") + cell((w && w.n === 252 ? "1년" : (w ? w.n : 60) + "거래일") + " 상관(SPY)", "–");
     const vc = (k, v) => cell(k, v == null ? "–" : v.toFixed(1) + "%");
@@ -3220,6 +3280,7 @@ function paintCompany() {
       ${bt ? `<p class="foot cobeta">베타 = S&amp;P 500 ETF(SPY)가 하루 1% 움직일 때 이 종목이 평균 몇 % 움직였는지(1보다 크면 시장보다 크게, 음수면 반대로). 상관 = 같은 방향으로 움직인 정도(1 = 늘 같은 방향, 0 = 관계 없음, −1 = 늘 반대). 두 종목에 함께 있는 날짜의 일간 종가 수익률로 계산${bt.w.map(w => w.beta != null ? " · " + (w.n === 252 ? "1년" : w.n + "거래일") + " " + esc(w.from) + "~" + esc(w.to) : " · " + (w.n === 252 ? "1년" : w.n + "거래일") + ": " + esc(w.why)).join("")}.${bt.lagMkt ? " SPY 저장 시세가 이 종목보다 늦어 " + esc(bt.last) + "까지만 썼습니다." : ""} 지나간 관계이며 앞으로도 같다는 뜻이 아닙니다.</p>` : ""}
       ${rl ? `<h3 class="etfh cogrp">S&amp;P 500(SPY)보다 더 · 덜 오른 정도</h3><dl class="stats cogrpdl">${rl.w.map(rc).join("") + cell("1년 SPY보다 나은 날", rl.beat == null ? "–" : rl.beat + "/" + rl.cnt + " · " + Math.round(rl.beat / rl.cnt * 100) + "%")}</dl>` : ""}
       ${rl ? `<p class="foot corel">SPY 대비 = 같은 기간 이 종목 등락률 − S&amp;P 500 ETF(SPY) 등락률(%p, +면 SPY 보다 더 오르거나 덜 내림, −면 덜 오르거나 더 내림). 두 종목에 함께 있는 날짜의 종가로 계산${rl.w.map(w => w.gap != null ? " · " + (w.n === 252 ? "1년" : w.n + "거래일") + " " + esc(w.from) + "~" + esc(w.to) + " 이 종목 " + signed(w.a) + " · SPY " + signed(w.b) : " · " + esc(w.why)).join("")}.${rl.beat != null ? " 나은 날 = " + esc(rl.from1) + " 다음 날부터 " + rl.cnt + "거래일 중 하루 등락률이 SPY 보다 높았던 날(같으면 세지 않음)." : " " + esc(rl.beatWhy) + "."}${rl.lagMkt ? " SPY 저장 시세가 이 종목보다 늦어 " + esc(rl.last) + "까지만 썼습니다." : ""} 배당 미반영 · 지나간 값이며 앞으로도 같다는 뜻이 아닙니다.</p>` : ""}
+      ${totHtml}
       ${ma ? `<h3 class="etfh cogrp">이동평균(50 · 200거래일) 대비</h3><dl class="stats cogrpdl">${pc("50거래일 평균 대비", ma.d50) + pc("200거래일 평균 대비", ma.d200) + cell("200거래일 평균 " + (ma.above == null ? "위 · 아래" : ma.above ? "위" : "아래"), ma.run == null ? "–" : ma.run + (ma.runCap ? "+" : "") + "거래일째", ma.above == null ? "" : ma.above ? "up" : "down") + pc("50 · 200 평균 차이", ma.x)}</dl>` : ""}
       ${ma ? `<p class="foot coma">평균 대비 = 마지막 종가가 최근 50 · 200거래일 종가 평균${ma.ma50 ? "(" + money(ma.ma50) + (ma.ma200 ? " · " + money(ma.ma200) : "") + ")" : ""}보다 몇 % 위(+) · 아래(−)인지.${ma.run != null ? " " + esc(ma.runFrom) + "부터 " + ma.run + (ma.runCap ? "거래일 넘게" : "거래일") + " 연속 종가가 그날의 200거래일 평균 " + (ma.above ? "위(같거나 높음)" : "아래") + "에 있었습니다" + (ma.runCap ? "(저장 기간이 짧아 더 앞은 셀 수 없음)" : "") + "." : " " + esc(ma.why) + "."} 50 · 200 평균 차이 = 50거래일 평균 ÷ 200거래일 평균 − 1. 종가 단순 평균 · 지나간 값이며 앞으로의 방향을 뜻하지 않습니다.</p>` : ""}
       ${dy ? `<h3 class="etfh cogrp">1년 하루 등락 나눔</h3><dl class="stats cogrpdl">${cell("1년 오른 날", dy.upPct == null ? "–" : dy.up + "일 · " + Math.round(dy.upPct) + "%") + pc("오른 날 평균", dy.avgUp) + pc("내린 날 평균", dy.avgDn) + pc("1년 최대 하루 상승", dy.best)}</dl>` : ""}
