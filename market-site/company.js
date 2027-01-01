@@ -1081,6 +1081,86 @@ function finEpdSection(f) {
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finEpdRow, finEpdOf, finEpdSection, FIN_EPD_HALF, FIN_EPD_DIR });
 
+// ── 재무 한눈 요약 (2027-01-01 14:31 개발 작업, 후보 5 · 9 · 로드맵 P 보강) ──
+// 재무 칸 아래 작은 칸(h3)이 17개로 늘어 휴대폰에서는 모두 접혀 있다(cosub.js). 그 가운데 자주 보는 다섯 칸의 맨 위 숫자를 큰 칸(h2) 바로 아래 한 상자에 모아 늘 보이게 하고,
+// 줄마다 "자세히" 단추로 그 작은 칸을 펼쳐 그 자리로 간다. 새 셈은 없다 — finTtm · finMargin · finEpdOf · finRankOf · finPerOf 를 그대로 불러 작은 칸과 같은 값이 나온다.
+// 상자는 h3 가 아니라 div 라 cosub.js 가 접지 않는다. 평가 · 전망 · 추천 아님.
+const FIN_SUM_GO = { grow: "이익 변화를 매출 · 이익률로 나눠 보기", mar: "기간별 이익률", eps: "EPS 변화를 순이익 · 주식 수로 나눠 보기", rank: "가장 최근 기간은 지난 기간들 중 어디쯤", per: "주가와 최근 4분기 이익 견준 배수" };
+// 최근 4분기 합 vs 1년 전 4분기 합 한 항목 → {a, b, g(% 소수 첫째 | null), turn("흑자 전환" | "적자 전환" | "적자 이어짐" | ""), derived}. 두 합이 없거나 끝 날 차이가 365±20일 밖이면 null
+function finSumYoy(quarters, key) {
+  const Q = Array.isArray(quarters) ? quarters : []; if (Q.length < 8) return null;
+  const t0 = finTtm(Q, key), t1 = finTtm(Q.slice(0, Q.length - 4), key);
+  if (!t0 || !t1 || Math.abs((Date.parse(t0.end) - Date.parse(t1.end)) / FIN_DAY - 365) > 20) return null;
+  const a = t0.val, b = t1.val, x = { a, b, end: t0.end, from: t1.end, g: null, turn: "", derived: !!(t0.derived || t1.derived) };
+  if (b > 0 && a > 0) x.g = Math.round((a / b - 1) * 1000) / 10;
+  else if (b > 0) x.turn = "적자 전환"; else if (a > 0) x.turn = "흑자 전환"; else x.turn = "적자 이어짐";
+  return x;
+}
+// 요약 줄 자료. rows = 저장 일봉(없으면 PER 줄 빠짐), splits = index.json 의 그 종목 splits
+function finSumOf(f, rows, splits) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : [], A = f && Array.isArray(f.annual) ? f.annual : [], r1 = v => Math.round(v * 10) / 10;
+  if (!Q.length) return null;
+  const out = { end: Q[Q.length - 1].end, lines: [] };
+  // ① 매출 · 영업이익 · 순이익 (4분기 합, 1년 전 대비)
+  const g = { rev: finSumYoy(Q, "rev"), op: finSumYoy(Q, "op"), ni: finSumYoy(Q, "ni") };
+  if (g.rev) out.lines.push({ id: "grow", end: g.rev.end, from: g.rev.from, items: [["매출", g.rev], ["영업이익", g.op], ["순이익", g.ni]], derived: [g.rev, g.op, g.ni].some(x => x && x.derived) });
+  else out.lines.push({ id: "grow", why: "최근 4분기 합과 그 1년 전 4분기 합이 모두 이어지지 않음(분기 8개 필요)" });
+  // ② 이익률 (4분기 합 기준 1년 전 → 지금, %p)
+  if (g.rev) {
+    const m = (x, y) => { const v = finMargin(x, y); return v == null ? null : r1(v); };
+    const it = [["영업이익률", g.op], ["순이익률", g.ni]].map(([n, x]) => { const m0 = x ? m(x.b, g.rev.b) : null, m1 = x ? m(x.a, g.rev.a) : null; return [n, m0, m1, m0 != null && m1 != null ? r1(m1 - m0) : null]; }).filter(x => x[1] != null && x[2] != null);
+    out.lines.push(it.length ? { id: "mar", items: it } : { id: "mar", why: "영업이익 · 순이익 값이 없음" });
+  }
+  // ③ EPS 와 주식 수
+  const e = finEpdOf(Q, A).ttm;
+  if (e && e.g != null) out.lines.push({ id: "eps", g: e.g, gNi: e.gNi, gSh: e.gSh, dir: e.dir, tol: e.tol, derived: e.derived });
+  else out.lines.push({ id: "eps", why: e && e.why ? e.why : "4분기 EPS 합을 1년 전과 견줄 수 없음" });
+  // ④ 최근 분기 자리 (분기 N개 중 몇 번째로 큰가)
+  const k = finRankOf(Q);
+  if (k) { const pick = k.items.filter(x => (x.key === "rev" || x.key === "op" || x.key === "ni") && x.rank != null); out.lines.push(pick.length ? { id: "rank", end: k.end, items: pick.map(x => [x.name, x.rank, x.n, x.v < 0]) } : { id: "rank", why: "가장 최근 분기 값이 없음" }); }
+  // ⑤ PER (지금 · 분기 끝 가운데)
+  const R = Array.isArray(rows) ? rows.filter(r => r && !r.live && r.c > 0 && r.d) : [];
+  if (R.length && Q.length >= 4) {
+    const p = finPerOf(Q, R, splits);
+    if (p && p.split) out.lines.push({ id: "per", why: "마지막 공시 분기 뒤 주식 분할이 있어 배수를 내지 않음" });
+    else if (p && p.now.per != null) out.lines.push({ id: "per", per: p.now.per, day: p.now.day, med: p.med, lo: p.lo, hi: p.hi, n: p.n });
+    else if (p) out.lines.push({ id: "per", why: p.now.why || "셈할 수 없음" });
+  }
+  return out;
+}
+// 재무 칸 큰 칸 바로 아래 "한눈 요약" 상자(HTML 글자)
+function finSumSection(f, rows, splits) {
+  const o = finSumOf(f, rows, splits); if (!o || !o.lines.length) return "";
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const fm = v => (v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(1) + "%";
+  const pc = v => `<b class="${tone(v)}">${finPct(v)}</b>`, pp = v => `<b class="${tone(v)}">${v == null ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1)}%p</b>`;
+  const txt = L => {
+    if (L.why) return `<span class="conone">${esc(L.why)}</span>`;
+    if (L.id === "grow") return L.items.map(([n, x]) => `${n} ${!x ? "–" : x.g != null ? pc(x.g) : `<b class="${x.turn === "흑자 전환" ? "up" : "down"}">${esc(x.turn)}</b>`}`).join(" · ") + `<small>최근 4분기 합(${finWhen(L.end)} 끝) vs 1년 전 4분기 합${L.derived ? " · * 든 분기 있음" : ""}</small>`;
+    if (L.id === "mar") return L.items.map(([n, m0, m1, d]) => `${n} ${fm(m0)} → <b>${fm(m1)}</b> (${pp(d)})`).join("<br>") + `<small>4분기 합 기준 · 1년 전 → 지금</small>`;
+    if (L.id === "eps") return `EPS ${pc(L.g)} = 순이익 ${pc(L.gNi)} ÷ 주식 수 ${pc(L.gSh)}<small>${esc(FIN_EPD_DIR[L.dir] || "")} · 반올림 폭 ±${L.tol.toFixed(1)}%</small>`;
+    if (L.id === "rank") return L.items.map(([n, r, c, neg]) => `${n} ${c}개 분기 중 <b>${r}번째</b>${neg ? "(적자 — 1 이면 적자 가장 작음)" : ""}`).join(" · ") + `<small>${finWhen(L.end)} 끝 분기 · 1 = 가장 큼</small>`;
+    if (L.id === "per") return `지금 <b>${L.per.toFixed(1)}배</b>${L.med != null ? ` · 분기 끝 ${L.n}번 가운데 ${L.med.toFixed(1)}배(${L.lo.toFixed(1)} ~ ${L.hi.toFixed(1)}배)` : ""}<small>${esc(L.day || "")} 확정 종가 ÷ 최근 4분기 EPS 합</small>`;
+    return "";
+  };
+  const name = { grow: "1년 전보다", mar: "이익률", eps: "EPS · 주식 수", rank: "최근 분기 자리", per: "PER" };
+  const li = o.lines.map(L => `<li><span class="finsumk">${name[L.id]}</span><span class="finsumv">${txt(L)}</span><button type="button" class="finsumgo" data-finsum="${L.id}" aria-label="${esc(FIN_SUM_GO[L.id])} 칸 펼쳐 보기">자세히</button></li>`).join("");
+  return `<div class="finsum" role="group" aria-label="재무 한눈 요약"><p class="finsumh"><b>한눈 요약</b> <small>아래 작은 칸 맨 위 숫자 모음 · "자세히"를 누르면 그 칸이 펼쳐짐</small></p><ul>${li}</ul>`
+    + `<p class="foot">위 표 · 아래 작은 칸과 같은 SEC 공시 값으로 같은 셈을 한 것입니다(새 셈 없음). 적자가 낀 기간은 증가율 대신 '흑자 · 적자 전환'으로 적습니다. 지난 숫자를 모은 것이며 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p></div>`;
+}
+// "자세히" → 그 작은 칸 제목(h3)을 찾아 접혀 있으면 펼치고(cosub.js 머리글 누름과 같음) 바로가기 줄(cojump.js) 높이만큼 띄워 그 자리로 간다
+function finSumGo(id) {
+  const want = FIN_SUM_GO[id], box = typeof document !== "undefined" ? document.getElementById("xCoView") : null; if (!want || !box) return;
+  const own = h => { let t = ""; h.childNodes.forEach(n => { if (n.nodeType === 3 || (n.nodeType === 1 && !/^(SMALL|BUTTON|A)$/.test(n.tagName))) t += n.textContent; }); return t.replace(/\s+/g, " ").trim(); };
+  const h = Array.from(box.querySelectorAll("h3")).find(x => own(x) === want); if (!h) return;
+  if (h.getAttribute("aria-expanded") === "false") h.click();
+  const bar = document.getElementById("coJump"), off = bar && !bar.hidden ? bar.offsetHeight : 0;
+  const y = Math.max(0, Math.round(scrollY + h.getBoundingClientRect().top - off - 6));
+  try { scrollTo({ top: y, behavior: "smooth" }); } catch (e) { scrollTo(0, y); }
+  try { h.focus({ preventScroll: true }); } catch (e) { /* 자리만 옮김 */ }
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { FIN_SUM_GO, finSumYoy, finSumOf, finSumSection, finSumGo });
+
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -1140,6 +1220,7 @@ function finSection(s, isEtf) {
     + (f.tags && f.tags.ni && f.tags.ni[0] && f.tags.ni[0] !== "NetIncomeLoss" ? " 순이익은 이 회사가 최근까지 내는 항목(" + esc(f.tags.ni[0]) + ", 비지배지분 포함일 수 있음)의 값입니다." : "")
     + (noOp ? " 이 회사는 이 기간의 영업이익(OperatingIncomeLoss)을 SEC 자료에 내지 않아 비어 있습니다." : "")
     + ` 출처: ${esc(f.source || "SEC EDGAR")} · 가장 최근 공시 접수일 ${esc(f.latest_filed || "–")} · ${esc(f.collected_at_kst || "–")} 한국시간에 받음. 회사가 낸 숫자를 옮긴 것이며 전망·평가·추천이 아닙니다.</p>`
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finSumSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 14:31 재무 한눈 요약
     + finMarginSection(rows, mode)
     + finCagrSection(f)   // 2027-01-01 07:31 연간 성장 속도
     + finSharesSection(f)   // 2027-01-01 07:50 주식 수 흐름
@@ -2557,6 +2638,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     if (open) { if (open.dataset.coOpen !== CO.sym) { X.msg = ""; openCompany(open.dataset.coOpen); } return; }
     const fm = e.target.closest("button[data-cofin]");
     if (fm) { CO.finMode = fm.dataset.cofin === "a" ? "a" : "q"; paintCompany(); return; }
+    const fsg = e.target.closest("button[data-finsum]");   // 2027-01-01 14:31 재무 한눈 요약 "자세히"
+    if (fsg) { finSumGo(fsg.dataset.finsum); return; }
     const b = e.target.closest("button[data-co]"); if (!b) return;
     const act = b.dataset.co, x = X.data ? X.data.items.find(v => v.sym === CO.sym) : null;
     if (act === "back") { X.msg = ""; closeCompany(); }
@@ -2605,6 +2688,11 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".tbl.fintbl.copmv th:first-child,.tbl.fintbl.copmv td:first-child{width:22%}.tbl.fintbl.copmv td small{white-space:nowrap}.cosoon.copmve{font-size:12.5px;line-height:1.6}.cosoon.copmve b{font-weight:600}"
     // 2027-01-01 03:50 같은 섹터 회사들의 최근 등락(coSecMoveSection)
     + ".tbl.fintbl.copmv.cosmv td small{display:block;white-space:normal;word-break:keep-all}"
+    // 2027-01-01 14:31 재무 한눈 요약(finSumSection)
+    + ".finsum{margin:10px 0 6px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.finsum .finsumh{margin:0 0 4px;font-size:13.5px}.finsum .finsumh small{display:block;font-size:11.5px;color:var(--soft);font-weight:400}"
+    + ".finsum ul{list-style:none;margin:0;padding:0}.finsum li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:start;padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.55;font-variant-numeric:tabular-nums}"
+    + ".finsum .finsumk{grid-column:1/-1;font-size:11.5px;color:var(--soft)}.finsum .finsumv{min-width:0;word-break:keep-all}.finsum .finsumv b{font-weight:600}.finsum .finsumv small{display:block;font-size:11.5px;color:var(--soft)}"
+    + ".finsum button.finsumgo{font:inherit;font-size:12px;color:var(--text);background:none;border:1px solid var(--line);border-radius:999px;padding:4px 11px;min-height:32px;cursor:pointer;white-space:nowrap}.finsum .foot{margin:6px 0 0}"
     // 2027-01-01 04:31 섹터 안에서 어디쯤인가(coSecDistSection)
     + ".codist{margin:6px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.codist .codrow{margin:8px 0 10px}.codist svg{display:block;width:100%;height:40px}"
     + ".codist .codcap{margin:0 0 3px;font-size:12.5px;line-height:1.5;color:var(--soft);font-variant-numeric:tabular-nums}.codist .codcap b{color:var(--ink);font-weight:600}.codist .codme{color:var(--ma5);white-space:nowrap}"
