@@ -74,6 +74,35 @@ function coRiskFacts(rows) {
   } else out.yWhy = "저장된 거래일 " + rows.length + "개 — " + CO_YEAR_N + "개 이상 쌓이면 표시";
   return out;
 }
+// 2027-01-01 17:31 저장된 시세 칸 "S&P 500(SPY)와 함께 움직인 정도" 보강(coBetaFacts, 목록 3 종목 비교): 시장이 1% 움직일 때 이 종목이 평균 몇 % 움직였는지(베타) · 얼마나 같은 방향이었는지(상관)는 차트 탭 따로 봐야 했다.
+// rows · mkt = 저장된 일봉(오래된 것부터, 분할 조정 · 배당 미반영; mkt = books.SPY.rows). 새 외부 자료 없음. 종가 기준.
+// 두 묶음에 모두 있는 날짜만 씀(공통 날짜 오름차순). 창 n = 최근 n 개 일간 단순 수익률(공통 날짜 n+1 개 — 이웃 공통 날짜끼리 c_t ÷ c_t−1 − 1).
+// beta = cov(종목, SPY) ÷ var(SPY), corr = cov ÷ (sd 종목 × sd SPY) (모두 n−1 로 나눔, 나눗셈이라 n−1 은 지워짐). 공통 날짜가 n+1 개 미만 · 분산 0 · 종가 0 이하면 그 창은 null.
+// 돌려주는 값 { w: [{n, beta, corr, from, to}], last: 마지막 공통 날짜, lagMkt: 종목 마지막 날짜와 다르면 true }. mkt 가 없으면 null.
+const CO_BETA_N = [60, 252];
+function coBetaFacts(rows, mkt) {
+  if (!rows || !mkt || rows.length < 3 || mkt.length < 3) return null;
+  const m = {}; mkt.forEach(r => { if (r && r.d && r.c > 0) m[r.d] = r.c; });
+  const com = rows.filter(r => r && r.d && r.c > 0 && m[r.d] != null).map(r => ({ d: r.d, a: r.c, b: m[r.d] }));
+  if (com.length < 3) return null;
+  const win = n => {
+    if (com.length < n + 1) return { n, beta: null, corr: null, why: "두 종목에 함께 있는 거래일 " + com.length + "개 — " + (n + 1) + "개 이상 필요" };
+    const t = com.slice(-(n + 1)), x = [], y = [];
+    for (let i = 1; i < t.length; i++) { x.push(t[i].a / t[i - 1].a - 1); y.push(t[i].b / t[i - 1].b - 1); }
+    const mx = x.reduce((s, v) => s + v, 0) / n, my = y.reduce((s, v) => s + v, 0) / n;
+    let sxy = 0, sxx = 0, syy = 0; for (let i = 0; i < n; i++) { const dx = x[i] - mx, dy = y[i] - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+    if (!(syy > 0) || !(sxx > 0)) return { n, beta: null, corr: null, why: "값이 변하지 않아 계산할 수 없음" };
+    return { n, beta: sxy / syy, corr: sxy / Math.sqrt(sxx * syy), from: t[0].d, to: t[t.length - 1].d };
+  };
+  const last = com[com.length - 1].d;
+  return { w: CO_BETA_N.map(win), last, lagMkt: last !== rows[rows.length - 1].d };
+}
+// SPY 일봉: books 에 있으면 그것, 없으면 nextday.js 가 data/SPY.csv 를 한 번 읽어 둔 NXDS.spy(symcopy.js sycSpyRows 와 같은 길). 아직이면 읽기를 부탁하고 다 읽으면 coBetaAgain 이 기업 정보를 다시 그림. 못 읽으면 null(칸 없음).
+function coBetaAgain() { try { if (typeof currentTab !== "undefined" && currentTab === "explore" && typeof X !== "undefined" && X.mode === "company" && CO.sym && typeof paintCompany === "function") paintCompany(); } catch (e) { /* 다시 못 그려도 다음 열 때 보임 */ } }
+function coBetaSpy() {
+  if (typeof books !== "undefined" && books.SPY && books.SPY.rows) return books.SPY.rows;
+  try { if (typeof NXDS === "undefined") return null; if (!NXDS.st && typeof nxdSpyLoad === "function") nxdSpyLoad(coBetaAgain); return Array.isArray(NXDS.spy) ? NXDS.spy : null; } catch (e) { return null; }
+}
 // 시가총액 순위: 회사 한 곳을 한 번만 세어(firms = uniqueCompanies 결과) 이 종목보다 시가총액이 큰 회사 수 + 1.
 // 돌려주는 값 { rank, total } — 시가총액이 없으면 null
 function capRank(firms, x) {
@@ -220,6 +249,7 @@ function finBars(vals, w = 150, h = 54) {
 }
 if (typeof module !== "undefined") module.exports = { pctOver, priceFacts, capRank, peersOf, profileFacts, finPeriods, finMergeTags, finShareRange, finEpsBasis, finBuild, finTtm, finYoy, finMargin, finDec, finAmt, finEps, finPct, finWhen, finBars, FIN_Q, FIN_A };
 if (typeof module !== "undefined") Object.assign(module.exports, { coYearFacts, CO_YEAR_N });
+if (typeof module !== "undefined") Object.assign(module.exports, { coBetaFacts, CO_BETA_N });   // 2027-01-01 17:31
 if (typeof module !== "undefined") Object.assign(module.exports, { coRiskFacts, CO_RISK_V });   // 2027-01-01 17:10   // 2027-01-01 16:50 (위 module.exports = … 뒤에 둬야 덮이지 않음)
 // ── 기간별 이익률 (2027-01-01 02:51 개발 작업, 로드맵 P 보강): 재무 칸의 분기 · 연간 표와 같은 행마다 영업이익률 · 순이익률과 1년 전 같은 기간 대비 변화(%p) ──
 // 계산만: 이익률 = 이익 ÷ 매출 × 100(finMargin, 매출 0 이하 · 값 없음 → null), 소수 첫째 자리로 반올림한 뒤 차이를 셈(화면 숫자끼리 뺀 값과 같게).
@@ -2973,6 +3003,8 @@ function paintCompany() {
     const px = v => "$" + v.toFixed(v >= 100 ? 0 : 2), lag = typeof lagOf === "function" ? lagOf(s) : 0;
     let yf = null; try { yf = coYearFacts(b.rows); } catch (e) { yf = null; }   // 2027-01-01 16:50 올해 들어 · 1년
     let rk = null; try { rk = coRiskFacts(b.rows); } catch (e) { rk = null; }   // 2027-01-01 17:10 흔들림 · 낙폭
+    let bt = null; try { const sr = s !== "SPY" ? coBetaSpy() : null; bt = sr ? coBetaFacts(b.rows, sr) : null; } catch (e) { bt = null; }   // 2027-01-01 17:31 SPY 대비 베타 · 상관
+    const bc = w => w && w.beta != null ? cell(w.n === 252 ? "1년 베타(SPY)" : w.n + "거래일 베타(SPY)", w.beta.toFixed(2)) + cell(w.n === 252 ? "1년 상관(SPY)" : w.n + "거래일 상관(SPY)", w.corr.toFixed(2)) : cell((w && w.n === 252 ? "1년" : (w ? w.n : 60) + "거래일") + " 베타(SPY)", "–") + cell((w && w.n === 252 ? "1년" : (w ? w.n : 60) + "거래일") + " 상관(SPY)", "–");
     const vc = (k, v) => cell(k, v == null ? "–" : v.toFixed(1) + "%");
     price = `<div class="coprice"><span class="num"><b>${money(p.close)}</b><small>${p.day} 종가${lag > 0 ? " · " + lag + "거래일 늦음" : ""}</small></span>${sparkline(b.rows.slice(-60).map(v => v.c), 132, 40)}</div>
       ${coSplitLine(s, b.rows)}
@@ -2980,9 +3012,11 @@ function paintCompany() {
         ${cell("기간 최고", px(p.hi) + " · " + day(p.hiDay))}${cell("기간 최저", px(p.lo) + " · " + day(p.loDay))}
         ${cell("최고가 대비", signed(p.fromHi), p.fromHi < 0 ? "down" : "up")}${cell("평균 거래량", vol(Math.round(p.avgVol)))}
         ${yf ? pc(yf.year + "년 들어", yf.ytd) + pc("252거래일", yf.y1) + (yf.hi1 != null ? cell("1년 최고가 대비", signed(yf.fromHi1), yf.fromHi1 < 0 ? "down" : "up") + cell("1년 범위 위치", yf.pos1 == null ? "–" : Math.round(yf.pos1) + "%") : cell("1년 최고가 대비", "–") + cell("1년 범위 위치", "–")) : ""}
-        ${rk ? vc("21거래일 변동성", rk.v21) + vc("63거래일 변동성", rk.v63) + (rk.mdd != null ? pc("1년 최대 낙폭", rk.mdd) + pc("1년 최대 하루 하락", rk.worst) : cell("1년 최대 낙폭", "–") + cell("1년 최대 하루 하락", "–")) : ""}</dl>
+        ${rk ? vc("21거래일 변동성", rk.v21) + vc("63거래일 변동성", rk.v63) + (rk.mdd != null ? pc("1년 최대 낙폭", rk.mdd) + pc("1년 최대 하루 하락", rk.worst) : cell("1년 최대 낙폭", "–") + cell("1년 최대 하루 하락", "–")) : ""}
+        ${bt ? bt.w.map(bc).join("") : ""}</dl>
       ${yf ? `<p class="foot coyear">${yf.ytd != null ? esc(yf.year) + "년 들어 = " + day(yf.base.d) + " 종가 " + money(yf.base.c) + " 대비." : esc(yf.ytdWhy) + "."}${yf.hi1 != null ? " 1년(최근 " + CO_YEAR_N + "거래일, " + esc(yf.from1) + "부터) 최고 " + px(yf.hi1) + " · " + day(yf.hi1Day) + ", 최저 " + px(yf.lo1) + " · " + day(yf.lo1Day) + " — 범위 위치 0%는 1년 최저, 100%는 1년 최고(장중 고가 · 저가 기준)." : " " + esc(yf.y1Why) + "."}</p>` : ""}
       ${rk ? `<p class="foot corisk">변동성 = 최근 21 · 63거래일 일간 종가 수익률(로그)의 표준편차 × √252(1년 기준으로 늘린 값, 클수록 하루하루 크게 흔들림).${rk.mdd != null ? (rk.mdd < 0 ? " 1년 최대 낙폭 = " + esc(rk.mddPk) + " 종가 " + money(rk.mddPkC) + " → " + esc(rk.mddTr) + " 종가 " + money(rk.mddTrC) + (rk.rec ? "(그 뒤 고점 종가 회복)" : "(아직 그 고점 종가 아래)") + "." : " 최근 1년 동안 종가가 앞선 최고 종가 밑으로 내려간 적 없음.") + (rk.worst != null ? " 1년 최대 하루 하락 = " + esc(rk.worstDay) + "." : "") : " " + esc(rk.yWhy) + "."} 종가 기준 · 지나간 움직임이며 앞으로의 흔들림을 뜻하지 않습니다.</p>` : ""}
+      ${bt ? `<p class="foot cobeta">베타 = S&amp;P 500 ETF(SPY)가 하루 1% 움직일 때 이 종목이 평균 몇 % 움직였는지(1보다 크면 시장보다 크게, 음수면 반대로). 상관 = 같은 방향으로 움직인 정도(1 = 늘 같은 방향, 0 = 관계 없음, −1 = 늘 반대). 두 종목에 함께 있는 날짜의 일간 종가 수익률로 계산${bt.w.map(w => w.beta != null ? " · " + (w.n === 252 ? "1년" : w.n + "거래일") + " " + esc(w.from) + "~" + esc(w.to) : " · " + (w.n === 252 ? "1년" : w.n + "거래일") + ": " + esc(w.why)).join("")}.${bt.lagMkt ? " SPY 저장 시세가 이 종목보다 늦어 " + esc(bt.last) + "까지만 썼습니다." : ""} 지나간 관계이며 앞으로도 같다는 뜻이 아닙니다.</p>` : ""}
       <p class="foot">저장된 일별 시세 ${p.from} ~ ${p.day} (${p.n}거래일)로 계산한 값입니다. 22거래일은 약 1개월, 63거래일은 약 3개월. 기간 최고·최저는 저장된 기간 전체, 평균 거래량은 최근 ${p.avgDays}거래일. 작은 그림은 최근 60거래일 종가. 최고·최저는 장중 고가·저가 기준. 출처: ${esc(source || "–")}. 실시간이 아니며, 지나간 기간의 등락률은 앞으로의 수익을 뜻하지 않습니다.</p>`;
   } else {
     price = `<p class="cosoon">저장된 일별 시세가 없는 종목입니다. ${listed ? (W.store === "db" ? "관심종목에 넣어 두었으므로 다음 자동 업데이트(최대 1시간) 때 시세를 찾아 채웁니다." : "이 기기에만 저장되어 있어 자동 업데이트가 이 종목을 알 수 없습니다.")
