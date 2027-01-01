@@ -513,6 +513,18 @@ function watchSplitTag(meta, rows, sparkN = 30) {
 //  관심종목(내 순서 전체)을 다른 곳에 붙여 넣을 글로 만든다. 저장소(db·이 기기)에는 아무것도 쓰지 않는다.
 //  형식: "csv"(표 프로그램용 — 티커·이름·종류·분류·종가 기준일·종가·전일 대비·메모) · "memo"(메모 있는 종목만, 사람이 읽는 글) · "syms"(티커만 쉼표로)
 const WATCH_EXPORTS = [["csv", "표(CSV)"], ["memo", "메모 글"], ["syms", "티커만"]];
+// 2027-01-02 05:31 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — "내 관심종목 목록 · 표(CSV) · 12종목" / 메모 글이면 "… · 메모 글 · 메모 3개" / 0개 · 숫자 아님 · 모르는 형식은 그 칸 빠짐
+function wxShareTitle(fmt, n, nMemo) {
+  const f = WATCH_EXPORTS.find(o => o[0] === fmt), k = x => Number.isFinite(x) && x > 0 ? Math.floor(x) : 0;
+  const c = fmt === "memo" ? k(nMemo) : k(n);
+  return "내 관심종목 목록" + (f ? " · " + f[1] : "") + (c ? " · " + (fmt === "memo" ? "메모 " + c + "개" : c + "종목") : "");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". watchcopy.js wacShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function wxShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
 // CSV 한 칸: 쉼표·따옴표·줄바꿈이 있으면 따옴표로 감싸고, =·+·−·@ 로 시작하는 글(표 프로그램이 수식으로 읽음)은 앞에 ' 를 붙인다. 숫자는 그대로
 function watchCsvCell(v) {
   if (v == null) return "";
@@ -903,8 +915,9 @@ function watchExportInit() {
   WATCH_EXPORTS.forEach((o, i) => { const b = mk("button", "", o[1]); b.type = "button"; b.dataset.fmt = o[0]; b.setAttribute("aria-pressed", String(i === 0)); seg.appendChild(b); });
   const ta = mk("textarea"); ta.id = "wxText"; ta.readOnly = true; ta.rows = 6; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글");
   const acts = mk("div", "wqbar"), copy = mk("button", "wbtn on", "복사"); copy.type = "button"; copy.id = "wxCopy";
+  const share = mk("button", "wbtn", "앱으로 보내기"); share.type = "button"; share.id = "wxShare"; share.hidden = typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저에서는 숨김
   const st = mk("span", "wqstate"); st.id = "wxState"; st.setAttribute("role", "status");
-  acts.appendChild(copy); acts.appendChild(st);
+  acts.appendChild(copy); acts.appendChild(share); acts.appendChild(st);
   const note = mk("p", "wqnote"); note.id = "wxNote";
   panel.appendChild(seg); panel.appendChild(ta); panel.appendChild(acts); panel.appendChild(note);
   box.appendChild(btn); box.appendChild(panel);
@@ -914,13 +927,31 @@ function watchExportInit() {
   W.xfmt = "csv";
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? "목록 내보내기 ▾" : "목록 내보내기 접기 ▴"; $("wxState").textContent = ""; paintWatchExport(); });
   seg.addEventListener("click", e => { const b = e.target.closest("button[data-fmt]"); if (!b) return; W.xfmt = b.dataset.fmt; seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); $("wxState").textContent = ""; paintWatchExport(); });
+  // 복사 도우미: 클립보드 → 막히면 execCommand (복사 · 앱으로 보내기가 같이 씀)
+  const copyRaw = async t => {
+    let ok = false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
+    if (!ok) { try { ta.focus(); ta.select(); ta.setSelectionRange(0, t.length); ok = !!(document.execCommand && document.execCommand("copy")); } catch (e) { ok = false; } }
+    return ok;
+  };
   copy.addEventListener("click", async () => {
     const t = ta.value, s2 = $("wxState"); s2.className = "wqstate";
     if (!t) { s2.textContent = "내보낼 내용이 없습니다."; s2.className = "wqstate warn"; return; }
-    let ok = false;
-    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
-    if (!ok) { try { ta.focus(); ta.select(); ta.setSelectionRange(0, t.length); ok = document.execCommand && document.execCommand("copy"); } catch (e) { ok = false; } }
+    const ok = await copyRaw(t);
     s2.textContent = ok ? "복사했습니다. 메모장·카톡·표 프로그램에 붙여 넣으세요." : "이 화면에서는 자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
+    s2.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 05:31): 글상자와 같은 글을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value, s2 = $("wxState"); s2.className = "wqstate";
+    if (!t) { s2.textContent = "보낼 글이 없습니다."; s2.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: wxShareTitle(W.xfmt, Number(share.dataset.n), Number(share.dataset.memo)), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = wxShareOutcome(err);
+    if (r === "ok") { s2.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; s2.className = "wqstate ok"; return; }
+    if (r === "cancel") { s2.textContent = "보내기를 취소했습니다."; s2.className = "wqstate"; return; }
+    const ok = await copyRaw(t);
+    s2.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요.";
     s2.className = "wqstate " + (ok ? "ok" : "warn");
   });
 }
@@ -942,6 +973,7 @@ function paintWatchExport() {
   if (ta.value !== text) ta.value = text;
   ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap";   // 표는 줄이 길어 옆으로 밀어 보고, 메모·티커는 줄바꿈
   const nMemo = list.filter(x => W.docs[x.sym] && typeof W.docs[x.sym].memo === "string" && W.docs[x.sym].memo.trim()).length;
+  { const sh = $("wxShare"); if (sh) { sh.dataset.n = String(list.length); sh.dataset.memo = String(nMemo); sh.disabled = !text; } const cp = $("wxCopy"); if (cp) cp.disabled = !text; }   // 앱으로 보내기 제목용 개수 · 글이 없으면 누를 수 없음
   const dates = list.map(x => books[x.sym] && books[x.sym].rows.length ? books[x.sym].rows[books[x.sym].rows.length - 1].d : null).filter(Boolean).sort();
   const basis = !dates.length ? "" : dates[0] === dates[dates.length - 1] ? dates[0] + " 종가 기준(분할 조정·배당 미조정)" : "종목마다 종가 기준일이 다름(" + dates[0] + " ~ " + dates[dates.length - 1] + ", close_date 칸)";
   $("wxNote").textContent = fmt === "csv" ? "관심종목 " + list.length + "개 · 내 순서 그대로(찾기·정렬과 무관) · " + (basis || "시세 없음") + " · 실시간 아님 · 시세 없는 종목은 빈칸 · 메모 " + nMemo + "개 포함. " + (() => { const kn = watchKindNote(list.map(x => ({ sym: x.sym, kind: infoOf(x.sym).kind }))); return kn ? kn + " " : ""; })() + (() => { let fn = ""; try { fn = watchFeeNote(list.map(x => { const i = infoOf(x.sym); return { sym: x.sym, type: i.type, fee: i.fee }; }), typeof EKF !== "undefined" && EKF ? EKF.state : "failed"); } catch (e) { fn = ""; } return fn ? fn + " " : ""; })() + "저장소에는 아무것도 바꾸지 않습니다."
