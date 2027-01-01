@@ -68,7 +68,22 @@ function hcxText(d, o) {
   L.push("저장된 확정 종가(분할 조정)로 셈했고 배당 · 수수료 · 세금" + (won ? "은 넣지 않았습니다. 원화는 하루하루를 그날 환율(Twelve Data USD/KRW 일봉 종가)로 바꾼 값입니다." : " · 환율은 넣지 않았습니다."), "지난 기록일 뿐이며 앞으로를 뜻하지 않습니다.", "본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { HCX_FMTS, HCX_SPANS, HCX_MON, HCX_SYM, HCX_DAY, HCX_PART, hcxSyms, hcxYears, hcxCut, hcxText };
+// 2027-01-02 03:50 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — "내 보유 손익 달력" · 담을 것 · 돈(원화 · 달러) · 표(CSV)면 그 표시.
+// HCX_SPANS 에 없는 담을 것은 그 칸 빠짐. buyexport.js bxpShareTitle 과 같은 모양(그 파일이 없어도 돌게 따로 둠)
+function hcxShareTitle(span, fmt, won) {
+  const hit = HCX_SPANS.find(x => x[0] === span), parts = ["내 보유 손익 달력"];
+  if (hit) parts.push(hit[1]);
+  if (won === true) parts.push("원화"); else if (won === false) parts.push("달러");
+  if (fmt === "csv") parts.push("표(CSV)");
+  return parts.join(" · ");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". buyexport.js bxpShareOutcome 과 같은 규칙
+function hcxShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { HCX_FMTS, HCX_SPANS, HCX_MON, HCX_SYM, HCX_DAY, HCX_PART, hcxSyms, hcxYears, hcxCut, hcxText, hcxShareTitle, hcxShareOutcome };
 
 let hcxPaint = () => {};
 if (typeof document !== "undefined") (() => {
@@ -82,22 +97,40 @@ if (typeof document !== "undefined") (() => {
     opts.forEach(([v, w]) => { const b = mk("button", "", "", w); b.dataset.hcx = v; b.setAttribute("aria-pressed", String(v === get())); b.addEventListener("click", () => { put(v); [...g.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); at = Date.now(); fill(); }); g.appendChild(b); }); return g; };
   const ta = mk("textarea", "hcxText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글");
   const cutB = mk("button", "hcxCutB", "wbtn", "시장 몫 · 종목 몫도 넣기"); cutB.addEventListener("click", () => { cut = !cut; at = Date.now(); fill(); });
-  const acts = mk("div", "", "hcxa"), copy = mk("button", "hcxCopy", "wbtn on", "복사"), note = mk("p", "hcxNote", "wqnote");
-  acts.append(copy, say); panel.append(seg("형식", HCX_FMTS, () => fmt, v => { fmt = v; }), seg("담을 것", HCX_SPANS, () => span, v => { span = v; }), cutB, ta, acts, note); box.append(btn, panel);
+  const acts = mk("div", "", "hcxa"), copy = mk("button", "hcxCopy", "wbtn on", "복사"), share = mk("button", "hcxShare", "wbtn", "앱으로 보내기"), note = mk("p", "hcxNote", "wqnote");
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+  acts.append(copy, share, say); panel.append(seg("형식", HCX_FMTS, () => fmt, v => { fmt = v; }), seg("담을 것", HCX_SPANS, () => span, v => { span = v; }), cutB, ta, acts, note); box.append(btn, panel);
   const WHAT = { text: { mon: "달마다 합과 해마다 합을 적은 글", sym: "달마다 종목별 몫을 적은 글", day: "위 달력에 보이는 달의 날마다 손익만 적은 글. 다른 날은 표(CSV)에 모두 있습니다" }, csv: { mon: "표 프로그램에 붙여 넣을 때. 한 줄에 한 달", sym: "표 프로그램에 붙여 넣을 때. 한 줄에 한 달의 한 종목", day: "표 프로그램에 붙여 넣을 때. 한 줄에 하루(셈한 날 전부)" } };
   function fill() {
     if (panel.hidden || !D) return;
     cutB.hidden = fmt === "csv"; cutB.setAttribute("aria-pressed", String(cut)); cutB.classList.toggle("on", cut);
     const t = hcxText(D, { fmt, span, now: at, cut }); if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; copy.disabled = !t;
+    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; copy.disabled = !t; share.disabled = !t;
     note.textContent = WHAT[fmt][span] + (D.pt ? fmt === "csv" ? ". 시장 몫 · 종목 몫은 맨 뒤 칸에 있습니다" : "" : ". 시장 몫 · 종목 몫은 SOXX 종가를 읽은 뒤에 들어갑니다") + ". 카드 위에서 고른 보기와 돈(" + (D.mode === "log" ? "산 기록대로" : "지금 주식 수로") + " · " + (D.won ? "원화" : "달러") + ")를 따릅니다. 내 손익이 그대로 들어가니 다른 사람에게 보낼 때 확인하세요.";
   }
   hcxPaint = (parent, d) => { parent.appendChild(box); D = d; at = Date.now(); fill(); };
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? SHUT : "손익 달력 내보내기 접기 ▴"; say.textContent = ""; at = Date.now(); fill(); });
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  // 복사 도우미(복사 단추 · 보내기가 막혔을 때 함께 씀)
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 03:50): 글상자와 같은 글(고른 형식 · 담을 것 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: hcxShareTitle(span, fmt, D ? D.won : null), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = hcxShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
 })();

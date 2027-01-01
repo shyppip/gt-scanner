@@ -78,7 +78,21 @@ function sxpText(d, o) {
   L.push("지난 기록의 셈입니다. 본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SXP_FMTS, SXP_SPANS, SXP_SYM, SXP_COST, SXP_DIV, SXP_YEAR, sxpDivOf, sxpText };
+// 2027-01-02 03:50 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — "판 것과 남은 것 합계" · 담을 것 · 표(CSV)면 그 표시.
+// SXP_SPANS 에 없는 담을 것은 그 칸 빠짐. buyexport.js bxpShareTitle 과 같은 모양(그 파일이 없어도 돌게 따로 둠)
+function sxpShareTitle(span, fmt) {
+  const hit = SXP_SPANS.find(x => x[0] === span), parts = ["판 것과 남은 것 합계"];
+  if (hit) parts.push(hit[1]);
+  if (fmt === "csv") parts.push("표(CSV)");
+  return parts.join(" · ");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". buyexport.js bxpShareOutcome 과 같은 규칙
+function sxpShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { SXP_FMTS, SXP_SPANS, SXP_SYM, SXP_COST, SXP_DIV, SXP_YEAR, sxpDivOf, sxpText, sxpShareTitle, sxpShareOutcome };
 
 let sxpPaint = () => {};
 if (typeof document !== "undefined") (() => {
@@ -92,14 +106,15 @@ if (typeof document !== "undefined") (() => {
   const seg = (label, opts, get, put) => { const g = mk("div", "", "seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
     opts.forEach(([v, w]) => { const b = mk("button", "", "", w); b.dataset.sxp = v; b.addEventListener("click", () => { put(v); mark(g, v); at = Date.now(); fill(); }); g.appendChild(b); }); mark(g, get()); return g; };
   const ta = mk("textarea", "sxpText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글");
-  const acts = mk("div", "", "sxpa"), copy = mk("button", "sxpCopy", "wbtn on", "복사"), note = mk("p", "sxpNote", "wqnote"), spans = seg("담을 것", SXP_SPANS, () => span, v => { span = v; });
-  acts.append(copy, say); panel.append(seg("형식", SXP_FMTS, () => fmt, v => { fmt = v; }), spans, ta, acts, note); box.append(btn, panel);
+  const acts = mk("div", "", "sxpa"), copy = mk("button", "sxpCopy", "wbtn on", "복사"), share = mk("button", "sxpShare", "wbtn", "앱으로 보내기"), note = mk("p", "sxpNote", "wqnote"), spans = seg("담을 것", SXP_SPANS, () => span, v => { span = v; });
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+  acts.append(copy, share, say); panel.append(seg("형식", SXP_FMTS, () => fmt, v => { fmt = v; }), spans, ta, acts, note); box.append(btn, panel);
 
   function fill() {
     if (panel.hidden || !D) return;
     const t = sxpText(D, { fmt, span, now: at });
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; copy.disabled = !t;
+    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; copy.disabled = !t; share.disabled = !t;
     note.textContent = (fmt === "csv" ? "표 프로그램에 붙여 넣을 때. 한 줄에 " + (span === "div" ? "배당 하나(지급 전인 것도 있으니 status 칸을 보세요)" : span === "year" ? "한 해" : "한 종목, 첫 줄은 합계") + ". 빈칸은 0 이 아니라 모르는 값입니다" : span === "sym" ? "합계와 종목마다의 손익을 적은 글" : "받은 배당을 적은 글") + ". 내 손익이 그대로 들어가니 다른 사람에게 보낼 때 확인하세요.";
   }
   sxpPaint = (parent, d) => {
@@ -110,10 +125,27 @@ if (typeof document !== "undefined") (() => {
     at = Date.now(); fill();
   };
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? SHUT : "합계 내보내기 접기 ▴"; say.textContent = ""; at = Date.now(); fill(); });
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  // 복사 도우미(복사 단추 · 보내기가 막혔을 때 함께 씀)
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 03:50): 글상자와 같은 글(고른 형식 · 담을 것 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: sxpShareTitle(span, fmt), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = sxpShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
 })();
