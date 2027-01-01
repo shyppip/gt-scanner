@@ -721,6 +721,74 @@ function finPaySection(f, rows, splits) {
 }
 const r1p = v => Math.round(v * 10) / 10;
 if (typeof module !== "undefined") Object.assign(module.exports, { finPayOf, finPaySection, coLoadDivs, CO_DIVS, FIN_PAY_COVER });
+// ── 늘어난 매출 중 영업이익으로 남은 몫 (2027-01-01 12:50 개발 작업, 로드맵 P 보강): 1년 전 같은 기간과 견줘 매출이 늘어난(줄어든) 만큼 영업이익은 얼마나 늘었나(줄었나) ──
+// 계산만(회사 SEC 값 그대로): 몫 = (영업이익 − 1년 전 영업이익) ÷ (매출 − 1년 전 매출) × 100(소수 첫째). 1년 전 = 끝 날짜가 365일 전 ±20일인 같은 종류 기간(finYoy 와 같은 규칙).
+// 매출 변화가 1년 전 매출의 FIN_INC_MIN% 보다 작으면 나눗셈이 크게 튀어 셈하지 않는다("매출 변화 작음"). 매출이 줄어든 때는 "줄어든 매출 중 영업이익이 줄어든 몫"으로 읽는다.
+// 같은 줄의 영업이익률(이 기간 · 1년 전)과 함께 보인다: 매출이 늘었을 때 몫 > 1년 전 영업이익률 이면 이익률이 올라간 것(수학적으로 같음). 전망 · 평가가 아니다.
+const FIN_INC_MIN = 1;
+function finIncRow(a, b) {
+  const r1 = v => Math.round(v * 10) / 10, d = [].concat(a.derived || [], b.derived || []);
+  const x = { end: a.end, from: b.end, dRev: null, dOp: null, inc: null, mNow: null, mThen: null, down: false, why: "", derived: d.indexOf("rev") >= 0 || d.indexOf("op") >= 0 };
+  if (a.rev == null || b.rev == null || a.op == null || b.op == null) { x.why = "값 빠짐"; return x; }
+  x.dRev = a.rev - b.rev; x.dOp = a.op - b.op; x.down = x.dRev < 0;
+  x.mNow = a.rev > 0 ? r1(a.op / a.rev * 100) : null; x.mThen = b.rev > 0 ? r1(b.op / b.rev * 100) : null;
+  if (!(b.rev > 0)) x.why = "1년 전 매출 없음";
+  else if (Math.abs(x.dRev) < b.rev * FIN_INC_MIN / 100) x.why = "매출 변화 작음";
+  else x.inc = r1(x.dOp / x.dRev * 100);
+  return x;
+}
+function finIncOf(quarters, annual) {
+  const pairs = L => {
+    const out = [];
+    (Array.isArray(L) ? L : []).forEach(a => {
+      const t = Date.parse(a.end) - 365 * FIN_DAY, b = L.find(r => r !== a && Math.abs(Date.parse(r.end) - t) <= 20 * FIN_DAY);
+      if (b) out.push(finIncRow(a, b));
+    });
+    return out;
+  };
+  const Q = Array.isArray(quarters) ? quarters : [], q = pairs(Q), a = pairs(annual);
+  let ttm = null;
+  if (Q.length >= 8) {
+    const n0 = { rev: finTtm(Q, "rev"), op: finTtm(Q, "op") }, P = Q.slice(0, Q.length - 4), n1 = { rev: finTtm(P, "rev"), op: finTtm(P, "op") };
+    if (n0.rev && n0.op && n1.rev && n1.op && Math.abs((Date.parse(n0.rev.end) - Date.parse(n1.rev.end)) / FIN_DAY - 365) <= 20) {
+      ttm = finIncRow({ end: n0.rev.end, rev: n0.rev.val, op: n0.op.val, derived: n0.rev.derived || n0.op.derived ? ["rev"] : [] },
+        { end: n1.rev.end, rev: n1.rev.val, op: n1.op.val, derived: n1.rev.derived || n1.op.derived ? ["rev"] : [] });
+    }
+  }
+  const ok = q.filter(x => x.inc != null);
+  return { q, a, ttm, nq: ok.length, above: ok.filter(x => !x.down && x.mThen != null && x.inc > x.mThen).length, upN: ok.filter(x => !x.down).length };
+}
+// 재무 칸 안 "늘어난 매출 중 영업이익으로 남은 몫" 묶음(HTML 글자)
+function finIncSection(f) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : [], A = f && Array.isArray(f.annual) ? f.annual : [];
+  if (Q.length < 5 && A.length < 2) return "";
+  const head = `<h3 class="etfh finmh">늘어난 매출 중 영업이익으로 남은 몫 <small>1년 전 대비 · 영업이익 변화 ÷ 매출 변화</small></h3>`;
+  if (Q.concat(A).every(r => r.op == null)) return head + `<p class="cosoon">이 회사는 영업이익을 SEC 자료에 내지 않아 견줄 수 없습니다.</p>`;
+  const o = finIncOf(Q, A);
+  if (!o.q.length && !o.a.length) return head + `<p class="cosoon">1년 전 같은 기간과 짝지을 수 있는 분기 · 연도가 없어 셈하지 않았습니다.</p>`;
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : ""), dec = finDec(Q.concat(A));
+  const sg = v => (v == null ? "–" : (v > 0 ? "+" : "") + finAmt(v, dec));
+  const word = x => (x.down ? "줄어든 매출 중 영업이익이 줄어든 몫" : "늘어난 매출 중 영업이익으로 남은 몫");
+  const T = o.ttm;
+  const top = T && T.inc != null
+    ? `최근 4분기 합(${finWhen(T.from)} → ${finWhen(T.end)} 끝): 매출 <b class="${tone(T.dRev)}">${sg(T.dRev)}억</b> · 영업이익 <b class="${tone(T.dOp)}">${sg(T.dOp)}억</b> 달러${T.derived ? "*" : ""} → ${word(T)} <b>${finMpc(T.inc)}</b>`
+      + `<br><small>같은 4분기 영업이익률 ${finMpc(T.mNow)} · 1년 전 4분기 ${finMpc(T.mThen)}${!T.down && T.mThen != null ? (T.inc > T.mThen ? " — 몫이 1년 전 이익률보다 커서 이익률이 올라감" : T.inc < T.mThen ? " — 몫이 1년 전 이익률보다 작아 이익률이 내려감" : "") : ""}</small>`
+    : T ? `최근 4분기 합은 셈하지 않았습니다(${esc(T.why)}).` : `최근 4분기 합과 그 1년 전 4분기 합이 모두 이어지지 않아(분기 8개 필요) 합으로는 셈하지 않았습니다.`;
+  const sum = `<p class="cosoon fincs">${top}${o.nq ? `<br><small>분기 ${o.nq}번 견줌: 매출이 는 ${o.upN}번 중 몫이 1년 전 이익률보다 큰 때 ${o.above}번</small>` : ""}</p>`;
+  const rowHtml = x => `<tr><td>${finWhen(x.end)}${x.derived ? "*" : ""}<small>← ${finWhen(x.from)}</small></td>`
+    + `<td class="${tone(x.dRev)}">${sg(x.dRev)}</td><td class="${tone(x.dOp)}">${sg(x.dOp)}</td>`
+    + (x.inc != null ? `<td>${finMpc(x.inc)}${x.down ? `<small>매출 줄어든 때</small>` : ""}</td>` : `<td><span class="conone">${esc(x.why)}</span></td>`)
+    + `<td>${finMpc(x.mNow)}<small>1년 전 ${finMpc(x.mThen)}</small></td></tr>`;
+  const tbl = (L, label) => L.length ? `<div class="tbl fintbl fininc"><table aria-label="${label}"><thead><tr><th>끝난 달</th><th>매출 변화</th><th>영업이익 변화</th><th>몫</th><th>영업이익률</th></tr></thead><tbody class="num">${L.slice().reverse().map(rowHtml).join("")}</tbody></table></div>` : "";
+  const anyStar = o.q.concat(o.a).some(x => x.derived) || (T && T.derived);
+  return head + sum
+    + (o.q.length ? `<p class="foot">분기 — 1년 전 같은 분기와 견줌</p>` + tbl(o.q, "분기 늘어난 매출 중 영업이익으로 남은 몫") : "")
+    + (o.a.length ? `<p class="foot">연간 — 앞 회계연도와 견줌</p>` + tbl(o.a, "연간 늘어난 매출 중 영업이익으로 남은 몫") : "")
+    + `<p class="foot">몫 = (이 기간 영업이익 − 1년 전 영업이익) ÷ (이 기간 매출 − 1년 전 매출) × 100(소수 첫째)입니다. 예: 매출이 100억 늘고 영업이익이 40억 늘면 40% — 새로 번 매출 1달러 가운데 40센트가 영업이익으로 남았다는 뜻입니다. 변화 금액 단위는 억 달러이고 '←' 뒤는 견준 1년 전 기간이 끝난 해·달입니다. `
+    + `매출이 늘었을 때 몫이 1년 전 영업이익률보다 크면 영업이익률이 올라간 것이고, 작으면 내려간 것입니다(같은 뜻의 다른 표현). 매출이 줄어든 때의 몫은 '줄어든 매출 중 영업이익이 줄어든 몫'입니다. 매출 변화가 1년 전 매출의 ${FIN_INC_MIN}% 보다 작으면 나눗셈 값이 크게 튀어 '매출 변화 작음'으로 두고, 100% 넘거나 0 보다 작은 몫은 비용이 매출과 따로 움직였다는 뜻입니다(일회성 비용 · 환입 등은 이 값만으로 가려낼 수 없음). `
+    + `${anyStar ? "* 는 '연간 − 앞의 3개 분기'로 계산한 값이 든 기간입니다. " : ""}SEC 공시 값을 빼고 나눈 것이며 앞으로의 실적 전망 · 평가 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finIncRow, finIncOf, finIncSection, FIN_INC_MIN });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -790,7 +858,8 @@ function finSection(s, isEtf) {
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPsrSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:31 회사 전체 값과 최근 4분기 매출 견준 배수
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPdecSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:50 주가 변화를 이익 · 배수로 나눠 보기
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finEySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 12:10 이익 수익률과 미국 10년 국채 금리
-    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPaySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })();   // 2027-01-01 12:31 최근 1년 배당이 이익에서 차지한 몫
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPaySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 12:31 최근 1년 배당이 이익에서 차지한 몫
+    + (() => { try { return finIncSection(f); } catch (e) { return ""; } })();   // 2027-01-01 12:50 늘어난 매출 중 영업이익으로 남은 몫
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
