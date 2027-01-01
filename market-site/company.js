@@ -953,6 +953,60 @@ function finSeaSection(f) {
     + `${anyStar ? "* 는 '연간 − 앞의 3개 분기'로 계산한 분기가 든 줄입니다. " : ""}SEC 공시 매출을 나눈 것이며 지난 일의 정리일 뿐 전망 · 평가 · 추천이 아닙니다.</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finSeaPos, finSeaOf, finSeaSection, FIN_SEA_EVEN, FIN_SEA_MEAN });
+// ── 2027-01-01 13:50 개발 작업: 재무 칸 "가장 최근 기간은 지난 기간들 중 어디쯤" ──
+// 분기(최근 8개) · 연간(최근 5개) 각각에서 가장 최근 기간의 매출 · 영업이익 · 순이익 · EPS · 영업이익률이 그 목록 안에서 몇 번째로 큰지(1 = 가장 큼),
+// 가장 큰 · 작은 기간과 그 값, 가장 큰 값보다 몇 % 아래인지(두 값 모두 0 보다 클 때만)를 센다. 같은 값은 같은 순위(자기보다 큰 값 수 + 1).
+// EPS 는 주식 수 기준이 다른 기간(eps_old — 분할 전 값 등)을 빼고 센다. 영업이익률 = 영업이익 ÷ 매출 × 100(매출 0 이하 · 값 없음 빼고, 소수 첫째 자리 반올림 뒤 견줌).
+const FIN_RANK_KEYS = [["rev", "매출"], ["op", "영업이익"], ["ni", "순이익"], ["eps", "EPS"], ["om", "영업이익률"]];
+function finRankOf(rows) {
+  const R = (Array.isArray(rows) ? rows : []).slice().sort((x, y) => Date.parse(x.end) - Date.parse(y.end));
+  if (!R.length) return null;
+  const last = R[R.length - 1];
+  const val = (r, k) => {
+    if (k === "om") { const m = finMargin(r.op, r.rev); return m == null ? null : Math.round(m * 10) / 10; }
+    if (k === "eps" && r.eps_old) return null;
+    return r[k] == null || !isFinite(r[k]) ? null : r[k];
+  };
+  const out = FIN_RANK_KEYS.map(([k, name]) => {
+    const L = R.map(r => ({ end: r.end, v: val(r, k), derived: k !== "om" && (r.derived || []).indexOf(k) >= 0 })).filter(x => x.v != null);
+    const me = L.find(x => x.end === last.end) || null;
+    if (!me || L.length < 2) return { key: k, name, n: L.length, v: me ? me.v : null, rank: null, why: !me ? "가장 최근 기간 값 없음" : "견줄 기간 모자람" };
+    const hi = L.reduce((a, b) => (b.v > a.v ? b : a)), lo = L.reduce((a, b) => (b.v < a.v ? b : a));
+    const rank = 1 + L.filter(x => x.v > me.v).length;
+    const off = me.v > 0 && hi.v > 0 && k !== "om" ? Math.round((me.v / hi.v - 1) * 1000) / 10 : null;
+    const offP = k === "om" ? Math.round((me.v - hi.v) * 10) / 10 : null;
+    return { key: k, name, n: L.length, v: me.v, derived: me.derived, rank, top: rank === 1, bottom: rank !== 1 && !L.some(x => x.v < me.v), hi: { end: hi.end, v: hi.v }, lo: { end: lo.end, v: lo.v }, off, offP, why: "" };
+  });
+  return { end: last.end, n: R.length, first: R[0].end, items: out };
+}
+// 재무 칸 안 "가장 최근 기간은 지난 기간들 중 어디쯤" 묶음(HTML 글자)
+function finRankSection(f) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : [], A = f && Array.isArray(f.annual) ? f.annual : [];
+  if (Q.length < 2 && A.length < 2) return "";
+  const head = `<h3 class="etfh finrankh">가장 최근 기간은 지난 기간들 중 어디쯤 <small>몇 번째로 큰가 · 가장 큰 · 작은 기간</small></h3>`;
+  const oq = Q.length >= 2 ? finRankOf(Q) : null, oa = A.length >= 2 ? finRankOf(A) : null;
+  const dec = finDec(Q.concat(A));
+  const show = (k, v) => (v == null ? "–" : k === "eps" ? finEps(v) : k === "om" ? finMpc(v) : finAmt(v, dec) + "억$");
+  const line = o => {
+    const top = o.items.filter(x => x.top).map(x => x.name + (x.v < 0 ? "(적자 가장 작음)" : "")), bot = o.items.filter(x => x.bottom).map(x => x.name + (x.v < 0 ? "(적자 가장 큼)" : ""));
+    return (top.length ? `가장 큼: <b>${top.join(" · ")}</b>` : "가장 큰 항목 없음") + (bot.length ? ` · 가장 작음: <b>${bot.join(" · ")}</b>` : "");
+  };
+  const sumP = (o, label) => `${label}(${finWhen(o.end)} 끝, ${o.n}개 중): ${line(o)}`;
+  const parts = [oq ? sumP(oq, "분기") : "", oa ? sumP(oa, "연간") : ""].filter(Boolean);
+  const sum = `<p class="cosoon fincs finrank">${parts.join("<br>")}</p>`;
+  const tbl = (o, label) => `<p class="foot">${label} — 가장 최근 ${label === "분기" ? "분기" : "회계연도"}(${finWhen(o.end)} 끝)를 ${finWhen(o.first)} ~ ${finWhen(o.end)} ${o.n}개 기간과 견줌</p><div class="tbl fintbl finrank"><table aria-label="${label} 가장 최근 기간 순위"><thead><tr><th>항목</th><th>최근 값</th><th>순위</th><th>가장 큰 기간</th><th>가장 작은 기간</th></tr></thead><tbody class="num">`
+    + o.items.map(x => x.rank == null
+      ? `<tr><td>${x.name}</td><td>${show(x.key, x.v)}</td><td colspan="3"><span class="conone">${esc(x.why)}</span></td></tr>`
+      : `<tr><td>${x.name}</td><td>${show(x.key, x.v)}${x.derived ? "*" : ""}</td><td>${x.top ? "<b>" : ""}${x.rank} / ${x.n}${x.top ? "</b>" : ""}<small>${x.top ? (x.v < 0 ? "가장 큼(적자 가장 작음)" : "가장 큼") : x.bottom ? (x.v < 0 ? "가장 작음(적자 가장 큼)" : "가장 작음") : x.off != null ? "가장 큰 값보다 " + finPct(x.off) : x.offP != null ? "가장 큰 값보다 " + finMpp(x.offP) : ""}</small></td><td>${finWhen(x.hi.end)}<small>${show(x.key, x.hi.v)}</small></td><td>${finWhen(x.lo.end)}<small>${show(x.key, x.lo.v)}</small></td></tr>`).join("")
+    + `</tbody></table></div>`;
+  const anyStar = [oq, oa].some(o => o && o.items.some(x => x.derived && x.rank != null));
+  const anyOld = Q.concat(A).some(r => r.eps_old);
+  return head + sum + (oq ? tbl(oq, "분기") : "") + (oa ? tbl(oa, "연간") : "")
+    + `<p class="foot">순위는 표에 있는 기간(분기 최근 ${FIN_Q}개 · 연간 최근 ${FIN_A}개) 안에서 가장 최근 값보다 큰 값이 몇 개인지 + 1 입니다(1 = 그 기간들 중 가장 큼, 같은 값은 같은 순위). 분기 값은 계절에 따라 달라지는 회사가 있어(위 '계절 차이 보기') 순위가 낮아도 1년 전 같은 분기보다는 클 수 있습니다. `
+    + `'가장 큰 값보다 −x%'는 가장 최근 값 ÷ 가장 큰 값 − 1 이며 두 값이 모두 0 보다 클 때만 셉니다. 영업이익률은 %p 차이로 적습니다. 적자(0 보다 작은 값)도 크기 순서대로 세어, 모두 적자인 때 '가장 큼'은 적자가 가장 작은 기간입니다. `
+    + `${anyOld ? "EPS 는 주식 수 기준이 다른 기간(분할 전 값 등, 위 표 '기준 다름')을 빼고 셌습니다. " : ""}${anyStar ? "* 는 '연간 − 앞의 3개 분기'로 계산한 값입니다. " : ""}8개 · 5개 안의 순위일 뿐 그 전 기간은 보지 않았습니다. SEC 공시 값을 견준 것이며 지난 일의 정리일 뿐 전망 · 평가 · 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { finRankOf, finRankSection, FIN_RANK_KEYS });
 
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
@@ -1026,7 +1080,8 @@ function finSection(s, isEtf) {
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPaySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 12:31 최근 1년 배당이 이익에서 차지한 몫
     + (() => { try { return finIncSection(f); } catch (e) { return ""; } })()   // 2027-01-01 12:50 늘어난 매출 중 영업이익으로 남은 몫
     + (() => { try { return finMixSection(f); } catch (e) { return ""; } })()   // 2027-01-01 13:10 이익 변화를 매출 · 이익률로 나눠 보기
-    + (() => { try { return finSeaSection(f); } catch (e) { return ""; } })();   // 2027-01-01 13:31 분기마다 매출 크기 — 계절 차이 보기
+    + (() => { try { return finSeaSection(f); } catch (e) { return ""; } })()   // 2027-01-01 13:31 분기마다 매출 크기 — 계절 차이 보기
+    + (() => { try { return finRankSection(f); } catch (e) { return ""; } })();   // 2027-01-01 13:50 가장 최근 기간은 지난 기간들 중 어디쯤
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
