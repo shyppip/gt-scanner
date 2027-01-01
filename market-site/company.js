@@ -567,8 +567,10 @@ if (typeof module !== "undefined") Object.assign(module.exports, { coRiskFacts, 
 const CO_PRSUM_GO = { ytd: "올해 들어 · 1년 범위", risk: "흔들림 · 낙폭", rel: "S&P 500(SPY)보다 더 · 덜 오른 정도", beta: "S&P 500(SPY) 대비 베타 · 상관",
   ma: "이동평균(50 · 200거래일) 대비", tot: "배당 더한 등락",
   draw: "고점 아래 · 회복", ud: "S&P 500(SPY)가 오른 날 · 내린 날",   // 2027-01-01 22:10 draw · ud 줄 더함
-  mon: "달마다 등락", stk: "연속 오른 · 내린 날", vol: "거래량 흐름" };   // 2027-01-01 22:31 mon · stk · vol 줄 더함
-// f = { yf, rk, rl, bt, ma, tt, dw, ud, mo, sk, vf } (없는 것은 null) → { lines: [{id, ...}] }
+  mon: "달마다 등락", stk: "연속 오른 · 내린 날", vol: "거래량 흐름",   // 2027-01-01 22:31 mon · stk · vol 줄 더함
+  day: "1년 하루 등락 나눔", gap: "하루 폭 · 시초 갭" };   // 2027-01-01 22:50 day · gap 줄 더함
+// 2027-01-01 22:50: dy(coDayFacts) → "day" 줄(vol 다음, why 가 없고 cnt > 0 일 때만: up · cnt · upPct · avgUp · avgDn), gp(coGapFacts) → "gap" 줄(day 다음, rng20 이 있을 때만: rng20 · rng1 · gu · gd · fu · fd, 1년 값 없으면 20거래일만). 새 셈 없음.
+// f = { yf, rk, rl, bt, ma, tt, dw, ud, mo, sk, vf, dy, gp } (없는 것은 null) → { lines: [{id, ...}] }
 // 2027-01-01 22:31: mo(coMonthFacts) → "mon" 줄(ytd 다음, mtd 가 있을 때만), sk(coStreakFacts) → "stk" 줄(ma 다음), vf(coVolFacts) → "vol" 줄(stk 다음, r50 이 있을 때만). 새 셈 없음.
 // 2027-01-01 22:10: dw(coDrawFacts) → "draw" 줄(risk 다음), ud(coUdFacts) → "ud" 줄(beta 다음). why 가 있거나 값이 없으면 그 줄을 뺀다. 새 셈 없음.
 function coPrSumOf(f) {
@@ -583,6 +585,8 @@ function coPrSumOf(f) {
   const ma = F.ma; if (ma && ma.d200 != null) out.lines.push({ id: "ma", d200: ma.d200, above: ma.above, run: ma.run, runCap: !!ma.runCap });
   const sk = F.sk; if (sk && sk.dir) out.lines.push({ id: "stk", dir: sk.dir, cur: sk.cur, cap: !!sk.curCap, pct: sk.curPct, from: sk.curFrom, upN: sk.upMax ? sk.upMax.n : null, dnN: sk.dnMax ? sk.dnMax.n : null });
   const vf = F.vf; if (vf && vf.r50 != null) out.lines.push({ id: "vol", r50: vf.r50, lastD: vf.lastD, r20y: vf.r20y == null ? null : vf.r20y });
+  const dy = F.dy; if (dy && !dy.why && dy.cnt > 0) out.lines.push({ id: "day", up: dy.up, dn: dy.dn, cnt: dy.cnt, upPct: dy.upPct, avgUp: dy.avgUp, avgDn: dy.avgDn });   // 2027-01-01 22:50
+  const gp = F.gp; if (gp && gp.rng20 != null) out.lines.push({ id: "gap", rng20: gp.rng20, rng1: gp.rng1 == null ? null : gp.rng1, gu: gp.rng1 == null ? null : gp.gu, gd: gp.rng1 == null ? null : gp.gd, fu: gp.fu, fd: gp.fd });   // 2027-01-01 22:50
   const tw = lastW(F.tt); if (tw && tw.tr != null) out.lines.push({ id: "tot", n: tw.n, tr: tw.tr, pr: tw.pr, add: tw.add });
   return out;
 }
@@ -606,10 +610,12 @@ function coPrSumSection(f) {
     if (L.id === "stk") return (L.dir === "flat" ? `<b>보합</b>(마지막 날 종가 = 전날)` : `<b class="${L.dir === "up" ? "up" : "down"}">${L.dir === "up" ? "오른" : "내린"} 날 ${L.cur}${L.cap ? "+" : ""}일째</b>${L.pct == null ? "" : " · 그동안 " + pc(L.pct)}`)
       + `<small>${L.from && L.dir !== "flat" ? esc(L.from) + "부터 · " : ""}1년 최장 연속 상승 ${L.upN == null ? "–" : L.upN + "일"} · 하락 ${L.dnN == null ? "–" : L.dnN + "일"}</small>`;   // 2027-01-01 22:31
     if (L.id === "vol") return `마지막 날 거래량 <b>${L.r50.toFixed(2)}배</b>${L.r20y == null ? "" : ` · 20거래일 ÷ 1년 평균 <b>${L.r20y.toFixed(2)}배</b>`}<small>${esc(L.lastD)} 거래량 ÷ 그 앞 ${CO_VOL_N}거래일 평균 · 1배보다 크면 평소보다 많이 거래됨</small>`;   // 2027-01-01 22:31
+    if (L.id === "day") return `오른 날 <b>${L.up}/${L.cnt}</b> (${Math.round(L.upPct)}%) · 평균 ${pc(L.avgUp)} / ${pc(L.avgDn)}<small>1년 종가 기준 · 오른 날 평균 / 내린 날 평균 · 보합 ${L.cnt - L.up - L.dn}번</small>`;   // 2027-01-01 22:50
+    if (L.id === "gap") return `20거래일 평균 <b>${L.rng20.toFixed(2)}%</b>${L.rng1 == null ? "" : ` · 1년 <b>${L.rng1.toFixed(2)}%</b>`}<small>하루 폭 = (고가 − 저가) ÷ 전날 종가${L.gu == null ? " · 갭 횟수는 252거래일 쌓이면 표시" : ` · 1년 시초 갭 ±${CO_GAP_MIN}% 넘은 날 위 ${L.gu}번 · 아래 ${L.gd}번`}</small>`;   // 2027-01-01 22:50
     if (L.id === "tot") return `${lbl(L.n)} 배당 더함 ${pc(L.tr)} (배당 몫 ${pp(L.add)})<small>종가만 ${sg(L.pr)}% · 배당을 그날 종가로 다시 산 셈, 세금 · 수수료 없음</small>`;
     return "";
   };
-  const name = { ytd: "올해 · 1년 범위", risk: "흔들림 · 낙폭", draw: "고점 아래", rel: "SPY보다", beta: "베타 · 상관", ud: "SPY 오른 · 내린 날", ma: "200일 평균", tot: "배당 더함", mon: "이번 달", stk: "지금 연속", vol: "거래량" };
+  const name = { ytd: "올해 · 1년 범위", risk: "흔들림 · 낙폭", draw: "고점 아래", rel: "SPY보다", beta: "베타 · 상관", ud: "SPY 오른 · 내린 날", ma: "200일 평균", tot: "배당 더함", mon: "이번 달", stk: "지금 연속", vol: "거래량", day: "하루 등락", gap: "하루 폭" };
   const li = o.lines.map(L => `<li><span class="finsumk">${name[L.id]}</span><span class="finsumv">${txt(L)}</span><button type="button" class="finsumgo" data-coprsum="${L.id}" aria-label="${esc(CO_PRSUM_GO[L.id])} 묶음 펼쳐 보기">자세히</button></li>`).join("");
   return `<div class="finsum coprsum" role="group" aria-label="저장된 시세 한눈 요약"><p class="finsumh"><b>한눈 요약</b> <small>아래 접힌 묶음의 대표 숫자 모음 · "자세히"를 누르면 그 묶음이 펼쳐짐</small></p><ul>${li}</ul>`
     + `<p class="foot">아래 묶음과 같은 저장 일봉(분할 조정)으로 같은 셈을 한 값을 옮겨 적은 것입니다(새 셈 없음). 배당 더함 줄만 배당 자료를 씁니다. 지난 숫자를 모은 것이며 좋다 · 나쁘다는 평가 · 전망 · 추천이 아닙니다.</p></div>`;
@@ -3443,7 +3449,7 @@ function paintCompany() {
         ${cell("기간 최고", px(p.hi) + " · " + day(p.hiDay))}${cell("기간 최저", px(p.lo) + " · " + day(p.loDay))}
         ${cell("최고가 대비", signed(p.fromHi), p.fromHi < 0 ? "down" : "up")}${cell("평균 거래량", vol(Math.round(p.avgVol)))}</dl>
       <p class="foot">저장된 일별 시세 ${p.from} ~ ${p.day} (${p.n}거래일)로 계산한 값입니다. 22거래일은 약 1개월, 63거래일은 약 3개월. 기간 최고·최저는 저장된 기간 전체, 평균 거래량은 최근 ${p.avgDays}거래일. 작은 그림은 최근 60거래일 종가. 최고·최저는 장중 고가·저가 기준. 출처: ${esc(source || "–")}. 실시간이 아니며, 지나간 기간의 등락률은 앞으로의 수익을 뜻하지 않습니다.</p>
-      ${(() => { try { return coPrSumSection({ yf, rk, rl, bt, ma, tt, dw, ud, mo, sk, vf }); } catch (e) { return ""; } })()}
+      ${(() => { try { return coPrSumSection({ yf, rk, rl, bt, ma, tt, dw, ud, mo, sk, vf, dy, gp }); } catch (e) { return ""; } })()}
       ${yf ? `<h3 class="etfh cogrp">올해 들어 · 1년 범위</h3><dl class="stats cogrpdl">${pc(yf.year + "년 들어", yf.ytd) + pc("252거래일", yf.y1) + (yf.hi1 != null ? cell("1년 최고가 대비", signed(yf.fromHi1), yf.fromHi1 < 0 ? "down" : "up") + cell("1년 범위 위치", yf.pos1 == null ? "–" : Math.round(yf.pos1) + "%") : cell("1년 최고가 대비", "–") + cell("1년 범위 위치", "–"))}</dl>` : ""}
       ${yf ? `<p class="foot coyear">${yf.ytd != null ? esc(yf.year) + "년 들어 = " + day(yf.base.d) + " 종가 " + money(yf.base.c) + " 대비." : esc(yf.ytdWhy) + "."}${yf.hi1 != null ? " 1년(최근 " + CO_YEAR_N + "거래일, " + esc(yf.from1) + "부터) 최고 " + px(yf.hi1) + " · " + day(yf.hi1Day) + ", 최저 " + px(yf.lo1) + " · " + day(yf.lo1Day) + " — 범위 위치 0%는 1년 최저, 100%는 1년 최고(장중 고가 · 저가 기준)." : " " + esc(yf.y1Why) + "."}</p>` : ""}
       ${rk ? `<h3 class="etfh cogrp">흔들림 · 낙폭</h3><dl class="stats cogrpdl">${vc("21거래일 변동성", rk.v21) + vc("63거래일 변동성", rk.v63) + (rk.mdd != null ? pc("1년 최대 낙폭", rk.mdd) + pc("1년 최대 하루 하락", rk.worst) : cell("1년 최대 낙폭", "–") + cell("1년 최대 하루 하락", "–"))}</dl>` : ""}
