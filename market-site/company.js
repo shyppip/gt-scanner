@@ -2636,6 +2636,41 @@ function coSecMoveSection(s, px, items, indList) {
     + `<p class="foot">시장 탐색 목록에서 ${esc(nm0)} 섹터로 분류된 주식(ETF 제외) 전체를 위 산업 칸과 같은 방법으로 셌습니다(회사 한 곳 한 번, 따로 확인이 필요한 종목 · 값 없는 종목 뺌, 분할 조정, 배당 미반영). "섹터보다"는 섹터 가운데 값과의 차이(%p)입니다. "같은 산업 가운데"는 위 칸의 가운데 값입니다. "가중"은 시가총액 가중 평균입니다. 목록(S&amp;P 500 · 나스닥 100 중심)에 없는 회사는 섹터 셈에 들지 않습니다. 지난 등락을 견준 것일 뿐 앞으로의 움직임이나 매수 · 매도 추천이 아니며 순위도 아닙니다.</p>`;
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coSecMoveOf });
+// 2027-01-01 20:51 같은 섹터 칸 아래 "섹터 ETF 와 견줌" — 이 종목의 전일 · 5 · 21거래일 등락을 그 섹터의 Select Sector SPDR ETF 와 S&P 500(SPY) 에 견줌(시세 요약 X.snap).
+// 섹터 가운데 값(위 칸)은 목록 회사들의 가운데, 섹터 ETF 는 실제 펀드의 시가총액 가중 등락 — 둘은 다를 수 있다.
+// coSecEtfOf(sector, sym, snap) → null(섹터 모름) | {etf, miss:true} | {etf, k:{chg|r5|r21: {me, e, spy, d(me − e), es(e − spy)}}}  (값 없으면 그 칸 null, check 인 종목은 값 없음으로 봄)
+const CO_SEC_ETF = { IT: "XLK", FN: "XLF", EN: "XLE", HC: "XLV", IN: "XLI", CD: "XLY", CS: "XLP", MA: "XLB", UT: "XLU", RE: "XLRE", CM: "XLC" };
+function coSecEtfOf(sector, sym, snap) {
+  const etf = CO_SEC_ETF[sector]; if (!etf || !snap) return null;
+  const q = t => (snap[t] && !snap[t].check ? snap[t] : null), eq = q(etf);
+  if (!eq) return { etf, miss: true };
+  const mq = q(sym), sq = sym === "SPY" ? null : q("SPY"), num = (o, k) => (o && typeof o[k] === "number" && isFinite(o[k]) ? o[k] : null), out = { etf, k: {} };
+  CO_PMV_K.forEach(([k]) => {
+    const me = num(mq, k), e = num(eq, k), spy = num(sq, k);
+    out.k[k] = { me, e, spy, d: me != null && e != null ? coPmvR2(me - e) : null, es: e != null && spy != null ? coPmvR2(e - spy) : null };
+  });
+  return out;
+}
+function coSecEtfSection(s, px) {
+  if (typeof X === "undefined" || !px || !px.sector) return "";
+  if (!(X.snapState === "ok" && X.snap && X.snap.items)) return "";   // 안내는 위 산업 칸이 이미 보임
+  const o = coSecEtfOf(px.sector, s, X.snap.items); if (!o) return "";
+  const nm0 = (X.data && X.data.sectors && X.data.sectors[px.sector]) || px.sector;
+  const head = `<h3 class="etfh cosetfh">섹터 ETF 와 견줌 <small>${esc(nm0)} · ${esc(o.etf)} · ${esc(X.snap.as_of.slice(5).replace("-", "/"))} 종가</small></h3>`;
+  if (o.miss) return head + `<p class="cosoon cosetf">이 섹터의 대표 ETF(${esc(o.etf)})는 시세 요약(시장 탐색 목록, 운용자산 큰 ETF 100개) 안에 없어 견주지 못합니다. 섹터 ETF 시세가 있는 섹터: ${Object.keys(CO_SEC_ETF).filter(k => X.snap.items[CO_SEC_ETF[k]]).map(k => esc(CO_SEC_ETF[k])).join(" · ") || "없음"}.</p>`;
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const rows = CO_PMV_K.map(([k, nm]) => {
+    const r = o.k[k];
+    const meCell = r.me == null ? "–" : `${coPmvPc(r.me)}` + (r.d == null ? "" : `<small class="${tone(r.d)}">ETF보다 ${coPmvPp(r.d)}</small>`);
+    const eCell = r.e == null ? "–" : `${coPmvPc(r.e)}` + (r.es == null ? "" : `<small class="${tone(r.es)}">SPY보다 ${coPmvPp(r.es)}</small>`);
+    return `<tr><td>${nm}</td><td class="${tone(r.me)}">${meCell}</td><td class="${tone(r.e)}">${eCell}</td><td class="${tone(r.spy)}">${coPmvPc(r.spy)}</td></tr>`;
+  }).join("");
+  const from = Object.values(X.snap.items).map(q => q && q.r21_from).find(Boolean);
+  return head
+    + `<div class="tbl fintbl copmv cosetf"><table aria-label="섹터 ETF 와 견준 최근 등락"><thead><tr><th>기간</th><th>${esc(s)}</th><th>${esc(o.etf)}</th><th>SPY</th></tr></thead><tbody class="num">${rows}</tbody></table></div>`
+    + `<p class="foot">${esc(o.etf)} 는 ${esc(nm0)} 섹터의 Select Sector SPDR ETF 로, 섹터 회사들을 시가총액 가중으로 담은 실제 펀드입니다(위 칸 "섹터 가운데"는 목록 회사들의 가운데 값이라 다를 수 있음). "ETF보다"는 이 종목 − ${esc(o.etf)}, "SPY보다"는 ${esc(o.etf)} − SPY 의 차이(%p)입니다. 시세 요약 저장본의 종가 등락률(분할 조정 · 배당 · 분배금 미반영${from ? `, 21거래일은 ${esc(from.slice(5).replace("-", "/"))} 종가부터` : ""})이며, 값이 없거나 따로 확인이 필요한 종목은 "–" 입니다. 지난 등락을 견준 것일 뿐 앞으로의 움직임이나 매수 · 매도 추천이 아닙니다.</p>`;
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { CO_SEC_ETF, coSecEtfOf });
 
 // 2027-01-01 04:31 같은 섹터 회사들의 등락 흩어짐 그림 — 섹터 회사 하나하나가 어디에 있고 이 종목 · 같은 산업 회사가 그 안 어디쯤인지.
 // 회사 고르기는 coPeerMoveOf 와 같은 규칙(이름 같으면 시가총액 큰 쪽, 지금 보는 종목의 회사는 그 종목 · check · 값 없음 뺌 · CO_PMV_MIN 미만 null).
@@ -3328,6 +3363,7 @@ function paintCompany() {
         <p class="foot">${ps.sorted ? (coPeerSortFoot(ps.k, "종목", "시가총액") || `고른 기간의 등락률(시세 요약 저장본, 분할 조정 · 배당 미반영, 따로 확인이 필요한 종목 · 값 없는 종목은 맨 뒤) 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 크게 움직인 종목(오름 · 내림 상관없이)을 100% 로 둔 크기이고, 작은 글은 시가총액입니다.`) : `시가총액 큰 순으로 늘어놓은 것이며 추천 순위가 아닙니다. 막대는 이 산업에서 가장 큰 종목을 100% 로 둔 크기입니다.`}${x ? "" : " " + esc(s) + " 은(는) 시장 탐색 목록에 없고 시가총액을 확인하지 않아 이 줄에 없습니다."} 종목을 누르면 그 종목의 기업 정보로 바뀝니다.</p>`;
       try { peers += coPeerMoveSection(s, list); } catch (e) {}
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 같은 섹터 전체
+      try { peers += coSecEtfSection(s, px); } catch (e) {}   // 2027-01-01 20:51 섹터 ETF 와 견줌
       try { peers += coSecDistSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:31 섹터 안 흩어짐 그림
       try { peers += coLiqSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:10 거래 활발도 견줌
       try { peers += coCapSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 05:31 회사 크기 나눔
@@ -3335,6 +3371,7 @@ function paintCompany() {
       peers = `<h2 class="dsh">같은 산업 종목</h2><p class="cosoon">수집된 ${u.items.length}개 안에는 같은 산업(${esc(px.industry)})의 다른 종목이 없습니다.</p>`;
       try { peers += coPsumSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 15:31 같은 산업 · 섹터 한눈 요약
       try { peers += coSecMoveSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 03:50 산업에 혼자여도 섹터 견줌은 보임
+      try { peers += coSecEtfSection(s, px); } catch (e) {}   // 2027-01-01 20:51 섹터 ETF 와 견줌
       try { peers += coSecDistSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:31 섹터 안 흩어짐 그림
       try { peers += coLiqSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 04:10 거래 활발도 견줌
       try { peers += coCapSection(s, px, u.items, list); } catch (e) {}   // 2027-01-01 05:31 회사 크기 나눔
@@ -3426,6 +3463,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     + ".tbl.fintbl.copmv th:first-child,.tbl.fintbl.copmv td:first-child{width:22%}.tbl.fintbl.copmv td small{white-space:nowrap}.cosoon.copmve{font-size:12.5px;line-height:1.6}.cosoon.copmve b{font-weight:600}"
     // 2027-01-01 03:50 같은 섹터 회사들의 최근 등락(coSecMoveSection)
     + ".tbl.fintbl.copmv.cosmv td small{display:block;white-space:normal;word-break:keep-all}"
+    // 2027-01-01 20:51 섹터 ETF 와 견줌(coSecEtfSection)
+    + ".tbl.fintbl.copmv.cosetf td small{display:block;white-space:normal;word-break:keep-all}.cosoon.cosetf{font-size:12.5px;line-height:1.6}"
     // 2027-01-01 14:31 재무 한눈 요약(finSumSection)
     + ".finsum{margin:10px 0 6px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.finsum .finsumh{margin:0 0 4px;font-size:13.5px}.finsum .finsumh small{display:block;font-size:11.5px;color:var(--soft);font-weight:400}"
     + ".finsum ul{list-style:none;margin:0;padding:0}.finsum li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:start;padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.55;font-variant-numeric:tabular-nums}"
