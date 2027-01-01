@@ -70,7 +70,21 @@ function bxpText(d, o) {
     "직접 적은 숫자로 셈만 한 값이며 세무 자문이 아닙니다. 산 날은 미국 날짜입니다.", "본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { BXP_FMTS, BXP_SPANS, BXP_HEAD, BXP_SYM, BXP_NOW, bxpNowOf, bxpRates, bxpText };
+// 2027-01-02 03:31 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — "내 산 기록" · 담을 것 · 건수 · 종목 수.
+// 예: "내 산 기록 · 산 것 하나씩 · 12건 · 3종목" / "내 산 기록 · 종목별 평균 · 3종목" / 0 이나 숫자 아님은 그 칸 빠짐
+function bxpShareTitle(span, nRows, nSym) {
+  const k = v => Number.isFinite(v) && v > 0 ? Math.floor(v) : 0, r = k(nRows), m = k(nSym), parts = ["내 산 기록", span === "sym" ? "종목별 평균" : "산 것 하나씩"];
+  if (r && span !== "sym") parts.push(r + "건");
+  if (m) parts.push(m + "종목");
+  return parts.join(" · ");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". etfexport.js etfxShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function bxpShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { BXP_FMTS, BXP_SPANS, BXP_HEAD, BXP_SYM, BXP_NOW, bxpNowOf, bxpRates, bxpText, bxpShareTitle, bxpShareOutcome };
 
 let bxpPaint = () => {};
 if (typeof document !== "undefined") (() => {
@@ -83,16 +97,17 @@ if (typeof document !== "undefined") (() => {
   const seg = (label, opts, get, put) => { const g = mk("div", "", "seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
     opts.forEach(([v, w]) => { const b = mk("button", "", "", w); b.dataset.bxp = v; b.setAttribute("aria-pressed", String(v === get())); b.addEventListener("click", () => { put(v); [...g.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); at = Date.now(); fill(); }); g.appendChild(b); }); return g; };
   const ta = mk("textarea", "bxpText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글");
-  const acts = mk("div", "", "bxpa"), copy = mk("button", "bxpCopy", "wbtn on", "복사"), note = mk("p", "bxpNote", "wqnote");
+  const acts = mk("div", "", "bxpa"), copy = mk("button", "bxpCopy", "wbtn on", "복사"), share = mk("button", "bxpShare", "wbtn", "앱으로 보내기"), note = mk("p", "bxpNote", "wqnote");
   const lb = mk("label", "bxpLive", "byfee"), chk = mk("input"); chk.type = "checkbox"; lb.append(chk, mk("span", "", "", "지금 가격으로 본 손익 · 본전도 넣기"));
   chk.addEventListener("change", () => { live = chk.checked; at = Date.now(); fill(); });
-  acts.append(copy, say); panel.append(seg("형식", BXP_FMTS, () => fmt, v => { fmt = v; }), seg("담을 것", BXP_SPANS, () => span, v => { span = v; }), lb, ta, acts, note); box.append(btn, panel);
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+  acts.append(copy, share, say); panel.append(seg("형식", BXP_FMTS, () => fmt, v => { fmt = v; }), seg("담을 것", BXP_SPANS, () => span, v => { span = v; }), lb, ta, acts, note); box.append(btn, panel);
 
   function fill() {
     if (panel.hidden || !D) return;
     lb.hidden = !D.now; const on = live && !!D.now, t = bxpText(D, { fmt, span, now: at, live: on }), each = span === "each";
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; copy.disabled = !t;
+    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; copy.disabled = !t; share.disabled = !t;
     note.textContent = (fmt === "csv" ? "표 프로그램에 붙여 넣을 때. 한 줄에 " + (each ? "산 것 한 건" : "한 종목") + ", 없는 값은 빈칸" : each ? "종목마다 평균 단가와 산 것 한 건씩을 적은 글" : "종목마다 평균 단가만 적은 글") + (on ? ". 남은 것을 지금 가격에 모두 판다고 놓은 손익을 더했고, 하나씩 나눌 수 없는 것은 빠집니다. " + (D.now.z ? "수수료와 환전 비용도 뺐습니다." : "비용까지 빼려면 아래 \"수수료 · 환전 비용까지 빼 보기\"를 켜고 비율을 적어 주세요.") : ". 지금 가격과의 차이는 빠집니다.") + " 되살리기용이 아니니 휴대폰을 바꿀 때는 아래 \"적어 둔 값 백업\"을 쓰세요.";
   }
   bxpPaint = (parent, next, d) => {
@@ -100,10 +115,27 @@ if (typeof document !== "undefined") (() => {
     D = d; box.hidden = !d; if (!d) return; at = Date.now(); fill();
   };
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? SHUT : "산 기록 내보내기 접기 ▴"; say.textContent = ""; at = Date.now(); fill(); });
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  // 복사 도우미(복사 단추 · 보내기가 막혔을 때 함께 씀)
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 03:31): 글상자와 같은 글(고른 형식 · 담을 것 · 지금 가격 넣기 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: bxpShareTitle(span, D && D.rows ? D.rows.length : 0, D && D.R ? D.R.length : 0), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = bxpShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
 })();

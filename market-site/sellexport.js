@@ -59,7 +59,22 @@ function slxText(Y, o) {
     "환율 출처: 적어 넣은 값(산 기록의 평균 환율로 채운 것 포함), 비운 것은 data/usdkrw.json 의 그날 종가(쉬는 날은 앞의 날).", "본 데이터는 실시간이 아닐 수 있으며, 투자 판단을 위한 매수·매도 추천이 아닙니다.");
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { SLX_FMTS, SLX_HEAD, SLX_COST, SLX_AFTER, slxVsHead, slxBasis, slxText };
+// 2027-01-02 03:31 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — "내 판 기록" · 해 · 건수.
+// 예: "내 판 기록 · 2026년 · 5건" / "내 판 기록 · 모든 해(2025~2026년) · 8건" / 한 해만 있으면 "모든 해(2026년)" / 0 이나 숫자 아님은 그 칸 빠짐
+function slxShareTitle(span, year, years, n) {
+  const yr = v => v != null && String(v).trim() !== "" && Number.isFinite(+v) && +v > 0 ? Math.floor(+v) : null, k = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0, parts = ["내 판 기록"];
+  if (span === "all") { const ys = (Array.isArray(years) ? years : []).map(yr).filter(v => v != null).sort((a, b) => a - b); parts.push(!ys.length ? "모든 해" : "모든 해(" + (ys[0] === ys[ys.length - 1] ? ys[0] : ys[0] + "~" + ys[ys.length - 1]) + "년)"); }
+  else if (yr(year) != null) parts.push(yr(year) + "년");
+  if (k) parts.push(k + "건");
+  return parts.join(" · ");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". buyexport.js bxpShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function slxShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { SLX_FMTS, SLX_HEAD, SLX_COST, SLX_AFTER, slxVsHead, slxBasis, slxText, slxShareTitle, slxShareOutcome };
 
 let slxPaint = () => {};
 if (typeof document !== "undefined") (() => {
@@ -67,16 +82,17 @@ if (typeof document !== "undefined") (() => {
   const css = mk("style"); css.textContent = "#slxBox>.wbtn{align-self:flex-start}#slxBox .seg button{min-height:40px}#slxBox .slxa{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}#slxBox .wxpanel{background:var(--bg)}#slxBox textarea{overflow-wrap:anywhere}#slxBox #slxLive{display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px;cursor:pointer}#slxBox #slxLive input{width:20px;height:20px;min-height:0;margin:0;padding:0;flex:0 0 auto;accent-color:var(--ma20)}"; document.head.appendChild(css);
   const SHUT = "판 기록 내보내기 ▾", box = mk("section", "slxBox", "wxbox"), btn = mk("button", "slxBtn", "wbtn", SHUT), panel = mk("div", "slxPanel", "wxpanel");
   box.setAttribute("aria-label", "판 기록 내보내기"); box.hidden = true; panel.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", "slxPanel");
-  let fmt = "text", span = "year", live = false, D = null, at = 0;
+  let fmt = "text", span = "year", live = false, D = null, at = 0, N = 0, NY = [];   // N · NY: 글상자에 든 판 기록 건수 · 기록이 있는 해(공유 창 제목용)
   const say = mk("span", "slxState", "wqstate"); say.setAttribute("role", "status");
   const seg = (label, opts, get, put) => { const g = mk("div", "", "seg"); g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
     opts.forEach(([v, w]) => { const b = mk("button", "", "", w); b.dataset.slx = v; b.setAttribute("aria-pressed", String(v === get())); b.addEventListener("click", () => { put(v); [...g.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); at = Date.now(); fill(); }); g.appendChild(b); }); return g; };
   const spans = seg("어느 해", [["year", "고른 해"], ["all", "모든 해"]], () => span, v => { span = v; }), yb = spans.firstChild;
   const ta = mk("textarea", "slxText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 글");
-  const acts = mk("div", "", "slxa"), copy = mk("button", "slxCopy", "wbtn on", "복사"), note = mk("p", "slxNote", "wqnote");
+  const acts = mk("div", "", "slxa"), copy = mk("button", "slxCopy", "wbtn on", "복사"), share = mk("button", "slxShare", "wbtn", "앱으로 보내기"), note = mk("p", "slxNote", "wqnote");
   const lb = mk("label", "slxLive"), chk = mk("input"); chk.type = "checkbox"; lb.append(chk, mk("span", "", "", "팔고 난 뒤 지금까지도 넣기"));
   chk.addEventListener("change", () => { live = chk.checked; at = Date.now(); fill(); });
-  acts.append(copy, say); panel.append(seg("형식", SLX_FMTS, () => fmt, v => { fmt = v; }), spans, lb, ta, acts, note); box.append(btn, panel);
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+  acts.append(copy, share, say); panel.append(seg("형식", SLX_FMTS, () => fmt, v => { fmt = v; }), spans, lb, ta, acts, note); box.append(btn, panel);
 
   function fill() {
     if (panel.hidden || !D) return;
@@ -86,7 +102,7 @@ if (typeof document !== "undefined") (() => {
     lb.hidden = !D.after; let AF = null; if (live && D.after) { AF = {}; Y.forEach(y => y.R.L.forEach(x => { AF[x.id] = D.after(x); })); }
     const t = slxText(Y, { fmt, cost: !!c, rates: c, T: D.T, now: at, after: AF, base: D.base, baseName: D.baseName, lev: D.base && D.base !== "QQQ" && typeof bvsLev === "function" ? bvsLev(D.baseName) : 0 }), n = Y.reduce((s, y) => s + y.R.n, 0);
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; ta.hidden = !t; copy.disabled = !t;
+    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; ta.hidden = !t; copy.disabled = !t; share.disabled = !t; N = n; NY = Y.filter(y => y.R.n > 0).map(y => y.year);
     note.textContent = !t ? D.year + "년에 판 기록이 없습니다. 다른 해나 \"모든 해\"를 골라 보세요."
       : n + "건 · " + (fmt === "csv" ? "표 프로그램에 붙여 넣을 때. 한 줄에 한 건, 없는 값은 빈칸" : "해마다 합계와 한 건씩을 적은 글") + (c ? " · 비용까지 뺀 값도 들어감" : " · 위 \"비용까지 빼 보기\"를 켜면 비용을 뺀 값도 들어감") + (AF ? " · 판 뒤 지금까지의 차이도 들어감" : "") + ". 되살리기용이 아니니 휴대폰을 바꿀 때는 아래 \"적어 둔 값 백업\"을 쓰세요.";
   }
@@ -96,10 +112,27 @@ if (typeof document !== "undefined") (() => {
     D = d; box.hidden = !d; if (!d) return; yb.textContent = d.year + "년"; at = Date.now(); fill();
   };
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? SHUT : "판 기록 내보내기 접기 ▴"; say.textContent = ""; at = Date.now(); fill(); });
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  // 복사 도우미(복사 단추 · 보내기가 막혔을 때 함께 씀)
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 03:31): 글상자와 같은 글(고른 형식 · 해 · 판 뒤 넣기 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: slxShareTitle(span, D ? D.year : null, NY, N), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = slxShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
 })();
