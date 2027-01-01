@@ -255,6 +255,33 @@ function coMaFacts(rows) {
   } else out.why = "저장된 거래일 " + n + "개 — " + CO_MA_N[1] + "개 이상 쌓이면 200거래일 평균 표시";
   return out;
 }
+// 2027-01-01 20:10 저장된 시세 칸 "S&P 500(SPY)보다 더 · 덜 오른 정도" 보강(coRelFacts, 목록 3 종목 비교 · 상대강도): 베타 · 상관은 함께 움직인 정도만 보여 줘서,
+// 같은 기간 이 종목이 시장(SPY)보다 얼마나 더(덜) 올랐는지는 비교 탭에 SPY 를 따로 넣어 봐야 했다.
+// rows · mkt = 저장된 일봉(오래된 것부터, 분할 조정 · 배당 미반영; mkt = coBetaSpy() 의 SPY 일봉). 새 외부 자료 없음. 종가 기준.
+// coBetaFacts 와 같게 두 묶음에 모두 있는 날짜만 씀. 창 n(CO_REL_N = 21 · 63 · 252) = 공통 날짜 n+1 개 — a = 종목 마지막 종가 ÷ n 거래일 전 종가 − 1, b = SPY 같은 식,
+// gap = (a − b) × 100 (%p, +면 SPY 보다 더 오름 · 덜 내림). 공통 날짜가 n+1 개 미만이면 그 창은 null + why.
+// beat = 1년 창(공통 날짜 253개) 안 이웃 공통 날짜끼리 일간 수익률에서 종목 > SPY 인 날 수, cnt = 셈한 날 수(252). 같으면 나은 날로 세지 않음.
+// 돌려주는 값 { w: [{n, a, b, gap, from, to}], beat, cnt, last, lagMkt }. mkt 가 없거나 공통 날짜 3개 미만이면 null.
+const CO_REL_N = [21, 63, 252];
+function coRelFacts(rows, mkt) {
+  if (!rows || !mkt || rows.length < 3 || mkt.length < 3) return null;
+  const m = {}; mkt.forEach(r => { if (r && r.d && r.c > 0) m[r.d] = r.c; });
+  const com = rows.filter(r => r && r.d && r.c > 0 && m[r.d] != null).map(r => ({ d: r.d, a: r.c, b: m[r.d] }));
+  if (com.length < 3) return null;
+  const L = com.length - 1, lbl = n => n === 252 ? "1년" : n + "거래일";
+  const w = CO_REL_N.map(n => {
+    if (com.length < n + 1) return { n, gap: null, why: lbl(n) + ": 두 종목에 함께 있는 거래일 " + com.length + "개 — " + (n + 1) + "개 이상 필요" };
+    const f = com[L - n], a = (com[L].a / f.a - 1) * 100, b = (com[L].b / f.b - 1) * 100;
+    return { n, a, b, gap: a - b, from: f.d, to: com[L].d };
+  });
+  const out = { w, last: com[L].d, lagMkt: com[L].d !== rows[rows.length - 1].d, beat: null, cnt: 0 };
+  if (com.length >= 253) {
+    let k = 0, c = 0;
+    for (let i = L - 251; i <= L; i++) { const x = com[i].a / com[i - 1].a - 1, y = com[i].b / com[i - 1].b - 1; c++; if (x > y) k++; }
+    Object.assign(out, { beat: k, cnt: c, from1: com[L - 252].d });
+  } else out.beatWhy = "1년 나은 날: 두 종목에 함께 있는 거래일 " + com.length + "개 — 253개 이상 필요";
+  return out;
+}
 // SPY 일봉: books 에 있으면 그것, 없으면 nextday.js 가 data/SPY.csv 를 한 번 읽어 둔 NXDS.spy(symcopy.js sycSpyRows 와 같은 길). 아직이면 읽기를 부탁하고 다 읽으면 coBetaAgain 이 기업 정보를 다시 그림. 못 읽으면 null(칸 없음).
 function coBetaAgain() { try { if (typeof currentTab !== "undefined" && currentTab === "explore" && typeof X !== "undefined" && X.mode === "company" && CO.sym && typeof paintCompany === "function") paintCompany(); } catch (e) { /* 다시 못 그려도 다음 열 때 보임 */ } }
 function coBetaSpy() {
@@ -3174,6 +3201,9 @@ function paintCompany() {
     let mo = null; try { mo = coMonthFacts(b.rows); } catch (e) { mo = null; }   // 2027-01-01 19:10 달마다 등락
     let gp = null; try { gp = coGapFacts(b.rows); } catch (e) { gp = null; }   // 2027-01-01 19:31 하루 폭 · 시초 갭
     let bt = null; try { const sr = s !== "SPY" ? coBetaSpy() : null; bt = sr ? coBetaFacts(b.rows, sr) : null; } catch (e) { bt = null; }   // 2027-01-01 17:31 SPY 대비 베타 · 상관
+    let rl = null; try { const sr = s !== "SPY" ? coBetaSpy() : null; rl = sr ? coRelFacts(b.rows, sr) : null; } catch (e) { rl = null; }   // 2027-01-01 20:10 SPY 보다 더 · 덜 오른 정도
+    const rlp = v => v == null ? "–" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(2) + "%p";
+    const rc = w => cell((w.n === 252 ? "1년" : w.n + "거래일") + " SPY 대비", rlp(w.gap), w.gap == null ? "" : w.gap < 0 ? "down" : "up");
     const bc = w => w && w.beta != null ? cell(w.n === 252 ? "1년 베타(SPY)" : w.n + "거래일 베타(SPY)", w.beta.toFixed(2)) + cell(w.n === 252 ? "1년 상관(SPY)" : w.n + "거래일 상관(SPY)", w.corr.toFixed(2)) : cell((w && w.n === 252 ? "1년" : (w ? w.n : 60) + "거래일") + " 베타(SPY)", "–") + cell((w && w.n === 252 ? "1년" : (w ? w.n : 60) + "거래일") + " 상관(SPY)", "–");
     const vc = (k, v) => cell(k, v == null ? "–" : v.toFixed(1) + "%");
     price = `<div class="coprice"><span class="num"><b>${money(p.close)}</b><small>${p.day} 종가${lag > 0 ? " · " + lag + "거래일 늦음" : ""}</small></span>${sparkline(b.rows.slice(-60).map(v => v.c), 132, 40)}</div>
@@ -3188,6 +3218,8 @@ function paintCompany() {
       ${rk ? `<p class="foot corisk">변동성 = 최근 21 · 63거래일 일간 종가 수익률(로그)의 표준편차 × √252(1년 기준으로 늘린 값, 클수록 하루하루 크게 흔들림).${rk.mdd != null ? (rk.mdd < 0 ? " 1년 최대 낙폭 = " + esc(rk.mddPk) + " 종가 " + money(rk.mddPkC) + " → " + esc(rk.mddTr) + " 종가 " + money(rk.mddTrC) + (rk.rec ? "(그 뒤 고점 종가 회복)" : "(아직 그 고점 종가 아래)") + "." : " 최근 1년 동안 종가가 앞선 최고 종가 밑으로 내려간 적 없음.") + (rk.worst != null ? " 1년 최대 하루 하락 = " + esc(rk.worstDay) + "." : "") : " " + esc(rk.yWhy) + "."} 종가 기준 · 지나간 움직임이며 앞으로의 흔들림을 뜻하지 않습니다.</p>` : ""}
       ${bt ? `<h3 class="etfh cogrp">S&amp;P 500(SPY) 대비 베타 · 상관</h3><dl class="stats cogrpdl">${bt.w.map(bc).join("")}</dl>` : ""}
       ${bt ? `<p class="foot cobeta">베타 = S&amp;P 500 ETF(SPY)가 하루 1% 움직일 때 이 종목이 평균 몇 % 움직였는지(1보다 크면 시장보다 크게, 음수면 반대로). 상관 = 같은 방향으로 움직인 정도(1 = 늘 같은 방향, 0 = 관계 없음, −1 = 늘 반대). 두 종목에 함께 있는 날짜의 일간 종가 수익률로 계산${bt.w.map(w => w.beta != null ? " · " + (w.n === 252 ? "1년" : w.n + "거래일") + " " + esc(w.from) + "~" + esc(w.to) : " · " + (w.n === 252 ? "1년" : w.n + "거래일") + ": " + esc(w.why)).join("")}.${bt.lagMkt ? " SPY 저장 시세가 이 종목보다 늦어 " + esc(bt.last) + "까지만 썼습니다." : ""} 지나간 관계이며 앞으로도 같다는 뜻이 아닙니다.</p>` : ""}
+      ${rl ? `<h3 class="etfh cogrp">S&amp;P 500(SPY)보다 더 · 덜 오른 정도</h3><dl class="stats cogrpdl">${rl.w.map(rc).join("") + cell("1년 SPY보다 나은 날", rl.beat == null ? "–" : rl.beat + "/" + rl.cnt + " · " + Math.round(rl.beat / rl.cnt * 100) + "%")}</dl>` : ""}
+      ${rl ? `<p class="foot corel">SPY 대비 = 같은 기간 이 종목 등락률 − S&amp;P 500 ETF(SPY) 등락률(%p, +면 SPY 보다 더 오르거나 덜 내림, −면 덜 오르거나 더 내림). 두 종목에 함께 있는 날짜의 종가로 계산${rl.w.map(w => w.gap != null ? " · " + (w.n === 252 ? "1년" : w.n + "거래일") + " " + esc(w.from) + "~" + esc(w.to) + " 이 종목 " + signed(w.a) + " · SPY " + signed(w.b) : " · " + esc(w.why)).join("")}.${rl.beat != null ? " 나은 날 = " + esc(rl.from1) + " 다음 날부터 " + rl.cnt + "거래일 중 하루 등락률이 SPY 보다 높았던 날(같으면 세지 않음)." : " " + esc(rl.beatWhy) + "."}${rl.lagMkt ? " SPY 저장 시세가 이 종목보다 늦어 " + esc(rl.last) + "까지만 썼습니다." : ""} 배당 미반영 · 지나간 값이며 앞으로도 같다는 뜻이 아닙니다.</p>` : ""}
       ${ma ? `<h3 class="etfh cogrp">이동평균(50 · 200거래일) 대비</h3><dl class="stats cogrpdl">${pc("50거래일 평균 대비", ma.d50) + pc("200거래일 평균 대비", ma.d200) + cell("200거래일 평균 " + (ma.above == null ? "위 · 아래" : ma.above ? "위" : "아래"), ma.run == null ? "–" : ma.run + (ma.runCap ? "+" : "") + "거래일째", ma.above == null ? "" : ma.above ? "up" : "down") + pc("50 · 200 평균 차이", ma.x)}</dl>` : ""}
       ${ma ? `<p class="foot coma">평균 대비 = 마지막 종가가 최근 50 · 200거래일 종가 평균${ma.ma50 ? "(" + money(ma.ma50) + (ma.ma200 ? " · " + money(ma.ma200) : "") + ")" : ""}보다 몇 % 위(+) · 아래(−)인지.${ma.run != null ? " " + esc(ma.runFrom) + "부터 " + ma.run + (ma.runCap ? "거래일 넘게" : "거래일") + " 연속 종가가 그날의 200거래일 평균 " + (ma.above ? "위(같거나 높음)" : "아래") + "에 있었습니다" + (ma.runCap ? "(저장 기간이 짧아 더 앞은 셀 수 없음)" : "") + "." : " " + esc(ma.why) + "."} 50 · 200 평균 차이 = 50거래일 평균 ÷ 200거래일 평균 − 1. 종가 단순 평균 · 지나간 값이며 앞으로의 방향을 뜻하지 않습니다.</p>` : ""}
       ${dy ? `<h3 class="etfh cogrp">1년 하루 등락 나눔</h3><dl class="stats cogrpdl">${cell("1년 오른 날", dy.upPct == null ? "–" : dy.up + "일 · " + Math.round(dy.upPct) + "%") + pc("오른 날 평균", dy.avgUp) + pc("내린 날 평균", dy.avgDn) + pc("1년 최대 하루 상승", dy.best)}</dl>` : ""}
