@@ -65,7 +65,22 @@ function coexText(f, o) {
   L.push("출처: " + (f.source || "SEC EDGAR") + " · 가장 최근 공시 접수일 " + (f.latest_filed || "–") + " · " + (f.collected_at_kst || "–") + " 한국시간에 받음. 회사가 낸 숫자를 옮긴 것이며 전망·평가·추천이 아닙니다.", COEX_FOOT);
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { COEX_FMTS, COEX_SPANS, coexRows, coexText, coexCell };
+// 2027-01-02 02:31 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — 티커 · 회사 이름 · "재무 표" · 기간별 개수.
+// 예: "NVDA NVIDIA 재무 표 · 분기 8개" / "AAPL 재무 표 · 분기 8개 · 연간 5개" / 개수가 0 인 기간은 빠짐, 티커가 없으면 "재무 표"
+function coexShareTitle(sym, name, span, nq, na) {
+  const c = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim(), k = v => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  const head = [c(sym), c(name)].filter(Boolean).join(" "), parts = [(head ? head + " " : "") + "재무 표"];
+  if (span !== "a" && k(nq)) parts.push("분기 " + k(nq) + "개");
+  if ((span === "a" || span === "both") && k(na)) parts.push("연간 " + k(na) + "개");
+  return parts.join(" · ");
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". calexport.js calexShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function coexShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { COEX_FMTS, COEX_SPANS, coexRows, coexText, coexCell, coexShareTitle, coexShareOutcome };
 
 if (typeof document !== "undefined") (() => {
   const view = document.getElementById("xCoView");
@@ -82,8 +97,9 @@ if (typeof document !== "undefined") (() => {
     opts.forEach(([v, w]) => { const b = mk("button", "", "", w); b.dataset.v = v; b.setAttribute("aria-pressed", String(v === get())); b.addEventListener("click", () => { put(v); [...g.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); say.textContent = ""; fill(); }); g.appendChild(b); });
     segs.push([g, get]); return g; };
   const ta = mk("textarea", "coexText"); ta.readOnly = true; ta.rows = 9; ta.spellcheck = false; ta.setAttribute("aria-label", "내보낼 재무 글");
-  const acts = mk("div", "", "coexa"), copy = mk("button", "coexCopy", "wbtn on", "복사"), note = mk("p", "coexNote", "wqnote");
-  acts.append(copy, say);
+  const acts = mk("div", "", "coexa"), copy = mk("button", "coexCopy", "wbtn on", "복사"), share = mk("button", "coexShare", "wbtn", "앱으로 보내기"), note = mk("p", "coexNote", "wqnote");
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function";   // 공유 기능이 없는 브라우저(대개 PC)에서는 숨김
+  acts.append(copy, share, say);
   panel.append(seg("형식", COEX_FMTS, () => fmt, v => { fmt = v; }), seg("기간", COEX_SPANS, () => span, v => { span = v; }), ta, acts, note);
   box.append(btn, panel);
   const finOf = () => { const f = CO.sym && CO.fin ? CO.fin[CO.sym] : null; return f && typeof f === "object" ? f : null; };
@@ -92,7 +108,7 @@ if (typeof document !== "undefined") (() => {
     if (panel.hidden) return;
     const f = finOf(), t = f ? coexText(f, { fmt, span, name: nameOf(f.sym), now: Date.now() }) : "";
     if (ta.value !== t) { ta.value = t; ta.scrollTop = 0; say.textContent = ""; }
-    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; ta.hidden = !t; copy.disabled = !t;
+    ta.style.whiteSpace = fmt === "csv" ? "pre" : "pre-wrap"; ta.hidden = !t; copy.disabled = !t; share.disabled = !t;
     const nq = f ? (f.quarters || []).length : 0, na = f ? (f.annual || []).length : 0;
     note.textContent = !t ? "이 기간에는 내보낼 재무 값이 없습니다. 기간을 바꿔 보세요."
       : (span === "q" ? "분기 " + nq + "개" : span === "a" ? "연간 " + na + "개" : "분기 " + nq + "개 · 연간 " + na + "개")
@@ -115,11 +131,27 @@ if (typeof document !== "undefined") (() => {
   const mo = new MutationObserver(() => { if (busy) return; busy = true; try { place(); } catch (e) { /* 내보내기 단추만 빠짐 */ } busy = false; mo.takeRecords(); });
   mo.observe(view, { childList: true });
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); btn.textContent = panel.hidden ? "재무 표 내보내기 ▾" : "재무 표 내보내기 접기 ▴"; say.textContent = ""; fill(); });
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 02:31): 글상자와 같은 글(고른 형식 · 기간 그대로)을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    const f = finOf(); let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: coexShareTitle(f ? f.sym : "", f ? nameOf(f.sym) : "", span, f ? (f.quarters || []).length : 0, f ? (f.annual || []).length : 0), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = coexShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
   try { place(); } catch (e) { /* 처음에는 화면이 비어 있음 */ }
 })();
