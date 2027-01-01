@@ -10,6 +10,7 @@
 // 2026-12-25: "이동평균선과의 거리" 표(#cmpMavFoot 위)에도 같은 단추("mav"). mavcmp.js 가 고른 보기(지금 거리 · 선을 넘은 횟수) 그대로 넘긴다.
 // 2026-12-25: "MACD" 표(#cmpMcxFoot 위, "mcx" — macdcmp.js 가 고른 신호선 · 0선 보기 그대로)와 "RSI · 볼린저 밴드" 표(#cmpZonFoot 위, "zon" — zonecmp.js)에도 같은 단추.
 // 2027-01-02 07:51 개발 작업: "RSI · 밴드 표"("zon") 글 · CSV 에 종목마다 스토캐스틱 %K · CCI 20 · 파라볼릭 SAR 한 줄 · 15칸(같은 칸 아래 osccmp.js 작은 표와 같은 셈, cxpZonOscOf · cxpZonOscLine · cxpZonOscCsv).
+// 2027-01-02 08:50 개발 작업: 같은 한 줄 · CSV 에 아룬 25 위 · 아래 선 · 어느 쪽이 위 · 며칠째(4칸 aroon_*)를 더함 — aroonzone.js aroTable 을 osccmp.js oscRow 다섯째 인자로 넘김(새 계산 없음). "가장 최근"도 아룬 엇갈린 날까지 견줌(osccmp.js 표와 같음).
 // 2026-12-30 23:31 개발 작업: "RSI · 밴드 표"("zon") 글 · CSV 에 종목마다 MFI 14 한 줄 · 9칸(같은 칸 아래 mfzcmp.js 작은 표와 같은 셈, cxpZonMfcOf · cxpZonMfcLine · cxpZonMfcCsv).
 // 2026-12-25: "다음 종가가 얼마면 지표가 바뀌나" 표(#cmpFlpFoot 위, "flp" — flipcmp.js 가 고른 일봉 · 주봉과 경계 그대로)에도 같은 단추.
 // 2026-12-25: "고점에서 떨어지면 팔았다면" 표(#cmpTrlFoot 위, "trl" — trailcmp.js 가 고른 보기 · 폭 · 기간 · 견줄 가격 그대로)에도 같은 단추.
@@ -466,37 +467,41 @@ function cxpZonOscOf(rows, span) {
   if (typeof oscRow !== "function" || !Array.isArray(rows)) return null;
   const one = f => { try { return typeof f === "function" ? f(rows, span) : null; } catch (e) { return null; } };
   try {
-    return oscRow("", one(typeof skzTable === "function" ? skzTable : null), one(typeof cczTable === "function" ? cczTable : null), one(typeof pszTable === "function" ? pszTable : null));
+    return oscRow("", one(typeof skzTable === "function" ? skzTable : null), one(typeof cczTable === "function" ? cczTable : null), one(typeof pszTable === "function" ? pszTable : null),
+      one(typeof aroTable === "function" ? aroTable : null));   // 2027-01-02 08:50: 아룬 25(aroonzone.js 가 없으면 null → 아룬 칸만 빔)
   } catch (e) { return null; }
 }
-const CXP_OSC_EVT = { kup: "%K 20 위로", kdown: "%K 80 아래로", cup: "CCI \u2212100 위로", cdown: "CCI +100 아래로", sup: "SAR 오름 전환", sdown: "SAR 내림 전환" };
+const CXP_OSC_EVT = { kup: "%K 20 위로", kdown: "%K 80 아래로", cup: "CCI \u2212100 위로", cdown: "CCI +100 아래로", sup: "SAR 오름 전환", sdown: "SAR 내림 전환", aup: "아룬 위 선이 위로", adown: "아룬 아래 선이 위로" };
 const cxpOscEvt = id => (typeof OSC_EVT !== "undefined" && OSC_EVT[id]) || CXP_OSC_EVT[id] || id;
 const cxpOscKz = z => (z === "hi" ? "80 이상" : z === "lo" ? "20 이하" : "20~80"), cxpOscCz = z => (z === "hi" ? "+100 이상" : z === "lo" ? "\u2212100 이하" : "±100 안");
+const cxpOscAz = z => (z === "up" ? "위 선이 위" : z === "down" ? "아래 선이 위" : "같음");   // 2027-01-02 08:50: 아룬(osccmp.js 표와 같은 말)
 const cxpOscS = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v).toFixed(1);
 // 글 한 줄(셀 수 없으면 까닭). x = oscRow 결과 또는 없음
 function cxpZonOscLine(x) {
   if (!x) return null;
-  if (x.k == null && x.c == null && x.dir == null) return "   스토캐스틱 · CCI · SAR 셀 수 없음(고가 · 저가가 있는 저장 일봉 " + x.have + "일" + (x.need ? ", " + x.need + "일부터" : "") + ")";
+  if (x.k == null && x.c == null && x.dir == null && x.au == null) return "   스토캐스틱 · CCI · SAR · 아룬 셀 수 없음(고가 · 저가가 있는 저장 일봉 " + x.have + "일" + (x.need ? ", " + x.need + "일부터" : "") + ")";
   const a = [];
   a.push(x.k == null ? "%K –" : "%K " + x.k.toFixed(1) + "(" + cxpOscKz(x.kz) + " " + x.krun + "일째)");
   a.push(x.c == null ? "CCI –" : "CCI " + cxpOscS(x.c) + "(" + cxpOscCz(x.cz) + " " + x.crun + "일째)");
   a.push(x.dir == null ? "SAR –" : "SAR " + (x.dir === 1 ? "오름" : "내림") + " " + x.srun + "일째(다음 " + (x.gap >= 0 ? "\u2212" : "+") + Math.abs(x.gap).toFixed(1) + "%)");
+  if (x.au !== undefined) a.push(x.au == null ? "아룬 –" : "아룬 " + Math.round(x.au) + "·" + Math.round(x.ad) + "(" + cxpOscAz(x.az) + " " + x.arun + "일째)");   // 2027-01-02 08:50
   let t = "   " + a.join(" · ");
   if (x.last) t += " · 가장 최근 " + cxpOscEvt(x.last.id) + " " + x.last.d + (x.last.since === 0 ? "(마지막 날)" : "(" + x.last.since + "거래일 전" + (x.last.after != null ? ", 뒤 " + cxpOscS(x.last.after) + "%" : "") + ")");
   else if (x.total != null) t += " · 기간 안 넘은 · 뒤집힌 날 없음";
   return t;
 }
-const CXP_OSC_COLS = ["stoch_k", "stoch_d", "stoch_zone", "stoch_zone_days", "cci20", "cci_zone", "cci_zone_days", "sar_direction", "sar_direction_days", "sar_next", "sar_gap_pct", "latest_cross_event", "latest_cross_date", "latest_cross_days_ago", "latest_cross_after_pct"];
-// CSV 15칸(없으면 빈칸). sar_gap_pct: +는 다음 SAR 이 마지막 종가 아래(화면 "다음 −x%"), −는 위
+const CXP_OSC_COLS = ["stoch_k", "stoch_d", "stoch_zone", "stoch_zone_days", "cci20", "cci_zone", "cci_zone_days", "sar_direction", "sar_direction_days", "sar_next", "sar_gap_pct", "latest_cross_event", "latest_cross_date", "latest_cross_days_ago", "latest_cross_after_pct", "aroon_up", "aroon_down", "aroon_side", "aroon_side_days"];
+// CSV 19칸(없으면 빈칸. 2027-01-02 08:50 끝에 아룬 4칸 — 앞 15칸 차례는 그대로). sar_gap_pct: +는 다음 SAR 이 마지막 종가 아래(화면 "다음 −x%"), −는 위
 function cxpZonOscCsv(x) {
   const out = Array(CXP_OSC_COLS.length).fill(null); if (!x) return out;
   if (x.k != null) { out[0] = cxpR2(x.k); out[1] = cxpR2(x.kd); out[2] = cxpOscKz(x.kz); out[3] = x.krun; }
   if (x.c != null) { out[4] = cxpR2(x.c); out[5] = cxpOscCz(x.cz); out[6] = x.crun; }
   if (x.dir != null) { out[7] = x.dir === 1 ? "오름" : "내림"; out[8] = x.srun; out[9] = cxpR2(x.next); out[10] = cxpR2(x.gap); }
   if (x.last) { out[11] = cxpOscEvt(x.last.id); out[12] = x.last.d; out[13] = x.last.since; out[14] = cxpR2(x.last.after); }
+  if (x.au != null) { out[15] = cxpR2(x.au); out[16] = cxpR2(x.ad); out[17] = cxpOscAz(x.az); out[18] = x.arun; }
   return out;
 }
-function cxpZonOscWhy(x) { return x && x.k == null && x.c == null && x.dir == null ? cxpZonOscLine(x).trim() : ""; }
+function cxpZonOscWhy(x) { return x && x.k == null && x.c == null && x.dir == null && x.au == null ? cxpZonOscLine(x).trim() : ""; }
 function cxpZonLines(rows, o) {
   const m = o.zon, last = cxpLastD(rows), L = [], p0 = v => (v == null ? "–" : Math.round(v) + "%").replace("-", "\u2212");
   L.push(o.scope + " RSI · 볼린저 밴드", rows.length + "종목 · " + o.sort + (last ? " · " + last + " 정규장 종가 기준" : "") + " · 실시간 아님", "");
@@ -515,7 +520,7 @@ function cxpZonLines(rows, o) {
     "주봉은 월~금 한 주의 마지막 종가로 같은 셈을 한 값" + (rows.some(r => r.wkPart || r.bwPart) ? "(마지막 주가 덜 끝나 있으면 주가 끝날 때 바뀔 수 있음)" : "") + ". " + m.hi + " · " + m.lo + ", 20일 · 2배는 널리 쓰는 관습값.",
     "지금 위치를 잰 것일 뿐 신호나 앞으로의 방향 · 확률이 아님. 종목끼리 함께 움직여 서로 독립이 아님.");
   if (rows.some(r => r.mfc)) L.splice(L.length - 1, 0, "MFI = 14일 자금 흐름 지수(대표 가격 (고가 + 저가 + 종가) ÷ 3 × 거래량, 오른 날 흐름 ÷ (오른 날 + 내린 날 흐름) × 100). 더 낮았던 날 = " + cxpSpanT(m.span) + " 가운데 지금보다 MFI 가 낮았던 날의 몫, " + cxpMfcHi() + " · " + cxpMfcLo() + " 은 관습값. \"같은 쪽 · 구간 다름\" = 같은 날 RSI(" + m.hi + " · " + m.lo + ")와 같은 쪽 구간인지 — MFI 와 RSI 는 같은 가격 기록에서 나와 서로 겹치므로 따로 센 근거가 아님.");
-  if (rows.some(r => r.osc)) L.splice(L.length - 1, 0, "%K = 스토캐스틱 슬로우 14 · 3 · 3(0~100, 80 · 20 관습값). CCI 20 = 대표 가격이 20일 평균에서 떨어진 정도 ÷ (평균 편차 × 0.015), ±100 관습값. SAR = 파라볼릭 SAR(와일더, 0.02 · 최대 0.2) — 오름은 점이 가격 아래, \"다음\"은 다음 거래일 SAR 이 마지막 종가에서 떨어진 거리(\u2212는 아래). \"가장 최근\" = " + cxpSpanT(m.span) + " 안에서 %K 가 20 · 80, CCI 가 ±100 을 되돌아 넘은 날과 SAR 이 뒤집힌 날 가운데 가장 늦은 하나, \"뒤\"는 그날 종가에서 마지막 종가까지 등락(배당 미반영). 이 지표들과 RSI · MFI 는 같은 가격 기록에서 나와 서로 겹치므로 따로 센 근거가 아님.");
+  if (rows.some(r => r.osc)) L.splice(L.length - 1, 0, "%K = 스토캐스틱 슬로우 14 · 3 · 3(0~100, 80 · 20 관습값). CCI 20 = 대표 가격이 20일 평균에서 떨어진 정도 ÷ (평균 편차 × 0.015), ±100 관습값. SAR = 파라볼릭 SAR(와일더, 0.02 · 최대 0.2) — 오름은 점이 가격 아래, \"다음\"은 다음 거래일 SAR 이 마지막 종가에서 떨어진 거리(\u2212는 아래). 아룬 25 = 최근 25거래일 안 가장 높은 고가 · 가장 낮은 저가가 얼마나 가까운 날에 나왔는지(위 선 · 아래 선, 0~100). \"가장 최근\" = " + cxpSpanT(m.span) + " 안에서 %K 가 20 · 80, CCI 가 ±100 을 되돌아 넘은 날, SAR 이 뒤집힌 날과 아룬 두 선이 엇갈린 날 가운데 가장 늦은 하나, \"뒤\"는 그날 종가에서 마지막 종가까지 등락(배당 미반영). 이 지표들과 RSI · MFI 는 같은 가격 기록에서 나와 서로 겹치므로 따로 센 근거가 아님.");
   return L;
 }
 // ── "다음 종가가 얼마면 지표가 바뀌나" 표 (2026-12-25 12:14 회차에 더함) ──
