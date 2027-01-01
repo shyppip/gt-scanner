@@ -473,7 +473,18 @@ function sycBriefAge(A) {
   if (A.stale) L.push("주의: 이 브리핑은 " + A.text + "에 가져온 뒤로 바뀌지 않음 — 역할 · 촉매 · 다음 일정이 지금과 다를 수 있음(원문 최신 요약 확인 필요)");
   return L;
 }
-if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_GAP_SPAN, sycGap, sycGapCell, SYC_RTD_SPAN, sycRtd, sycRtdTail, sycRtdBoot, SYC_RKR_SPAN, sycRkr, sycRkrMartin, SYC_MFZ_SPAN, sycMfz, sycSg2, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText };
+// 2027-01-02 00:31 개발 작업: "앱으로 보내기"(휴대폰 공유 창). 공유 창 제목 — "NVDA 종목 요약" / 티커 없으면 "종목 요약"
+function sycShareTitle(sym) {
+  const s = String(sym == null ? "" : sym).replace(/\s+/g, " ").trim();
+  return (s ? s + " " : "") + "종목 요약";
+}
+// 공유 결과: err 없으면 "ok" · AbortError(공유 창 닫음) "cancel" · 그 밖(막힌 곳 · 공유 기능 없음) "copy". sumcopy.js sumShareOutcome 과 같은 규칙(그 파일이 없어도 돌게 따로 둠)
+function sycShareOutcome(err) {
+  if (err == null) return "ok";
+  const n = typeof err === "string" ? err : err && err.name;
+  return n === "AbortError" ? "cancel" : "copy";
+}
+if (typeof module !== "undefined") module.exports = { SYC_SPANS, SYC_ASK, sycKind, sycFee, sycRows, sycBack, sycOpStop, sycOpt, sycMood, sycCdl, sycCdlWk, sycCdlWkFwd, SYC_BMV_SPAN, sycBmv, SYC_NXD_SPAN, sycNxd, SYC_GAP_SPAN, sycGap, sycGapCell, SYC_RTD_SPAN, sycRtd, sycRtdTail, sycRtdBoot, SYC_RKR_SPAN, sycRkr, sycRkrMartin, SYC_MFZ_SPAN, sycMfz, sycSg2, sycBriefMove, sycBriefLines, sycBriefAge, sycThemeEtf, SYC_TE_KEEP, sycText, sycShareTitle, sycShareOutcome };
 
 if (typeof document !== "undefined") (() => {
   const mk = (tag, id, cls, text) => { const e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === "button") e.type = "button"; return e; };
@@ -481,11 +492,11 @@ if (typeof document !== "undefined") (() => {
   const css = mk("style"); css.textContent = "#sycBox{padding:8px 0;border-top:1px dashed var(--line)}#sycBox .wxpanel{background:var(--bg)}#sycBox textarea{background:var(--panel)}"; document.head.appendChild(css);
   const box = mk("section", "sycBox", "wxbox cxpbox"), btn = mk("button", "sycBtn", "wbtn", "이 종목 요약 복사 ▾"), panel = mk("div", "sycPanel", "wxpanel");
   box.setAttribute("aria-label", "이 종목 요약 복사"); panel.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", "sycPanel");
-  const seg = mk("div", "", "seg"), say = mk("span", "sycState", "wqstate"), ta = mk("textarea", "sycText"), acts = mk("div", "", "cxpa"), copy = mk("button", "sycCopy", "wbtn on", "복사"), note = mk("p", "sycNote", "wqnote");
+  const seg = mk("div", "", "seg"), say = mk("span", "sycState", "wqstate"), ta = mk("textarea", "sycText"), acts = mk("div", "", "cxpa"), copy = mk("button", "sycCopy", "wbtn on", "복사"), share = mk("button", "sycShare", "wbtn", "앱으로 보내기"), note = mk("p", "sycNote", "wqnote");
   seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "담을 것"); say.setAttribute("role", "status"); ta.readOnly = true; ta.rows = 11; ta.spellcheck = false; ta.style.whiteSpace = "pre-wrap"; ta.setAttribute("aria-label", "복사할 요약 글");
   let ask = false, now = null;
   [[false, "값만"], [true, "질문도 붙이기"]].forEach(([v, w]) => { const b = mk("button", "", "", w); b.setAttribute("aria-pressed", String(v === ask)); b.addEventListener("click", () => { ask = v; [...seg.children].forEach(c => c.setAttribute("aria-pressed", String(c === b))); fill(); }); seg.appendChild(b); });
-  acts.append(copy, say); panel.append(seg, ta, acts, note); box.append(btn, panel);
+  share.hidden = typeof navigator === "undefined" || typeof navigator.share !== "function"; acts.append(copy, share, say); panel.append(seg, ta, acts, note); box.append(btn, panel);
   // report.js 의 전역 R(브리핑). fill 안에서는 R 이 저장 일봉 이름이라 밖에서 읽는다.
   const sycRepThemes = () => (typeof R !== "undefined" && R && R.state === "ok" && R.data && Array.isArray(R.data.themes) ? R.data.themes : null);
   const kst = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ");
@@ -524,11 +535,27 @@ if (typeof document !== "undefined") (() => {
   }
   const toggle = open => { panel.hidden = !open; btn.setAttribute("aria-expanded", String(open)); btn.textContent = open ? "이 종목 요약 접기 ▴" : "이 종목 요약 복사 ▾"; say.textContent = ""; fill(); };
   btn.addEventListener("click", () => toggle(panel.hidden));
-  copy.addEventListener("click", async () => {
-    const t = ta.value; let ok = false; if (!t) return;
+  const copyText = async t => {
+    let ok = false;
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { ok = false; }
     if (!ok) { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = !!document.execCommand("copy"); } catch (e) { ok = false; } }
+    return ok;
+  };
+  copy.addEventListener("click", async () => {
+    const t = ta.value; if (!t) return;
+    const ok = await copyText(t);
     say.textContent = ok ? "복사했습니다. 붙여 넣으면 됩니다." : "자동 복사가 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
+  });
+  // 앱으로 보내기(2027-01-02 00:31): 글상자와 같은 글을 휴대폰 공유 창으로. 닫으면 취소 알림만, 막히면 같은 글을 대신 복사
+  share.addEventListener("click", async () => {
+    const t = ta.value; if (!t) { say.textContent = "보낼 글이 없습니다."; say.className = "wqstate warn"; return; }
+    let err = null;
+    try { if (typeof navigator.share !== "function") throw new Error("no share"); await navigator.share({ title: sycShareTitle(now && now.sym), text: t }); } catch (x) { err = x || new Error("share failed"); }
+    const r = sycShareOutcome(err);
+    if (r === "ok") { say.textContent = "공유 창으로 보냈습니다(고른 앱에서 확인해 주세요)."; say.className = "wqstate ok"; return; }
+    if (r === "cancel") { say.textContent = "보내기를 취소했습니다."; say.className = "wqstate"; return; }
+    const ok = await copyText(t);
+    say.textContent = ok ? "이 화면에서는 앱으로 보내기가 막혀 대신 복사했습니다. 붙여 넣으면 됩니다." : "앱으로 보내기와 자동 복사가 모두 막혔습니다. 글상자를 길게 눌러 ‘전체 선택 → 복사’ 해 주세요."; say.className = "wqstate " + (ok ? "ok" : "warn");
   });
   // glance.js paint → 카드 몸통에 이 칸을 다시 끼운다(칸은 하나를 계속 써서 펼친 상태가 남는다). before = 이 요소 앞에 놓는다
   window.sycGive = (body, before, d) => { now = d; body.insertBefore(box, before); fill(); };
