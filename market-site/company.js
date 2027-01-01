@@ -640,6 +640,87 @@ function finEySection(f, rows, splits) {
     + `주식의 이익은 해마다 바뀌고 회사가 다 나눠 주지 않으며 국채는 만기까지 정해진 이자를 주므로 두 숫자는 성격이 다릅니다. 차이가 크다 · 작다는 싸다 · 비싸다는 평가가 아니며 전망 · 추천이 아닙니다. ${src}</p>`;
 }
 if (typeof module !== "undefined") Object.assign(module.exports, { finEyOf, finEySection, coLoadMacro, CO_MACRO, FIN_EY_LAG });
+// ── 최근 1년 배당이 이익에서 차지한 몫(배당 성향 흐름) (2027-01-01 12:31 개발 작업, 로드맵 P 보강) ──
+// 계산만: 분기 끝마다 (그 날 − 365일, 그 날] 안에 배당락일(ex)이 든 주당 배당금 합 ÷ 그 분기까지 최근 4분기 희석 EPS 합(finTtm) × 100.
+// 배당금은 data/dividends.json(Alpha Vantage DIVIDENDS, 회사가 발표한 배당만, 분할 조정 안 함) 그대로. 창 안에 주식 분할이 끼면(배당 · EPS 기준이 다를 수 있음) 셈하지 않는다.
+// 배당 기록의 가장 오래된 배당락일이 창 시작보다 FIN_PAY_COVER 일 넘게 늦으면(기록 시작 전이 창에 들어감) "배당 기록 모자람"으로 두고 0 으로 치지 않는다.
+// "지금" = 마지막 저장 종가 날까지 1년 배당 ÷ 가장 최근 4분기 EPS 합. 높다 · 낮다는 평가나 전망 · 추천이 아니다.
+const FIN_PAY_COVER = 100;   // 분기 배당 회사라면 창 시작 뒤 100일 안에 배당락이 한 번은 있어야 기록이 창을 덮는다고 본다
+const CO_DIVS = { state: "idle", d: null };   // state = "idle" | "loading" | "ok" | "failed", d = data/dividends.json
+async function coLoadDivs() {
+  if (CO_DIVS.state !== "idle") return;
+  CO_DIVS.state = "loading";
+  try {
+    const res = await fetch("data/dividends.json"); if (!res.ok) throw new Error("no file");
+    const j = await res.json(); if (!j || !j.symbols || typeof j.symbols !== "object") throw new Error("bad file");
+    CO_DIVS.d = j; CO_DIVS.state = "ok";
+  } catch (e) { CO_DIVS.state = "failed"; }
+  if (typeof currentTab !== "undefined" && currentTab === "explore" && typeof X !== "undefined" && X.mode === "company" && CO.sym && typeof paintCompany === "function") paintCompany();
+}
+// quarters · hist(배당 목록 [{ex, amount}]) · splits(["YYYY-MM-DD"] 또는 [{date}]) · nowDay(마지막 저장 종가 날, 없으면 null)
+// → null | {pts:[{end, from, div, cnt, eps, derived, pay, why}], now, first(가장 오래된 배당락일), n, med, lo, hi}
+function finPayOf(quarters, hist, splits, nowDay) {
+  const Q = (Array.isArray(quarters) ? quarters : []).filter(q => q && q.end);
+  const H = (Array.isArray(hist) ? hist : []).filter(h => h && h.ex && typeof h.amount === "number" && isFinite(h.amount) && h.amount > 0);
+  if (Q.length < 4 || !H.length) return null;
+  const SP = (Array.isArray(splits) ? splits : []).map(x => (typeof x === "string" ? x : x && x.date)).filter(Boolean);
+  const first = H.map(h => h.ex).sort()[0], day = t => new Date(t).toISOString().slice(0, 10);
+  const r1 = v => Math.round(v * 10) / 10, r4 = v => Math.round(v * 10000) / 10000;
+  const one = (end, t) => {
+    const from = day(Date.parse(end) - 365 * FIN_DAY), inW = H.filter(h => h.ex > from && h.ex <= end);
+    const x = { end, from, div: r4(inW.reduce((a, h) => a + h.amount, 0)), cnt: inW.length, eps: t ? t.val : null, derived: !!(t && t.derived), pay: null, why: "" };
+    if ((Date.parse(first) - Date.parse(from)) / FIN_DAY > FIN_PAY_COVER) x.why = "배당 기록 모자람";
+    else if (SP.some(s => s > from && s <= end)) x.why = "분할 낀 기간";
+    else if (!t) x.why = "EPS 합 없음";
+    else if (!(t.val > 0)) x.why = "적자";
+    else x.pay = r1(x.div / t.val * 100);
+    return x;
+  };
+  const pts = [];
+  for (let i = 3; i < Q.length; i++) pts.push(one(Q[i].end, finTtm(Q.slice(0, i + 1), "eps")));
+  const lastQ = Q[Q.length - 1], now = nowDay && nowDay > lastQ.end ? one(nowDay, finTtm(Q, "eps")) : null;
+  if (now && SP.some(s => s > lastQ.end && s <= nowDay)) { now.pay = null; now.why = "마지막 분기 뒤 분할"; }
+  const ok = pts.filter(x => x.pay != null), n = ok.length, v = ok.map(x => x.pay).sort((a, b) => a - b);
+  const med = n ? r1(n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2) : null;
+  return { pts, now, first, n, med, lo: n ? v[0] : null, hi: n ? v[n - 1] : null };
+}
+// 재무 칸 안 "최근 1년 배당이 이익에서 차지한 몫" 묶음(HTML 글자). rows = 저장 일봉, splits = index.json 의 그 종목 splits
+function finPaySection(f, rows, splits) {
+  const Q = f && Array.isArray(f.quarters) ? f.quarters : []; if (Q.length < 4) return "";
+  const head = `<h3 class="etfh finmh">최근 1년 배당이 이익에서 차지한 몫 <small>1년 주당 배당 합 ÷ 4분기 EPS 합</small></h3>`;
+  if (CO_DIVS.state === "idle") { coLoadDivs(); return head + `<p class="cosoon">배당 자료를 불러오는 중…</p>`; }
+  if (CO_DIVS.state === "loading") return head + `<p class="cosoon">배당 자료를 불러오는 중…</p>`;
+  if (CO_DIVS.state === "failed") return head + `<p class="cosoon">배당 자료 파일(data/dividends.json)을 읽지 못해 셈하지 않았습니다.</p>`;
+  const D = CO_DIVS.d, sym = f.sym, rec = sym && D.symbols[sym];
+  const src = `배당 출처: ${esc(rec && rec.source || "Alpha Vantage DIVIDENDS")} · ${esc(rec && rec.fetched_kst || D.updated_at_kst || "–")} 한국시간에 받음.`;
+  if (!rec) {
+    const none = Array.isArray(D.checked_none) && D.checked_none.indexOf(sym) >= 0, unk = Array.isArray(D.unchecked) && D.unchecked.indexOf(sym) >= 0;
+    return head + `<p class="cosoon finpay">${none ? "배당 기록을 찾아봤지만 이 회사가 발표한 배당이 없습니다(배당을 주지 않음, 몫 0%). 그래서 표는 만들지 않았습니다." : unk ? "이 종목의 배당 기록은 아직 확인하지 못해 셈하지 않았습니다." : "이 종목의 배당 기록이 배당 자료 파일에 없어 셈하지 않았습니다."}</p><p class="foot">${src}</p>`;
+  }
+  const R = (Array.isArray(rows) ? rows : []).filter(r => r && !r.live && r.c > 0 && r.d), nowDay = R.length ? R[R.length - 1].d : null;
+  const o = finPayOf(Q, rec.history, splits, nowDay);
+  if (!o) return head + `<p class="cosoon finpay">배당 기록 또는 분기 재무 값이 모자라 셈하지 않았습니다.</p><p class="foot">${src}</p>`;
+  const dd = d => (d ? d.slice(2, 7).replace("-", ".") : ""), md = d => (d ? d.slice(5).replace("-", "/") : "");
+  const pc = v => (v == null ? "–" : v.toFixed(1) + "%"), dv = v => "$" + (v < 1 ? v.toFixed(4).replace(/0+$/, "").replace(/\.$/, ".0") : v.toFixed(2));
+  const N = o.now, L = o.pts[o.pts.length - 1];
+  const top = N && N.pay != null ? `${md(N.end)}까지 1년: 배당 ${dv(N.div)}(${N.cnt}번) ÷ EPS 합 ${finEps(N.eps)}${N.derived ? "*" : ""} = <b>${pc(N.pay)}</b>`
+    : L && L.pay != null ? `${dd(L.end)} 분기 끝까지 1년: 배당 ${dv(L.div)}(${L.cnt}번) ÷ EPS 합 ${finEps(L.eps)}${L.derived ? "*" : ""} = <b>${pc(L.pay)}</b>`
+    : `지금 몫은 셈하지 못했습니다(${esc((N && N.why) || (L && L.why) || "–")}).`;
+  const sum = `<p class="cosoon finpay">${top}`
+    + (o.n ? `<br><small>분기 끝 ${o.n}번: 가운데 ${pc(o.med)} · 가장 낮음 ${pc(o.lo)} · 높음 ${pc(o.hi)}${o.n < 4 ? " · 점이 적어 흐름으로 보기 어려움" : ""}</small>` : "")
+    + (N && N.pay != null && o.med != null ? `<br><small>지금 몫은 분기 끝 가운데보다 ${Math.abs(r1p(N.pay - o.med)).toFixed(1)}%p ${N.pay >= o.med ? "높음" : "낮음"}</small>` : "") + `</p>`;
+  const list = (N ? [Object.assign({ now: true }, N)] : []).concat(o.pts.slice().reverse());
+  const body = list.map(x => `<tr><td>${x.now ? "지금<small>" + md(x.end) + "</small>" : dd(x.end)}</td><td>${dv(x.div)}<small>${x.cnt}번</small></td><td>${finEps(x.eps)}${x.derived ? "*" : ""}</td>`
+    + (x.pay != null ? `<td>${pc(x.pay)}</td>` : `<td><span class="conone">${esc(x.why)}</span></td>`) + `</tr>`).join("");
+  const anyStar = list.some(x => x.derived);
+  return head + sum
+    + `<div class="tbl fintbl finpay"><table aria-label="최근 1년 배당이 이익에서 차지한 몫"><thead><tr><th>끝난 달</th><th>1년 배당</th><th>EPS 합</th><th>몫</th></tr></thead><tbody class="num">${body}</tbody></table></div>`
+    + `<p class="foot">몫(배당 성향) = 그 날까지 1년(365일) 안에 배당락일이 든 주당 배당금 합 ÷ 그 분기까지 최근 4분기 희석 EPS 합 × 100 입니다. 회사가 1년 동안 주당 번 이익 가운데 얼마를 배당으로 나눠 줬는지를 뜻합니다(예: EPS 합 $4 · 배당 $1 → 25%). `
+    + `배당금은 회사가 발표한 것만(다음 배당은 어림하지 않음), 배당락일 기준으로 셉니다. 배당 기록이 ${md(o.first)}(${o.first.slice(0, 4)}년)부터라 그보다 ${FIN_PAY_COVER}일 넘게 앞선 기간이 창에 들어가는 분기는 '배당 기록 모자람'으로 둡니다. 적자 · EPS 합 없음 · 주식 분할이 낀 기간은 셈하지 않습니다.${anyStar ? " * 는 '연간 − 앞의 3개 분기'로 계산한 EPS 가 든 합입니다." : ""} `
+    + `EPS 는 회계상 이익이라 실제 배당을 주는 현금(현금흐름)과 다를 수 있고, 100% 넘으면 그 기간 이익보다 배당을 더 줬다는 뜻입니다. 높다 · 낮다는 좋다 · 나쁘다는 평가가 아니며 전망 · 추천이 아닙니다. ${src} 재무: ${esc(f.source || "SEC EDGAR")}.</p>`;
+}
+const r1p = v => Math.round(v * 10) / 10;
+if (typeof module !== "undefined") Object.assign(module.exports, { finPayOf, finPaySection, coLoadDivs, CO_DIVS, FIN_PAY_COVER });
 
 // 회사 소개 자료가 있는 종목(기본 자료 파일의 profiles 목록)만 그 종목 파일을 한 번 읽는다
 async function loadProfile(sym) {
@@ -708,7 +789,8 @@ function finSection(s, isEtf) {
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPerSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:10 주가와 최근 4분기 이익 견준 배수
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPsrSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:31 회사 전체 값과 최근 4분기 매출 견준 배수
     + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPdecSection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 11:50 주가 변화를 이익 · 배수로 나눠 보기
-    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finEySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })();   // 2027-01-01 12:10 이익 수익률과 미국 10년 국채 금리
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finEySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })()   // 2027-01-01 12:10 이익 수익률과 미국 10년 국채 금리
+    + (() => { try { const bk = typeof books !== "undefined" && books[s] ? books[s] : null, mt = typeof indexInfo !== "undefined" && indexInfo && indexInfo.tickers ? indexInfo.tickers.find(t => t.sym === s) : null; return finPaySection(f, bk ? bk.rows : null, mt ? mt.splits : null); } catch (e) { return ""; } })();   // 2027-01-01 12:31 최근 1년 배당이 이익에서 차지한 몫
 }
 
 // ── ETF 구성 (2026-12-19 04:10 개발 작업, 로드맵 R): data/etf/<티커>.json 의 운용 방식·운용자산·총보수·상위 보유·섹터·나라 비중 ──
