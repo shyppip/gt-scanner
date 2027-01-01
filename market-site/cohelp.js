@@ -10,6 +10,9 @@
 //   이 파일은 #xCoView 를 subtree 로 보고(cowide.js 가 칸을 단 상자로 옮겨도 알아챔) 이미 맞는 단추가 있으면 건드리지 않는다(주고받기 없음).
 //   glshelp.js 의 .ghq 와 class 를 나눠(cohq) 서로의 click 처리 · 지우기에 끼지 않는다. 이 파일을 빼면 이 "?" 만 사라지고 나머지는 예전 그대로.
 // 전역: COH_TERMS · COH_VIEW · cohTitle · cohPick · cohLabel(+ 화면 코드는 즉시 실행 함수 안). 지우거나 되돌리지 말 것.
+// 2027-01-01 10:50 개발 작업: 작은 칸 머리글(h3 — 재무 아래 "주식 수 흐름" · ETF "섹터 비중" 등)에도 같은 "?"(button.cohq.cohs).
+//   작은 칸 글 = h3 부터 같은 부모 안 다음 h2 · h3 앞까지(cohSubText 와 같은 규칙, cosub.js 의 덩어리와 같음). 단추는 제목 글 바로 뒤(작은 글 small 다음)에 붙고,
+//   cosub.js 는 머리글 안 단추 누름을 접기로 보지 않는다(그 파일 click 처리). 전역 cohSubText 하나 더함.
 const COH_VIEW = "xCoView";
 const COH_TERMS = [
   ["종가", /종가/],
@@ -47,8 +50,14 @@ function cohPick(text, known) {
   const s = String(text || ""), K = Array.isArray(known) ? known : null;
   return COH_TERMS.filter(([n, re]) => re.test(s) && (!K || K.includes(n))).map(x => x[0]);
 }
+// 요소 목록(화면 순서) tags 와 h3 자리 i → 그 작은 칸에 드는 요소 자리(머리글 포함, 다음 H2 · H3 앞까지). 시험용 순수 함수
+function cohSubText(tags, i) {
+  const out = []; if (!Array.isArray(tags) || tags[i] !== "H3") return out;
+  out.push(i); for (let k = i + 1; k < tags.length && tags[k] !== "H2" && tags[k] !== "H3"; k++) out.push(k);
+  return out;
+}
 function cohLabel(name, n) { return "“" + name + "” 칸에 나오는 용어 " + n + "개 풀이 열기"; }
-if (typeof module !== "undefined") module.exports = { COH_VIEW, COH_TERMS, cohTitle, cohPick, cohLabel };
+if (typeof module !== "undefined") module.exports = { COH_VIEW, COH_TERMS, cohTitle, cohPick, cohLabel, cohSubText };
 
 if (typeof document !== "undefined" && typeof window !== "undefined") (function () {
   const view = document.getElementById(COH_VIEW); if (!view) return;
@@ -57,6 +66,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
   // 누르는 자리 40×40, 보이는 동그라미 24(glshelp.js 의 "?" 와 같은 모양). 제목 줄(flex, 줄 바꿈 있음) 오른쪽 끝, 위아래 음수 여백으로 줄 높이는 그대로
   st.textContent = ".cohq{flex:0 0 auto;width:40px;height:40px;padding:0;margin:-10px -8px -10px auto;align-self:center;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent;position:relative;z-index:1}"
     + ".cohq::before{content:\"?\";width:24px;height:24px;border-radius:50%;border:1px solid var(--line);color:var(--soft);font-size:13px;font-weight:600;line-height:22px;text-align:center;box-sizing:border-box}"
+    + ".cohq.cohs{display:inline-flex;vertical-align:middle;margin:-10px -6px -10px 0}"
     + ".cohq:focus-visible{outline:none}.cohq:focus-visible::before{outline:2px solid var(--ma20);outline-offset:2px}";
   document.head.appendChild(st);
   // h2 부터 다음 h2 앞까지의 글(단추 글은 없음). 넓은 화면에서 cowide.js 가 한 큰 칸을 작은 칸 경계에서 두 단(.cowCol)으로 나눴으면 다음 단 앞부분까지 이어 읽는다
@@ -70,17 +80,23 @@ if (typeof document !== "undefined" && typeof window !== "undefined") (function 
     }
     return t;
   }
+  // 작은 칸(h3) 글: h3 부터 같은 부모 안 다음 h2 · h3 앞까지
+  function subText(h) {
+    let t = h.textContent || "", e = h.nextElementSibling;
+    while (e && e.tagName !== "H2" && e.tagName !== "H3") { t += " " + (e.textContent || ""); e = e.nextElementSibling; }
+    return t;
+  }
   function dress(h) {
-    const sm = h.querySelector("small"), name = cohTitle(h.textContent, sm ? sm.textContent : "");
-    const terms = cohPick(sectionText(h), known), key = terms.join("|"), old = [...h.children].filter(x => x.classList.contains("cohq"));
+    const sub = h.tagName === "H3", sm = h.querySelector("small"), name = cohTitle(h.textContent, sm ? sm.textContent : "");
+    const terms = cohPick(sub ? subText(h) : sectionText(h), known), key = terms.join("|"), old = [...h.children].filter(x => x.classList.contains("cohq"));
     if (!terms.length || !name) { old.forEach(x => x.remove()); return; }
     if (old.length === 1 && old[0] === h.lastElementChild && old[0].dataset.coh === key && old[0].dataset.cohName === name) return;   // 그대로면 건드리지 않는다
     old.forEach(x => x.remove());
-    const b = document.createElement("button"); b.type = "button"; b.className = "cohq"; b.dataset.coh = key; b.dataset.cohName = name;
+    const b = document.createElement("button"); b.type = "button"; b.className = sub ? "cohq cohs" : "cohq"; b.dataset.coh = key; b.dataset.cohName = name;
     b.setAttribute("aria-label", cohLabel(name, terms.length)); b.title = "이 칸의 용어 풀이";
     h.appendChild(b);
   }
-  function paint() { if (view.hidden) return; view.querySelectorAll("h2.dsh").forEach(h => { try { dress(h); } catch (e) { /* 이 칸은 단추 없이 */ } }); }
+  function paint() { if (view.hidden) return; view.querySelectorAll("h2.dsh, h3").forEach(h => { try { dress(h); } catch (e) { /* 이 칸은 단추 없이 */ } }); }
   view.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest(".cohq"); if (!b) return;
     e.preventDefault(); e.stopPropagation();
