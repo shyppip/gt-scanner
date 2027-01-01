@@ -2331,10 +2331,87 @@ function coKindDistSection(s, isEtf) {
   const key = `<p class="codkey"><span><i class="kme"></i>${esc(s)}</span>${hasInd ? `<span><i class="kind"></i>같은 세부 구분(${esc(o.detail)})</span>` : ""}<span><i class="koth"></i>같은 종류의 다른 ETF</span><span><i class="kmed"></i>가운데 값</span><span><i class="kiq"></i>가운데 절반</span></p>`;
   const lev = o.id === "lev" ? " 레버리지 · 인버스 ETF 는 배수와 방향(오름 · 내림에 거는 것)이 서로 달라 한 줄에 놓으면 크게 갈라집니다 — 흩어짐만 참고하세요." : "";
   return `<h2 class="dsh">같은 종류 ETF 들 사이에서 어디쯤인가 <small>${esc(o.label)} · ${o.n}개 · ${esc(X.snap.as_of.slice(5).replace("-", "/"))} 종가</small></h2>`
+    + (() => { try { return coKsumSection(s); } catch (e) { return ""; } })()   // 2027-01-01 15:51 같은 종류 ETF 한눈 요약
     + `<div class="codist cokd">${key}${rows}</div>`
     + `<p class="foot">시장 탐색 목록의 ETF 가운데 펀드 정식 이름의 낱말로 같은 종류("${esc(o.label)}", 운용사 · 거래소 공식 분류 아님)로 나뉜 ETF 들의 전일 · 5거래일 · 21거래일 등락률(시세 요약 저장본, 분배금 미반영 · 따로 확인이 필요한 종목 · 값 없는 종목 뺌)을 한 줄에 늘어놓은 그림입니다. 세로 금 하나가 ETF 하나이고 왼쪽일수록 낮습니다. 같은 지수를 따르는 ETF 도 각각 셉니다. 점선은 0%, 굵은 흰 선은 가운데 값, 회색 띠는 가운데 절반(아래 25% ~ 위 25% 자리, ${CO_DIST_IQ_MIN}개 미만이면 없음), 양 끝 글은 가장 낮은 · 높은 값(0% 가 밖이면 0%)입니다.${lev} 지난 등락의 흩어짐일 뿐 앞으로의 움직임이나 매수 · 매도 추천이 아니며 순위도 아닙니다.</p>`;
 }
 if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { coKindDistOf });
+
+// ── 같은 종류 ETF 한눈 요약 (2027-01-01 15:51 개발 작업, 후보 6 ETF 정보 · 9 모바일 사용성 · 로드맵 R 보강) ──
+// 15:31 주식 "같은 산업 종목" 한눈 요약(coPsumSection)의 ETF 판. "같은 종류 ETF 들 사이에서 어디쯤인가" h2 바로 아래(흩어짐 그림 앞)에
+// 그 그림 · 아래 접힌 작은 칸 두 개(거래 활발도 견줌 · 운용자산 크기로 본 자리)의 맨 위 숫자를 한 상자에 모은다. ETF 파일이 없는 ETF(목록 100개)에도 보인다.
+// 새 셈은 없다 — coKindDistOf · coKindLiqOf · coKindCapOf 를 그대로 쓰고, 등락 차이만 coPeerMoveOf 와 같은 식(coPmvR2(me − 가운데))으로 적는다.
+// 꼴은 class finsum(CSS 같이 씀). "자세히"는 그 칸 제목(h2 · h3)을 찾아 접혀 있으면 펼치고 그 자리로 간다. 평가 · 전망 · 추천 아님.
+const CO_KSUM_GO = { kmv: "같은 종류 ETF 들 사이에서 어디쯤인가", kliq: "같은 종류 ETF 들과 거래 활발도 견줌", kcap: "운용자산 크기로 본 자리" };
+// items(시장 탐색 목록 전체) · s · snap(시세 요약 items | null) → null | {label, lines:[{id, …} | {id, why}]}
+function coKsumOf(items, s, snap) {
+  if (!Array.isArray(items)) return null;
+  const lines = []; let label = "";
+  if (snap) {
+    // ① 같은 종류와 등락(이 ETF vs 같은 종류 가운데)
+    const d = coKindDistOf(items, s, snap);
+    if (d) {
+      label = d.label;
+      const its = CO_PMV_K.map(([k, nm]) => { const r = d.k[k]; return r && r.me != null ? { nm, me: r.me, diff: coPmvR2(r.me - r.med), n: r.n, lowN: r.lowN, highN: r.highN } : { nm, me: null }; });
+      if (its.some(x => x.me != null)) lines.push({ id: "kmv", n: Math.max(...CO_PMV_K.map(([k]) => (d.k[k] ? d.k[k].n : 0))), items: its });
+      else if (snap[s] && snap[s].check) lines.push({ id: "kmv", why: "이 ETF 는 시세 요약에서 확인 필요(큰 변동)로 표시되어 견주지 않음" });
+      else lines.push({ id: "kmv", why: "이 ETF 등락 값이 없어 견주지 않음" });
+    }
+    // ② 거래 활발도(평소 대비 거래량 · 그날 거래대금, 같은 종류 가운데)
+    const l = coKindLiqOf(items, s, snap);
+    if (l) {
+      label = label || l.label;
+      const vr = l.k.vr, dv = l.k.dv;
+      if ((vr && vr.me != null) || (dv && dv.me != null))
+        lines.push({ id: "kliq", vr: vr ? vr.me : null, dv: dv ? dv.me : null, med: vr ? vr.med : null, n: vr ? vr.n : 0, above: vr && vr.me != null ? vr.above : null, below: vr && vr.me != null ? vr.below : null });
+    }
+  }
+  // ③ 운용자산 크기(같은 종류 운용자산 합에서 몫 · 순위)
+  const c = coKindCapOf(items, s);
+  if (c && c.all.share != null) {
+    label = label || c.label;
+    lines.push({ id: "kcap", share: c.all.share, n: c.all.n, rank: c.all.bigger + 1, detail: c.detail, det: c.det && c.det.share != null ? c.det.share : null, detN: c.det ? c.det.n : 0, detRank: c.det && c.det.share != null ? c.det.bigger + 1 : null });
+  }
+  return lines.length ? { label, lines } : null;
+}
+// "같은 종류 ETF 들 사이에서 어디쯤인가" h2 바로 아래 "한눈 요약" 상자(HTML 글자)
+function coKsumSection(s) {
+  if (typeof X === "undefined" || !X.data || !Array.isArray(X.data.items)) return "";
+  const snap = X.snapState === "ok" && X.snap && X.snap.items ? X.snap.items : null;
+  const o = coKsumOf(X.data.items, s, snap); if (!o) return "";
+  const tone = v => (v == null ? "" : v < 0 ? "down" : v > 0 ? "up" : "");
+  const sv = t => `<small>${t}</small>`;
+  const day = snap && X.snap.as_of ? esc(X.snap.as_of.slice(5).replace("-", "/")) + " 종가 기준" : "";
+  const txt = L => {
+    if (L.why) return `<span class="conone">${esc(L.why)}</span>`;
+    if (L.id === "kmv") return L.items.map(x => `${x.nm} <b class="${tone(x.me)}">${coPmvPc(x.me)}</b>`).join(" · ")
+      + sv("같은 종류 가운데보다 " + L.items.map(x => x.me == null ? x.nm + " –" : `${x.nm} <span class="${tone(x.diff)}">${coPmvPp(x.diff)}</span>`).join(" · "))
+      + sv(`${L.n}개 견줌 · ${day}`);
+    if (L.id === "kliq") return `평소 대비 거래량 <b>${coLiqTxt("vr", L.vr)}</b> · 그날 거래대금 <b>${coLiqTxt("dv", L.dv)}</b>`
+      + sv(L.med != null ? `같은 종류 가운데 ${coLiqTxt("vr", L.med)}(${L.n}개)${L.above != null ? " · 더 많은 ETF " + L.above + " · 적은 ETF " + L.below : ""}` : "같은 종류 견줌은 센 ETF 가 모자라 없음")
+      + sv(`${day} · 1배 = 평소만큼, 방향을 뜻하지 않음`);
+    if (L.id === "kcap") return `같은 종류 운용자산 합의 <b>${coCapPc(L.share)}</b>(${L.n}개 중 ${L.rank}번째로 큼)`
+      + (L.det != null ? ` · 세부 구분 ${esc(L.detail)} 합의 <b>${coCapPc(L.det)}</b>(${L.detN}개 중 ${L.detRank}번째)` : "")
+      + sv("시장 탐색 목록 운용자산 저장본(etfdb.com, 기준일 미표시) · ETF 하나하나 따로 셈");
+    return "";
+  };
+  const name = { kmv: "같은 종류와 등락", kliq: "거래 활발도", kcap: "운용자산 크기" };
+  const li = o.lines.map(L => `<li><span class="finsumk">${name[L.id]}</span><span class="finsumv">${txt(L)}</span><button type="button" class="finsumgo" data-coksum="${L.id}" aria-label="${esc(CO_KSUM_GO[L.id])} 칸으로 가기">자세히</button></li>`).join("");
+  return `<div class="finsum coksum" role="group" aria-label="같은 종류 ETF 한눈 요약"><p class="finsumh"><b>한눈 요약</b> <small>아래 그림 · 견줌 칸 맨 위 숫자 모음 · "자세히"를 누르면 그 칸으로 감</small></p><ul>${li}</ul>`
+    + `<p class="foot">아래 그림 · 견줌 칸과 같은 파일 값으로 같은 셈을 한 것입니다(새 셈 없음). 묶음은 펀드 정식 이름의 낱말 기준("${esc(o.label)}", 운용사 · 거래소 공식 분류 아님)이고, 등락은 분배금 미반영, 가운데 값은 따로 확인이 필요한 ETF · 값 없는 ETF 를 뺀 값입니다. 지난 숫자를 모은 것이며 좋다 · 나쁘다는 평가 · 전망 · 매수 · 매도 추천이 아닙니다.</p></div>`;
+}
+// "자세히" → 그 칸 제목(h2 · h3)을 찾아 접혀 있으면 펼치고 바로가기 줄 높이만큼 띄워 그 자리로 간다(coPsumGo 와 같은 방식, h2 도 찾음)
+function coKsumGo(id) {
+  const want = CO_KSUM_GO[id], box = typeof document !== "undefined" ? document.getElementById("xCoView") : null; if (!want || !box) return;
+  const own = h => { let t = ""; h.childNodes.forEach(n => { if (n.nodeType === 3 || (n.nodeType === 1 && !/^(SMALL|BUTTON|A)$/.test(n.tagName))) t += n.textContent; }); return t.replace(/\s+/g, " ").trim(); };
+  const h = Array.from(box.querySelectorAll("h2, h3")).find(x => own(x) === want); if (!h) return;
+  if (h.getAttribute("aria-expanded") === "false") h.click();
+  const bar = document.getElementById("coJump"), off = bar && !bar.hidden ? bar.offsetHeight : 0;
+  const y = Math.max(0, Math.round(scrollY + h.getBoundingClientRect().top - off - 6));
+  try { scrollTo({ top: y, behavior: "smooth" }); } catch (e) { scrollTo(0, y); }
+  try { h.focus({ preventScroll: true }); } catch (e) { /* 자리만 옮김 */ }
+}
+if (typeof module !== "undefined" && module.exports) Object.assign(module.exports, { CO_KSUM_GO, coKsumOf, coKsumSection, coKsumGo });
 
 // 2027-01-01 04:10 주식 거래 활발도 견줌(목록 3 종목 비교 · 로드맵 O) — 기업 정보에는 등락만 있고 그날 얼마나 사고팔렸는지(평소보다 많았나, 회사 크기에 비해 많나)는 시장 탐색 목록을 따로 봐야 했다.
 // 값 = 시세 요약 X.snap 의 dv_m(그날 거래대금, 종가 × 거래량 근사, 백만 달러) · vr(그날 거래량 ÷ 직전 20거래일 평균) 과
@@ -2836,6 +2913,8 @@ if (typeof document !== "undefined") {   // 아래는 화면에 연결하는 부
     if (esg) { etfSumGo(esg.dataset.etfsum); return; }
     const csg = e.target.closest("button[data-copsum]");   // 2027-01-01 15:31 같은 산업 · 섹터 한눈 요약 "자세히"
     if (csg) { coPsumGo(csg.dataset.copsum); return; }
+    const ksg = e.target.closest("button[data-coksum]");   // 2027-01-01 15:51 같은 종류 ETF 한눈 요약 "자세히"
+    if (ksg) { coKsumGo(ksg.dataset.coksum); return; }
     const b = e.target.closest("button[data-co]"); if (!b) return;
     const act = b.dataset.co, x = X.data ? X.data.items.find(v => v.sym === CO.sym) : null;
     if (act === "back") { X.msg = ""; closeCompany(); }
